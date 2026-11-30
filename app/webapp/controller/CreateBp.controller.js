@@ -457,7 +457,7 @@ sap.ui.define([
                     this._mRoleMeta[sId] = { description: sDesc, account_scope: sScope };
                     var sScopeDisp = sScope === "CUSTOMER" ? "Customer"
                                    : sScope === "VENDOR"   ? "Vendor"
-                                   : sScope === "Both"     ? "Both"
+                                   : sScope === "BOTH"      ? "Both"
                                    : sScope || "\u2014";
                     return {
                         key        : sId,

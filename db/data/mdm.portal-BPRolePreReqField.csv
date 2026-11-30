@@ -1,3 +1,4 @@
-role_role_id,prerequisite_role_role_id,auto_pull
-FLCU01,BUP001,true
-FLVN01,BUP001,true
+role_role_id,field_field_id,sequence
+000000,ADDR_VALID_FROM,10
+FLCU01,ABLAD_CVIS_KNVA,10
+FLVN01,ACCNAME,10

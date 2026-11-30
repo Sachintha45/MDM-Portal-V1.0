@@ -180,6 +180,10 @@ sap.ui.define(
 
       _onRouteMatched: function (oEvent) {
         var sRaw     = decodeURIComponent(oEvent.getParameter("arguments").fieldId);
+        // Technical names are usually upper case, but a few live ones are mixed
+        // case (Purch_org, "Transportation Zone", sdfSDAF). Keep the raw value so
+        // the lookup can fall back to it instead of 404ing on the uppercased form.
+        this._sRawFieldId = sRaw;
         var sFieldId = sRaw === "NEW" ? "NEW" : sRaw.toUpperCase();
         // Coming back from a screen opened out of the Usage tab (a BP role): the
         // field is still bound with whatever was being edited - keep it as it is.
@@ -232,6 +236,14 @@ sap.ui.define(
           .bindList("/FieldMasters", null, [],
             [new Filter("field_id", FilterOperator.EQ, sFieldId)], { $select: "field_code,field_id" })
           .requestContexts(0, 1)
+          .then(function (aCtx) {
+            if (aCtx.length || !this._sRawFieldId || this._sRawFieldId === sFieldId) { return aCtx; }
+            // Case-insensitive fallback for mixed-case Technical Names
+            return this.getView().getModel()
+              .bindList("/FieldMasters", null, [],
+                [new Filter("field_id", FilterOperator.EQ, this._sRawFieldId)], { $select: "field_code,field_id" })
+              .requestContexts(0, 1);
+          }.bind(this))
           .then(function (aCtx) {
             if (!aCtx.length) {
               this._oViewModel.setProperty("/busy", false);
