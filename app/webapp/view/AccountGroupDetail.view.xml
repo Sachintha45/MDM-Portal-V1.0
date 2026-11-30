@@ -45,9 +45,13 @@
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
-                                        <Label text="Account Group" required="true" labelFor="inId"/>
-                                        <Input id="inId" value="{account_group_id}" placeholder="e.g. 0001"
-                                               editable="{view>/isNew}"
+                                        <Label text="Account Group ID" labelFor="inId"/>
+                                        <Input id="inId" value="{path: 'account_group_id', mode: 'OneWay'}"
+                                               placeholder="Generated on save" editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Technical Name" required="true" labelFor="inTechnicalName"/>
+                                        <Input id="inTechnicalName" value="{technical_name}" placeholder="e.g. 0001"
                                                maxLength="10" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>

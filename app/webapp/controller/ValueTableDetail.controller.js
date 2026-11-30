@@ -316,14 +316,14 @@ sap.ui.define([
                     if (!o) { return; }
                     var sAs = c.getProperty("assigned_field"), sFid = c.getProperty("field_field_id");
                     o._a = o._a || [];
-                    o._a.push({ as: sAs, fid: sFid });
+                    o._a.push({ as: sAs, tech: c.getProperty("technical_name") || sAs, fid: sFid });
                     aHit.push(sAs);
                 });
                 // name the field only when several fields map different things to the same slot
                 oData.inRows.concat(oData.outRows).forEach(function (o) {
                     if (!o._a) { return; }
                     var bMany = o._a.some(function (x) { return x.fid !== o._a[0].fid; });
-                    o.tech = o._a.map(function (x) { return x.as + (bMany ? " (" + x.fid + ")" : ""); }).join(", ");
+                    o.tech = o._a.map(function (x) { return x.tech + (bMany ? " (" + x.fid + ")" : ""); }).join(", ");
                     o.assigned = true;
                 });
                 oMap.refresh(true);
@@ -331,10 +331,10 @@ sap.ui.define([
                 // Field ID and description of every mapped field
                 return oModel.bindList("/FieldMasters", null, null,
                     [new Filter({ filters: aHit.map(function (f) { return new Filter("field_id", FilterOperator.EQ, f); }), and: false })],
-                    { $$groupId: "$direct", $select: "field_code,field_id,description" }
+                    { $$groupId: "$direct", $select: "field_id,description" }
                 ).requestContexts(0, 100).then(function (aF) {
                     var mInfo = {};
-                    aF.forEach(function (c) { mInfo[c.getProperty("field_id")] = { code: c.getProperty("field_code"), desc: c.getProperty("description") }; });
+                    aF.forEach(function (c) { mInfo[c.getProperty("field_id")] = { code: c.getProperty("field_id"), desc: c.getProperty("description") }; });
                     oData.inRows.concat(oData.outRows).forEach(function (o) {
                         if (!o._a) { return; }
                         o.code = o._a.map(function (x) { return (mInfo[x.as] || {}).code || "—"; }).join(", ");

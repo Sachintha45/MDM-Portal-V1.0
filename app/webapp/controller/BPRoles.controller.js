@@ -147,6 +147,7 @@ sap.ui.define([
                 aFilters.push(new Filter({
                     filters: [
                         new Filter({ path: "role_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ],
                     and: false
@@ -297,7 +298,8 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Role Name"          : oCtx.getProperty("role_id"),
+                        "BP Role ID"         : oCtx.getProperty("role_id"),
+                        "Technical Name"     : oCtx.getProperty("technical_name"),
                         "Description"        : oCtx.getProperty("description"),
                         "Master Data Type"   : this.formatScope(oCtx.getProperty("account_scope")),
                         "Initial BP Required": oCtx.getProperty("initial_bp_required") ? "Yes" : "No",

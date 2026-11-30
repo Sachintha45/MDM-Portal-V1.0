@@ -31,9 +31,13 @@
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
-                                        <Label text="BP Role Name" required="true" labelFor="inId"/>
-                                        <Input id="inId" value="{role_id}" placeholder="e.g. FLVN01"
-                                               editable="{view>/isNew}"
+                                        <Label text="BP Role ID" labelFor="inId"/>
+                                        <Input id="inId" value="{path: 'role_id', mode: 'OneWay'}"
+                                               placeholder="Generated on save" editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Technical Name" required="true" labelFor="inTechnicalName"/>
+                                        <Input id="inTechnicalName" value="{technical_name}" placeholder="e.g. FLVN01"
                                                maxLength="10" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
@@ -199,7 +203,8 @@
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{prereqroles>/items}">
                                 <columns>
-                                    <Column width="7rem"><Label text="Role Name" design="Bold"/></Column>
+                                    <Column width="7rem"><Label text="BP Role ID" design="Bold"/></Column>
+                                    <Column width="8rem"><Label text="Technical Name" design="Bold"/></Column>
                                     <Column><Label text="Description" design="Bold"/></Column>
                                     <Column width="8rem"><Label text="Master Data Type" design="Bold"/></Column>
                                     <Column width="6rem" hAlign="Center"><Label text="Auto Pull" design="Bold"/></Column>
@@ -209,6 +214,7 @@
                                     <ColumnListItem type="Active" press=".onPrereqRolePress">
                                         <cells>
                                             <Link text="{prereqroles>role_id}" press=".onPrereqRoleLinkPress" wrapping="false"/>
+                                            <Text text="{prereqroles>technical_name}" wrapping="false"/>
                                             <Text text="{prereqroles>description}" wrapping="false"/>
                                             <Text text="{prereqroles>mdt}" wrapping="false"/>
                                             <ObjectStatus

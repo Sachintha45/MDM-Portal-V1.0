@@ -35,7 +35,8 @@
                        fixedLayout="true" alternateRowColors="true">
                     <columns>
                         <Column width="20rem"><Text text="Description" wrapping="false"/></Column>
-                        <Column width="11rem"><Text text="Field Name" wrapping="false"/></Column>
+                        <Column width="7rem"><Text text="Field ID" wrapping="false"/></Column>
+                        <Column width="11rem"><Text text="Technical Name" wrapping="false"/></Column>
                         <Column><Text text="Main ▸ Sub Group" wrapping="false"/></Column>
                     </columns>
                     <items>
@@ -56,6 +57,7 @@
                             <cells>
                                 <Text text="{dlg>description}" wrapping="false"/>
                                 <Text text="{dlg>field_id}" wrapping="false"/>
+                                <Text text="{dlg>technical_name}" wrapping="false"/>
                                 <Text text="{dlg>group_path}" wrapping="false"/>
                             </cells>
                         </ColumnListItem>

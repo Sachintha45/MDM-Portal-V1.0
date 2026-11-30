@@ -47,6 +47,7 @@ sap.ui.define([
             this._oColumnSettings = ColumnSettings(this, {
                 storageKey: "mdmportal.fieldGroups.columnVisibility",
                 columns: [
+                    { id: "colTechnicalName", label: "Technical Name" },
                     { id: "colDescription", label: "Description" },
                     { id: "colType",        label: "Type" },
                     { id: "colParent",      label: "Parent Group" },
@@ -301,6 +302,7 @@ sap.ui.define([
                 aFilters.push(new Filter({
                     filters: [
                         new Filter({ path: "group_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ],
                     and: false
@@ -488,7 +490,8 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Field Group Name" : oCtx.getProperty("group_id"),
+                        "Field Group ID" : oCtx.getProperty("group_id"),
+                        "Technical Name" : oCtx.getProperty("technical_name"),
                         "Description" : oCtx.getProperty("description"),
                         "Type"        : oCtx.getProperty("parent_group_id_group_id") ? "Sub Group" : "Main Group",
                         "Parent"      : oCtx.getProperty("parent_group_id_group_id") || "—",

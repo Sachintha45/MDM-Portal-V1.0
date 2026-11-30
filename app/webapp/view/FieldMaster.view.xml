@@ -160,7 +160,7 @@
                         parameters: {
                             $count: true,
                             $expand: 'main_group,sub_group',
-                           $select: 'field_id,field_code,description,data_type,length,display_type,value_table_code,validation_code,active,grid,main_group_group_id,sub_group_group_id,main_group,sub_group'
+                           $select: 'field_id,technical_name,description,data_type,length,display_type,value_table_code,validation_code,active,grid,main_group_group_id,sub_group_group_id,main_group,sub_group'
                         }
                     }"
                     noDataText="{i18n>fieldMaster.noData}"
@@ -262,14 +262,14 @@
                         <ColumnListItem type="Active" press=".onRowPress">
                             <cells>
 
-                                <Text text="{= ${field_code} ? ${field_code} : '—'}"
+                                <Link text="{field_id}"
+                                      press=".onFieldLinkPress"
                                       wrapping="false"/>
 
                                 <Text text="{description}"
                                       wrapping="false" maxLines="1"/>
 
-                                <Link text="{field_id}"
-                                      press=".onFieldLinkPress"
+                                <Text text="{technical_name}"
                                       wrapping="false"/>
 
                                 <Text text="{= ${data_type} ? ${data_type} : '—'}"

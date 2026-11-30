@@ -53,6 +53,14 @@
  
                         <tnt:NavigationListItem text="Home" icon="sap-icon://home" key="home"/>
 
+                        <tnt:NavigationListItem text="Screen Setup" icon="sap-icon://action-settings" expanded="false">
+                            <tnt:NavigationListItem text="Value Lists"    icon="sap-icon://table-view"  key="valueTables"/>
+                            <tnt:NavigationListItem text="Fields"         icon="sap-icon://form"        key="fieldMaster"/>
+                            <tnt:NavigationListItem text="Sections"       icon="sap-icon://group"       key="fieldGroups"/>
+                            <tnt:NavigationListItem text="Data Checks"    icon="sap-icon://validate"    key="validationRules"/>
+
+                        </tnt:NavigationListItem>
+
                         <tnt:NavigationListItem text="Master Data Settings" icon="sap-icon://master-task-triangle" expanded="false">
                             <tnt:NavigationListItem id="navGrpBP" text="&#x25BE;  Business Partner" tooltip="Business Partner" key="grpBP"/>
                             <tnt:NavigationListItem id="navBpCat" text="BP Categories"   icon="sap-icon://customer" key="bpCategories"/>
@@ -61,14 +69,6 @@
                             <tnt:NavigationListItem id="navGrpMat" text="&#x25BE;  Material" tooltip="Material" key="grpMat"/>
                             <tnt:NavigationListItem id="navMatType" text="Material Types"    icon="sap-icon://product"  key="materialTypes"/>
                             <tnt:NavigationListItem id="navMatInd" text="Industry Sectors"  icon="sap-icon://factory"  key="industrySectors"/>
-                        </tnt:NavigationListItem>
-
-                        <tnt:NavigationListItem text="Screen Setup" icon="sap-icon://action-settings" expanded="false">
-                            <tnt:NavigationListItem text="Value Lists"    icon="sap-icon://table-view"  key="valueTables"/>
-                            <tnt:NavigationListItem text="Fields"         icon="sap-icon://form"        key="fieldMaster"/>
-                            <tnt:NavigationListItem text="Sections"       icon="sap-icon://group"       key="fieldGroups"/>
-                            <tnt:NavigationListItem text="Data Checks"    icon="sap-icon://validate"    key="validationRules"/>
-
                         </tnt:NavigationListItem>
 
                         <tnt:NavigationListItem text="Approval Setup" icon="sap-icon://workflow-tasks" expanded="false">

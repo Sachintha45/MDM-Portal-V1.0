@@ -99,7 +99,7 @@
                         parameters: {
                             $count: true,
                             $expand: 'master_data_type($select=master_data_type_id,description)',
-                            $select: 'role_id,description,initial_bp_required,sequence,active,account_scope,master_data_type_master_data_type_id',
+                            $select: 'role_id,technical_name,description,initial_bp_required,sequence,active,account_scope,master_data_type_master_data_type_id',
                             $orderby: 'sequence asc,role_id asc'
                         }
                     }"
@@ -127,7 +127,9 @@
 
                     <columns>
                         <Column id="colId"        width="7rem"  vAlign="Middle" importance="High">
-                            <Label text="BP Role Name" design="Bold"/></Column>
+                            <Label text="BP Role ID" design="Bold"/></Column>
+                        <Column id="colTechnicalName" width="8rem" vAlign="Middle" importance="High">
+                            <Label text="Technical Name" design="Bold"/></Column>
                         <Column id="colDesc"      width="11rem" vAlign="Middle" importance="High">
                             <Label text="Description" design="Bold"/></Column>
                         <Column id="colMDT"       width="8rem"  vAlign="Middle" importance="Medium">
@@ -147,6 +149,7 @@
                         <ColumnListItem type="Active" press=".onRowPress">
                             <cells>
                                 <Link text="{role_id}" press=".onLinkPress" wrapping="false"/>
+                                <Text text="{technical_name}" wrapping="false"/>
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
                                 <Text text="{path: 'account_scope', formatter: '.formatScope'}" wrapping="false"/>
                                 <ObjectStatus

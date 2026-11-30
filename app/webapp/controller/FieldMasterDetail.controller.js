@@ -17,6 +17,7 @@ sap.ui.define(
     "sap/m/Switch",
     "sap/ui/core/Item",
     "sap/ui/layout/form/SimpleForm",
+    "mdm/portal/util/TechnicalName",
   ],
   function (
     Controller,
@@ -35,6 +36,7 @@ sap.ui.define(
     Switch,
     Item,
     SimpleForm,
+    TechnicalName,
   ) {
     "use strict";
 
@@ -186,6 +188,9 @@ sap.ui.define(
         var bBack = this._bOpenedFromUsage;
         this._bOpenedFromUsage = false;
         this._sCurFieldId = sFieldId;
+        // no duplicate message left over from the field that was open before
+        this._sTechNameCheckToken = null;
+        this.byId("inTechnicalName").setValueState("None");
         if (bBack && sFieldId !== "NEW" && this.getView().getBindingContext()) {
           return;
         }
@@ -226,11 +231,10 @@ sap.ui.define(
         this._oViewModel.setProperty("/isNew", false);
         this._oViewModel.setProperty("/busy", true);
 
-        // FieldMasters is keyed by Field ID (BPF001); the route carries the
-        // Technical Name, so resolve the key first.
+        // Make sure the field exists before binding the page to it.
         this.getView().getModel()
           .bindList("/FieldMasters", null, [],
-            [new Filter("field_id", FilterOperator.EQ, sFieldId)], { $select: "field_code,field_id" })
+            [new Filter("field_id", FilterOperator.EQ, sFieldId)], { $select: "field_id" })
           .requestContexts(0, 1)
           .then(function (aCtx) {
             if (!aCtx.length) {
@@ -239,17 +243,17 @@ sap.ui.define(
               this.onNavBack();
               return;
             }
-            this._bindFieldByCode(aCtx[0].getProperty("field_code"));
+            this._bindFieldById(aCtx[0].getProperty("field_id"));
           }.bind(this));
       },
 
-      _bindFieldByCode: function (sFieldCode) {
-        var sPath = "/FieldMasters('" + sFieldCode + "')";
+      _bindFieldById: function (sFieldId) {
+        var sPath = "/FieldMasters('" + sFieldId + "')";
         this.getView().bindObject({
           path: sPath,
           parameters: {
             $select: [
-              "field_code", "field_id", "description", "data_type", "length", "decimals",
+              "field_id", "technical_name", "description", "data_type", "length", "decimals",
               "display_type", "active", "grid", "source_table", "source_field",
               "main_group_group_id", "sub_group_group_id",
               "value_table_value_table_id", "validation_validation_id"
@@ -295,8 +299,6 @@ sap.ui.define(
                   this._loadSubGroups(oData.main_group_group_id);
                 }.bind(this),
               );
-              // Existing field — Field ID should not be changed
-              this.byId("inFieldId").setEditable(false);
             }.bind(this),
           },
         });
@@ -334,7 +336,7 @@ sap.ui.define(
               // OData V4 model before submitBatch sends its POST.
               this._oCreateListBinding = oListBinding;
               var oContext = oListBinding.create({
-                field_id: "",
+                technical_name: "",
                 description: "",
                 data_type: sDefaultDataType,
                 length: 10,
@@ -365,7 +367,7 @@ sap.ui.define(
               });
               this._oCreateListBinding = oListBinding;
               var oContext = oListBinding.create({
-                field_id: "",
+                technical_name: "",
                 description: "",
                 data_type: "",
                 length: 10,
@@ -580,13 +582,13 @@ sap.ui.define(
 
       _loadTechNames: function () {
         this.getOwnerComponent().getModel()
-          .bindList("/FieldMasters", null, [new Sorter("field_id")], [], { $select: "field_code,field_id,description" })
+          .bindList("/FieldMasters", null, [new Sorter("field_id")], [], { $select: "field_id,technical_name,description" })
           .requestContexts(0, 10000)
           .then(function (aCtx) {
             var a = [{ key: "", text: "\u2014 None \u2014" }];
             aCtx.forEach(function (c) {
-              var sId = c.getProperty("field_id"), sD = c.getProperty("description"), sC = c.getProperty("field_code") || "";
-              a.push({ key: sId, code: sC, desc: sD || "", text: (sC ? sC + " \u2014 " : "") + sId + (sD ? " \u2014 " + sD : "") });
+              var sId = c.getProperty("field_id"), sD = c.getProperty("description"), sT = c.getProperty("technical_name") || "";
+              a.push({ key: sId, tech: sT, desc: sD || "", text: sId + (sT ? " \u2014 " + sT : "") + (sD ? " \u2014 " + sD : "") });
             });
             this.getView().getModel("dd").setProperty("/techNames", a);
             this._enrichSh();
@@ -634,7 +636,7 @@ sap.ui.define(
         var aIn = [], aOut = [];
         Object.keys(this._mSavedSh || {}).forEach(function (k) {
           var i = k.indexOf("|");
-          var o = { assigned: this._mSavedSh[k], code: "", desc: "" };
+          var o = { assigned: this._mSavedSh[k], tech: "", desc: "" };
           (k.slice(0, i) === "IN" ? aIn : aOut).push(o);
         }.bind(this));
         oDd.setProperty("/shIn", aIn);
@@ -642,7 +644,7 @@ sap.ui.define(
         this._enrichSh();
       },
 
-      // Fills in Field ID and Description of every assigned field.
+      // Fills in Technical Name and Description of every assigned field.
       _enrichSh: function () {
         var oDd = this.getView().getModel("dd");
         var mInfo = {};
@@ -650,7 +652,7 @@ sap.ui.define(
         ["/shIn", "/shOut"].forEach(function (sPath) {
           (oDd.getProperty(sPath) || []).forEach(function (r) {
             var o = mInfo[r.assigned];
-            if (o) { r.code = o.code; r.desc = o.desc; }
+            if (o) { r.tech = o.tech; r.desc = o.desc; }
           });
           oDd.setProperty(sPath, oDd.getProperty(sPath));
         });
@@ -678,7 +680,7 @@ sap.ui.define(
       },
 
       // "Assign Input Field" / "Assign Output Field": pick the backend field and
-      // the Technical Name that supplies / receives its value.
+      // the field that supplies / receives its value.
       onShAssignOpen: function (oEvent) {
         var sDir = oEvent.getSource().data("dir");
         var iMax = sDir === "IN" ? 3 : 2;
@@ -731,7 +733,7 @@ sap.ui.define(
           MessageToast.show(sTech + " is already assigned.");
           return;
         }
-        a.push({ assigned: sTech, code: "", desc: "" });
+        a.push({ assigned: sTech, tech: "", desc: "" });
         oDd.setProperty(sPath, a);
         this._enrichSh();
         this._oShDlg.close();
@@ -789,8 +791,8 @@ sap.ui.define(
         var aOpts = (!bGrid && sType === "DROPDOWN") ? oDd.getProperty("/options") : [];
         var aMap = [];
         if (!bGrid && sType === "SEARCH_HELP") {
-          (oDd.getProperty("/shIn") || []).forEach(function (o) { aMap.push({ direction: "IN", param: o.assigned, assigned: o.assigned, seq: aMap.filter(function (m) { return m.direction === "IN"; }).length + 1 }); });
-          (oDd.getProperty("/shOut") || []).forEach(function (o) { aMap.push({ direction: "OUT", param: o.assigned, assigned: o.assigned, seq: aMap.filter(function (m) { return m.direction === "OUT"; }).length + 1 }); });
+          (oDd.getProperty("/shIn") || []).forEach(function (o) { aMap.push({ direction: "IN", param: o.tech || o.assigned, tech: o.tech, assigned: o.assigned, seq: aMap.filter(function (m) { return m.direction === "IN"; }).length + 1 }); });
+          (oDd.getProperty("/shOut") || []).forEach(function (o) { aMap.push({ direction: "OUT", param: o.tech || o.assigned, tech: o.tech, assigned: o.assigned, seq: aMap.filter(function (m) { return m.direction === "OUT"; }).length + 1 }); });
         }
         var aFilter = [new Filter("field_field_id", FilterOperator.EQ, sFieldId)];
         var sGrp = "fieldDataEntry";
@@ -807,7 +809,7 @@ sap.ui.define(
           });
           var oLP = oModel.bindList("/FieldSearchHelpParams", null, [], [], { $$updateGroupId: sGrp });
           aMap.forEach(function (o) {
-            aDone.push(oLP.create({ field_field_id: sFieldId, direction: o.direction, param_name: o.param, assigned_field: o.assigned || null, sequence: o.seq }).created());
+            aDone.push(oLP.create({ field_field_id: sFieldId, direction: o.direction, param_name: o.param, technical_name: o.tech || null, assigned_field: o.assigned || null, sequence: o.seq }).created());
           });
           return Promise.all([oModel.submitBatch(sGrp)].concat(aDone));
         }).then(function () {
@@ -1128,7 +1130,7 @@ sap.ui.define(
           aCtx.forEach(function (x) {
             c.role.addItem(new Item({
               key: x.getProperty("role_id"),
-              text: x.getProperty("role_id") + " \u2014 " + (x.getProperty("description") || "")
+              text: x.getProperty("role_id") + " (" + x.getProperty("technical_name") + ") \u2014 " + (x.getProperty("description") || "")
             }));
           });
         });
@@ -1151,6 +1153,7 @@ sap.ui.define(
         var sText = c.role.getSelectedItem() ? c.role.getSelectedItem().getText() : sRole;
         aItems.push({
           role_id: sRole,
+          technical_name: (/ \((.*?)\) \u2014 /.exec(sText) || [])[1] || "",
           description: sText.indexOf(" \u2014 ") >= 0 ? sText.split(" \u2014 ").slice(1).join(" \u2014 ") : "",
           field_status: c.status.getSelectedKey() || "OPTIONAL",
           sequence: parseInt(c.seq.getValue(), 10) || 10,
@@ -1231,27 +1234,19 @@ sap.ui.define(
       // ── Save ─────────────────────────────────────────────────────
 
       // Reusable existence check — used both for live inline feedback
-      // (onFieldIdBlur) and as the authoritative gate in onSave right
+      // (onTechnicalNameBlur) and as the authoritative gate in onSave right
       // before submitting, so a duplicate is caught even if the user
-      // never actually left the Field Name input (typed and hit Save
-      // directly). $select is minimal since only existence is needed.
-      _fieldIdExists: function (sId) {
-        if (!sId) { return Promise.resolve(false); }
-        var oModel = this.getOwnerComponent().getModel();
-        return oModel
-          .bindList("/FieldMasters", null, [], [
-            new Filter("field_id", FilterOperator.EQ, sId)
-          ], { $select: "field_id" })
-          .requestContexts(0, 1)
-          .then(function (aCtx) { return aCtx.length > 0; });
+      // never actually left the Technical Name input (typed and hit Save
+      // directly).
+      _technicalNameExists: function (sName) {
+        var oCtx = this.getView().getBindingContext();
+        return TechnicalName.exists(this.getOwnerComponent().getModel(), "FieldMasters", sName,
+          "field_id", oCtx && oCtx.getProperty("field_id"));
       },
 
       // Live feedback while filling in the form — fires on blur (not on
       // every keystroke, to avoid a server round trip per character).
-      // Only relevant for a new record; field_id is read-only once saved.
-      onFieldIdBlur: function (oEvent) {
-        if (!this._oViewModel.getProperty("/isNew")) { return; }
-
+      onTechnicalNameBlur: function (oEvent) {
         var oInput = oEvent.getSource();
         var sId = oInput.getValue().trim().toUpperCase();
         if (!sId) { oInput.setValueState("None"); oInput.setValueStateText(""); return; }
@@ -1259,12 +1254,12 @@ sap.ui.define(
         // Tags this specific check with the value it's for, so a slow
         // response for an already-changed value can't overwrite a newer,
         // more current result once it comes back.
-        this._sFieldIdCheckToken = sId;
-        this._fieldIdExists(sId)
+        this._sTechNameCheckToken = sId;
+        this._technicalNameExists(sId)
           .then(function (bExists) {
-            if (this._sFieldIdCheckToken !== sId) { return; } // superseded by a later check
+            if (this._sTechNameCheckToken !== sId) { return; } // superseded by a later check
             oInput.setValueState(bExists ? "Error" : "None");
-            oInput.setValueStateText(bExists ? "Field ID \"" + sId + "\" already exists." : "");
+            oInput.setValueStateText(bExists ? "Technical Name \"" + sId + "\" already exists." : "");
           }.bind(this))
           .catch(function () {
             // A failed check shouldn't block typing — the authoritative
@@ -1274,10 +1269,10 @@ sap.ui.define(
       },
 
       onSave: function () {
-        var sFieldId = this.byId("inFieldId").getValue().trim().toUpperCase();
+        var sTechName = this.byId("inTechnicalName").getValue().trim().toUpperCase();
         var sDesc = this.byId("inDescription").getValue().trim();
 
-        if (!sFieldId) {
+        if (!sTechName) {
           MessageBox.error("Technical Name is required.");
           return;
         }
@@ -1333,17 +1328,17 @@ sap.ui.define(
         }
 
         var bIsNew = this._oViewModel.getProperty("/isNew");
-        var oInput = this.byId("inFieldId");
+        var oInput = this.byId("inTechnicalName");
 
         // Authoritative duplicate check — re-run here (not just trusted from
-        // onFieldIdBlur) so a duplicate is still caught if the user never
-        // left the Field Name input before clicking Save.
-        (bIsNew ? this._fieldIdExists(sFieldId) : Promise.resolve(false))
+        // onTechnicalNameBlur) so a duplicate is still caught if the user never
+        // left the Technical Name input before clicking Save.
+        this._technicalNameExists(sTechName)
           .then(function (bExists) {
             if (bExists) {
               oInput.setValueState("Error");
-              oInput.setValueStateText("Field ID \"" + sFieldId + "\" already exists.");
-              MessageBox.error("Field ID \"" + sFieldId + "\" already exists. Choose a different Field ID.");
+              oInput.setValueStateText("Technical Name \"" + sTechName + "\" already exists.");
+              MessageBox.error("Technical Name \"" + sTechName + "\" already exists. Choose a different one.");
               return;
             }
 
@@ -1351,9 +1346,9 @@ sap.ui.define(
 
             var oCtx = this.getView().getBindingContext();
 
-            // field_id is the key and is two-way bound; ensure it is set for new records
-            if (oCtx && bIsNew) {
-              oCtx.setProperty("field_id", sFieldId);
+            // field_id is generated by the server; store the upper-cased name
+            if (oCtx && oCtx.getProperty("technical_name") !== sTechName) {
+              oCtx.setProperty("technical_name", sTechName);
             }
 
             this.getView()
@@ -1374,6 +1369,8 @@ sap.ui.define(
               .then(
                 function (bWasCreated) {
                   // field row exists now -> write staged role assignments
+                  // under its (for a new field: just generated) Field ID
+                  var sFieldId = oCtx.getProperty("field_id");
                   return this._savePendingAssignments(sFieldId)
                     .then(function () { return this._savePendingGridColumns(sFieldId); }.bind(this))
                     .then(function () { return this._saveDataEntry(sFieldId); }.bind(this))
@@ -1385,6 +1382,7 @@ sap.ui.define(
                   this._oViewModel.setProperty("/busy", false);
                   this._oViewModel.setProperty("/isDirty", false);
                   MessageToast.show("Field saved successfully.");
+                  this._loadTechNames();   // names offered on the Search Help tab
                   // the audit row is written by the server during this save —
                   // re-read the log so the second, third… change shows up
                   this._loadChangeLog();
@@ -1417,17 +1415,16 @@ sap.ui.define(
                   try { this.getView().getModel().resetChanges("fieldMasterUpdate"); } catch (e) { /* nothing pending */ }
                   if (bIsNew) { this._oCreateListBinding = null; }
 
-                  // Surface a duplicate Field ID (the field_id UNIQUE/PK constraint)
-                  // as a specific, actionable message rather than the raw SQL text
-                  // ("UNIQUE constraint failed: mdm_portal_FieldMaster.field_id").
+                  // Surface a duplicate Technical Name (UNIQUE constraint) as a
+                  // specific, actionable message rather than the raw SQL text.
                   // Kept as a backstop even with the up-front check above, in case
-                  // of a race (two people creating the same Field ID at once).
+                  // of a race (two people creating the same name at once).
                   var sRaw = (oErr && (oErr.message || (oErr.cause && oErr.cause.message))) || "";
-                  if (bIsNew && /field_id/i.test(sRaw) && /unique|constraint|primary/i.test(sRaw)) {
+                  if (/technical_?name/i.test(sRaw) && /unique|constraint|primary/i.test(sRaw)) {
                     oInput.setValueState("Error");
-                    oInput.setValueStateText("Field ID \"" + sFieldId + "\" already exists.");
+                    oInput.setValueStateText("Technical Name \"" + sTechName + "\" already exists.");
                     MessageBox.error(
-                      "Field ID \"" + sFieldId + "\" already exists. Choose a different Field ID."
+                      "Technical Name \"" + sTechName + "\" already exists. Choose a different one."
                     );
                     return;
                   }
@@ -1442,7 +1439,7 @@ sap.ui.define(
             // The existence check itself failed (e.g. offline) — fall back to
             // just attempting the save; the server's own constraint and the
             // .catch() above still protect against an actual duplicate.
-            MessageToast.show("Could not verify Field ID availability — attempting to save anyway.");
+            MessageToast.show("Could not verify Technical Name availability — attempting to save anyway.");
           }.bind(this));
       },
 
@@ -1484,14 +1481,15 @@ sap.ui.define(
             var oModel = this.getView().getModel();
 
             // Create a new record pre-populated with copied values
-            // Field ID is cleared — user must enter a unique one.
+            // Technical Name is cleared — user must enter a unique one;
+            // the server generates the Field ID.
             // Bound to the deferred update group so it is NOT auto-posted
             // (with $auto, a groupless create posts immediately with empty id).
             var oListBinding = oModel.bindList("/FieldMasters", null, [], [], {
               $$updateGroupId: "fieldMasterUpdate"
             });
             var oNewContext = oListBinding.create({
-              field_id: "",
+              technical_name: "",
               description: oData.description + " (Copy)",
               data_type: oData.data_type,
               length: oData.length,
@@ -1518,10 +1516,6 @@ sap.ui.define(
 
             // Switch view to the new context
             this.getView().setBindingContext(oNewContext);
-
-            // Field ID was made read-only while viewing the source record; the
-            // copy needs a brand-new key, so re-enable the input.
-            this.byId("inFieldId").setEditable(true);
 
             // Reset state flags
             this._oViewModel.setProperty("/isNew", true);
@@ -1585,10 +1579,11 @@ sap.ui.define(
 
         this.getView().getModel().bindList("/BPRoleFields", null, [new Sorter("sequence")], [
           new Filter("field_field_id", FilterOperator.EQ, sFieldId)
-        ], { $expand: "role($select=role_id,description)", $$groupId: "$direct" }).requestContexts(0, 500).then(function (aCtx) {
+        ], { $expand: "role($select=role_id,technical_name,description)", $$groupId: "$direct" }).requestContexts(0, 500).then(function (aCtx) {
           oPend.setProperty("/saved", aCtx.map(function (c) {
             return {
               role_id: c.getProperty("role_role_id"),
+              technical_name: c.getProperty("role/technical_name") || "",
               description: c.getProperty("role/description") || "",
               field_status: c.getProperty("field_status"),
               sequence: c.getProperty("sequence"),

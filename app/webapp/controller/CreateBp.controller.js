@@ -451,6 +451,7 @@ sap.ui.define([
                 this._mRoleMeta = {};
                 var aItems = aCtx.map(function (c) {
                     var sId    = c.getProperty("role_id");
+                    var sTech  = c.getProperty("technical_name") || "";
                     var sDesc  = c.getProperty("description") || "";
                     var sScope = c.getProperty("account_scope") || "";
                     var bPrereq= false; // will be updated after dependency load if needed
@@ -461,7 +462,8 @@ sap.ui.define([
                                    : sScope || "\u2014";
                     return {
                         key        : sId,
-                        text       : sId + " \u2014 " + sDesc,
+                        text       : sId + " (" + sTech + ") \u2014 " + sDesc,
+                        technicalName: sTech,
                         description: sDesc,
                         scopeDisp  : sScopeDisp,
                         hasPrereq  : false,
@@ -524,16 +526,19 @@ sap.ui.define([
                     }.bind(this));
                 }.bind(this)).catch(this._loadError("field groups"));
 
-            // Field catalogue: field_id -> source_table. Loaded once and used to
+            // Field catalogue: field_id -> source_table / technical_name (the S/4
+            // name SOURCE_TO_LOOKUP is keyed by). Loaded once and used to
             // resolve a field's value list, so dropdown population does not depend
             // on source_table surviving the per-role $expand (which can be dropped
             // by the OData entity cache if the field was loaded elsewhere first).
             this._mFieldSource = {};
+            this._mFieldTech = {};
             oModel.bindList("/FieldMasters", null, null, null, {
-                $select: "field_id,source_table"
+                $select: "field_id,technical_name,source_table"
             }).requestContexts(0, 2000).then(function (aCtx) {
                 aCtx.forEach(function (c) {
                     this._mFieldSource[c.getProperty("field_id")] = c.getProperty("source_table") || "";
+                    this._mFieldTech[c.getProperty("field_id")] = c.getProperty("technical_name") || "";
                 }.bind(this));
             }.bind(this)).catch(this._loadError("field catalogue"));
         },
@@ -875,6 +880,7 @@ sap.ui.define([
             var aFiltered = (sQuery
                 ? aAllItems.filter(function (o) {
                     return o.key.toLowerCase().includes(sQuery) ||
+                           o.technicalName.toLowerCase().includes(sQuery) ||
                            o.description.toLowerCase().includes(sQuery) ||
                            (o.scopeDisp || "").toLowerCase().includes(sQuery);
                   })
@@ -1221,7 +1227,7 @@ sap.ui.define([
 
             Promise.all([
                 oModel.bindList("/BPRoleFields", null, [new Sorter("sequence")], [oFilter], {
-                    $expand: "field($select=field_id,description,data_type,display_type,length,source_table,value_table_code,value_table_source,main_group_group_id,sub_group_group_id,grid;" +
+                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,source_table,value_table_code,value_table_source,main_group_group_id,sub_group_group_id,grid;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)," +
                              "grid_columns($select=column_name,description,data_type,display_type,length,source_table,value_table_code,value_table_source;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)))",
@@ -1244,6 +1250,7 @@ sap.ui.define([
                     return {
                         role       : c.getProperty("role_role_id"),
                         field_id   : c.getProperty("field_field_id"),
+                        technicalName: c.getProperty("field/technical_name") || "",
                         description: c.getProperty("field/description") || c.getProperty("field_field_id"),
                         data_type  : c.getProperty("field/data_type") || "STRING",
                         display    : c.getProperty("field/display_type") || "INPUT",
@@ -1343,7 +1350,7 @@ sap.ui.define([
 
             return oModel.bindList("/BPRolePrereqFields", null,
                 [new Sorter("sequence")], [oFilter], {
-                    $expand: "field($select=field_id,description,data_type,display_type,length,source_table)",
+                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,source_table)",
                     $select: "role_role_id,field_field_id,sequence"
                 }
             ).requestContexts(0, 200).then(function (aCtx) {
@@ -1356,6 +1363,7 @@ sap.ui.define([
                     this._mRolePrereqFields[sRole].push({
                         role       : sRole,
                         field_id   : c.getProperty("field_field_id"),
+                        technicalName: c.getProperty("field/technical_name") || "",
                         description: c.getProperty("field/description") || c.getProperty("field_field_id"),
                         data_type  : c.getProperty("field/data_type") || "STRING",
                         display    : c.getProperty("field/display_type") || "INPUT",
@@ -2175,10 +2183,11 @@ sap.ui.define([
                 var sSource    = (this._mFieldSource && this._mFieldSource[f.field_id]) || f.sourceTable || f.valueTableSource;
                 // Check per-field override first (handles RF02D, KNVV, KNB1 where
                 // multiple fields share the same source_table but need different lookups)
-                var sEntitySet = SOURCE_TO_LOOKUP[sSource + "_" + f.field_id]
-                    || SOURCE_TO_LOOKUP["KNVV_" + f.field_id]
-                    || SOURCE_TO_LOOKUP["KNB1_" + f.field_id]
-                    || SOURCE_TO_LOOKUP["RF02D_" + f.field_id]
+                var sTech = (this._mFieldTech && this._mFieldTech[f.field_id]) || f.technicalName || f.field_id;
+                var sEntitySet = SOURCE_TO_LOOKUP[sSource + "_" + sTech]
+                    || SOURCE_TO_LOOKUP["KNVV_" + sTech]
+                    || SOURCE_TO_LOOKUP["KNB1_" + sTech]
+                    || SOURCE_TO_LOOKUP["RF02D_" + sTech]
                     || SOURCE_TO_LOOKUP[sSource];
 
                 // No built-in reference list for this table: if the field is
@@ -3032,8 +3041,8 @@ sap.ui.define([
             ], { $$groupId: "$direct" }).requestContexts(0, 10).then(function (aCtx) {
                 if (this._oFieldVHMeta !== f || !aCtx.length) { return; }
                 oM.setProperty("/showDesc", aCtx.length > 1);
-                oM.setProperty("/keyLabel", aCtx[0].getProperty("assigned_field") || "Key");
-                if (aCtx.length > 1) { oM.setProperty("/descLabel", aCtx[1].getProperty("assigned_field") || "Description"); }
+                oM.setProperty("/keyLabel", aCtx[0].getProperty("technical_name") || aCtx[0].getProperty("assigned_field") || "Key");
+                if (aCtx.length > 1) { oM.setProperty("/descLabel", aCtx[1].getProperty("technical_name") || aCtx[1].getProperty("assigned_field") || "Description"); }
             }.bind(this)).catch(function () { /* keep the defaults */ });
         },
 

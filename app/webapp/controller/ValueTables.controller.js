@@ -127,7 +127,7 @@ sap.ui.define([
                     var sSlot = c.getProperty("direction") === "IN" ? ["in1", "in2", "in3"][iSeq - 1] : ["out1", "out2"][iSeq - 1];
                     if (!sVt || !sSlot) { return; }
                     var a = ((mMap[sVt] = mMap[sVt] || {})[sSlot] = mMap[sVt][sSlot] || []);
-                    var sAs = c.getProperty("assigned_field");
+                    var sAs = c.getProperty("technical_name") || c.getProperty("assigned_field");
                     if (sAs && a.indexOf(sAs) < 0) { a.push(sAs); }
                 });
                 Object.keys(mMap).forEach(function (v) { Object.keys(mMap[v]).forEach(function (k) { mMap[v][k] = mMap[v][k].join(", "); }); });

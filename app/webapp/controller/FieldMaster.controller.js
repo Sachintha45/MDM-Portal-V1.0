@@ -315,7 +315,7 @@ _applyFilters: function () {
         aFilters.push(new Filter({
             filters: [
                 new Filter({ path: "field_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
-                new Filter({ path: "field_code", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                 new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
             ],
             and: false

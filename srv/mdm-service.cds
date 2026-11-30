@@ -1,13 +1,8 @@
 using { mdm.portal } from '../db/data-model';
 
-// TEMPORARY — LOCAL TESTING ONLY. Forces the browser to show a native
-// Basic-Auth login prompt against the mocked users defined in
-// package.json's cds.requires.[development].auth, so req.user.id
-// actually resolves to someone instead of always "anonymous" on
-// localhost. Remove this line again once you're done testing locally —
-// it was deliberately commented out project-wide for easier local dev,
-// and production on BTP already enforces real XSUAA regardless of this
-// annotation (see mta.yaml's mdm-portal-uaa binding).
+// Every request needs a signed-in user (XSUAA on BTP). Locally, the dummy auth
+// in package.json (cds.[development].requires.auth) lets requests through
+// without a login; it does not apply in production.
 @(requires: 'authenticated-user')
 service MDMPortalService {
 
@@ -220,8 +215,8 @@ service MDMPortalService {
     type BPRoleInstanceResult {
         instance_no  : Integer;
         key_label    : String(200);      // human-readable: "1000 — Intellect LK"
-        key_values   : String(1000);     // JSON: {"BUKRS":"1000"}
-        field_values : LargeString;      // JSON: all field values for this instance
+        key_values   : String(1000);     // JSON by field_id: {"BPF100":"1000"}
+        field_values : LargeString;      // JSON by field_id: all field values for this instance
     }
 
     // Search for existing BPs by number/name/country.

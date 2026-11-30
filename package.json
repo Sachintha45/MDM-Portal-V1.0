@@ -48,6 +48,13 @@
         }
       }
     },
+    "[development]": {
+      "requires": {
+        "auth": {
+          "kind": "dummy"
+        }
+      }
+    },
     "[production]": {
       "requires": {
         "db": {

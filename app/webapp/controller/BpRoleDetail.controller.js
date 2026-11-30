@@ -8,10 +8,11 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "mdm/portal/controller/AssignFieldsHelper",
-    "mdm/portal/controller/FieldAssignmentEditHelper"
+    "mdm/portal/controller/FieldAssignmentEditHelper",
+    "mdm/portal/util/TechnicalName"
 ], function (
     Controller, Fragment, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, AssignFieldsHelper, FieldAssignmentEditHelper
+    MessageToast, MessageBox, AssignFieldsHelper, FieldAssignmentEditHelper, TechnicalName
 ) {
     "use strict";
 
@@ -122,7 +123,7 @@ sap.ui.define([
             this.getView().bindObject({
                 path      : sPath,
                 parameters: {
-                    $select        : "role_id,description,initial_bp_required,sequence,active,account_scope,master_data_type_master_data_type_id",
+                    $select        : "role_id,technical_name,description,initial_bp_required,sequence,active,account_scope,master_data_type_master_data_type_id",
                     $expand        : "master_data_type($select=master_data_type_id,description)",
                     $$updateGroupId: "bpRoleUpdate"
                 },
@@ -178,7 +179,7 @@ sap.ui.define([
                 $$updateGroupId: "bpRoleUpdate"
             });
             var oContext = oListBinding.create({
-                role_id                             : "",
+                technical_name                      : "",
                 description                         : "",
                 master_data_type_master_data_type_id: "BUSINESS PARTNER",
                 account_scope                       : "CUSTOMER",
@@ -193,10 +194,10 @@ sap.ui.define([
 
             // Explicitly clear the input fields to prevent stale values
             // from the previous route visit bleeding through
-            var oRoleIdInput = this.byId("inId");
+            var oTechInput   = this.byId("inTechnicalName");
             var oDescInput   = this.byId("inDescription");
             var oSeqInput    = this.byId("inSequence");
-            if (oRoleIdInput) { oRoleIdInput.setValue(""); }
+            if (oTechInput)   { oTechInput.setValue(""); }
             if (oDescInput)   { oDescInput.setValue(""); }
             if (oSeqInput)    { oSeqInput.setValue("1"); }
         },
@@ -543,12 +544,13 @@ sap.ui.define([
             oModel.bindList("/BPRoleDependencies", null, null, [
                 new Filter("role_role_id", FilterOperator.EQ, sRole)
             ], {
-                $expand: "prerequisite_role($select=role_id,description,account_scope)",
+                $expand: "prerequisite_role($select=role_id,technical_name,description,account_scope)",
                 $select: "role_role_id,prerequisite_role_role_id,auto_pull"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var aItems = aCtx.map(function (c) {
                     return {
                         role_id    : c.getProperty("prerequisite_role_role_id"),
+                        technical_name: c.getProperty("prerequisite_role/technical_name") || "",
                         description: c.getProperty("prerequisite_role/description") || "",
                         mdt        : this._scopeLabel(c.getProperty("prerequisite_role/account_scope")),
                         auto_pull  : c.getProperty("auto_pull")
@@ -817,13 +819,14 @@ sap.ui.define([
             return oModel.bindList("/BPRoles", null, [new Sorter("role_id")], [
                 new Filter("active", FilterOperator.EQ, true)
             ], {
-                $select: "role_id,description,account_scope"
+                $select: "role_id,technical_name,description,account_scope"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var aAll = aCtx
                     .filter(function (c) { return !oExclude[c.getProperty("role_id")]; })
                     .map(function (c) {
                         return {
                             role_id    : c.getProperty("role_id"),
+                            technical_name: c.getProperty("technical_name") || "",
                             description: c.getProperty("description") || "",
                             mdt        : this._scopeLabel(c.getProperty("account_scope"))
                         };
@@ -843,6 +846,7 @@ sap.ui.define([
             if (!sQuery) { oRdlg.setProperty("/availableRoles", aAll); return; }
             oRdlg.setProperty("/availableRoles", aAll.filter(function (o) {
                 return o.role_id.toLowerCase().indexOf(sQuery) !== -1 ||
+                       o.technical_name.toLowerCase().indexOf(sQuery) !== -1 ||
                        o.description.toLowerCase().indexOf(sQuery) !== -1;
             }));
         },
@@ -885,14 +889,14 @@ sap.ui.define([
 
         // ── Save ─────────────────────────────────────────────────────
         onSave: function () {
-            var sId   = this.byId("inId").getValue().trim().toUpperCase();
+            var sTechName = this.byId("inTechnicalName").getValue().trim().toUpperCase();
             var sDesc = this.byId("inDescription").getValue().trim();
             var sMDT  = this._getMDTKey();
             var sSeq  = this.byId("inSequence").getValue().trim();
 
-            if (!sId) { MessageBox.error("BP Role Name is required."); return; }
-            if (!/^[A-Z0-9_]+$/.test(sId)) {
-                MessageBox.error("Role Name must be uppercase letters, numbers, and underscores only.");
+            if (!sTechName) { MessageBox.error("Technical Name is required."); return; }
+            if (!/^[A-Z0-9_]+$/.test(sTechName)) {
+                MessageBox.error("Technical Name must be uppercase letters, numbers, and underscores only.");
                 return;
             }
             if (!sDesc) { MessageBox.error("Description is required."); return; }
@@ -902,9 +906,27 @@ sap.ui.define([
             this._oViewModel.setProperty("/busy", true);
             var bIsNew = this._oViewModel.getProperty("/isNew");
             var oCtx   = this.getView().getBindingContext();
+            TechnicalName.exists(this.getOwnerComponent().getModel(), "BPRoles", sTechName,
+                "role_id", oCtx && oCtx.getProperty("role_id")
+            ).then(function (bExists) {
+                if (bExists) {
+                    throw new Error("Technical Name \"" + sTechName + "\" already exists.");
+                }
+                this._submitRole(bIsNew, sTechName, sMDT, sSeq);
+            }.bind(this)).catch(function (oErr) {
+                this._oViewModel.setProperty("/busy", false);
+                MessageBox.error("Save failed: " + ((oErr && oErr.message) || "Unknown error"));
+            }.bind(this));
+        },
+
+        _submitRole: function (bIsNew, sTechName, sMDT, sSeq) {
+            var oCtx = this.getView().getBindingContext();
 
             if (oCtx) {
-                if (bIsNew) { oCtx.setProperty("role_id", sId); }
+                // role_id is generated by the server on create
+                if (oCtx.getProperty("technical_name") !== sTechName) {
+                    oCtx.setProperty("technical_name", sTechName);
+                }
                 oCtx.setProperty("account_scope", sMDT);
                 oCtx.setProperty("sequence", parseInt(sSeq, 10));
             }
@@ -927,7 +949,7 @@ sap.ui.define([
                     // them to (see onAssignFields / _addStagedFields).
                     // Persist those for real now.
                     if (bWasCreated && this._aPendingFields && this._aPendingFields.length) {
-                        return this._persistPendingFields(sId)
+                        return this._persistPendingFields(oCtx.getProperty("role_id"))
                             .then(function () { return { created: true, fieldsFailed: false }; })
                             .catch(function (oErr) { return { created: true, fieldsFailed: true, fieldsError: oErr }; });
                     }
@@ -1001,7 +1023,7 @@ sap.ui.define([
                 var oModel = this.getOwnerComponent().getModel();
                 var oListBinding = oModel.bindList("/BPRoles", null, [], [], { $$updateGroupId: "bpRoleUpdate" });
                 var oNewCtx = oListBinding.create({
-                    role_id                             : "",
+                    technical_name                      : "",
                     description                         : oData.description + " (Copy)",
                     master_data_type_master_data_type_id: oData.master_data_type_master_data_type_id || "BUSINESS PARTNER",
                     account_scope                       : oData.account_scope || "CUSTOMER",
@@ -1023,7 +1045,7 @@ sap.ui.define([
                 this.byId("selMDT").setSelectedIndex(this.formatScopeIndex(oData.account_scope || "CUSTOMER"));
                 this._refreshHeader({ role_id: "", description: oData.description + " (Copy)", active: false });
                 this.byId("detailTabs").setSelectedKey("general");
-                MessageToast.show("Role copied — enter a new Role Name and press Save.");
+                MessageToast.show("Role copied — enter a new Technical Name and press Save.");
             }.bind(this));
         },
 

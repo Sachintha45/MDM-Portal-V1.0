@@ -90,8 +90,14 @@ entity MasterDataType : managed {
         active              : Boolean               not null default true;
 }
 
+// IDs of FieldGroup, FieldMaster, BPRole and AccountGroup are generated on create
+// (prefix + running number, e.g. BPG001). technical_name holds the S/4HANA
+// reference. It is @mandatory rather than NOT NULL so the column can be added
+// to HANA tables that already contain rows.
+@assert.unique.technicalName: [technical_name]
 entity FieldGroup : managed {
-    key group_id            : String(100);
+    key group_id            : String(100);           // e.g. BPG001
+        technical_name      : String(100) @mandatory;
         parent_group_id     : Association to FieldGroup;
         master_data_type    : Association to MasterDataType not null;
         description         : String(100) not null;
@@ -138,10 +144,10 @@ entity ValidationRule : managed {
         error_message   : String(200) not null;
 }
 
-@assert.unique.technicalName: [field_id]
+@assert.unique.technicalName: [technical_name]
 entity FieldMaster : managed {
-    key field_code      : String(20);   // business Field ID, e.g. BPF001 (key; auto-generated if not supplied)
-        field_id        : String(40) not null;   // Technical Name (unique) – used by all other modules
+    key field_id        : String(40);             // e.g. BPF001 – referenced by all other modules
+        technical_name  : String(40) @mandatory;  // S/4HANA field name, e.g. TITLE_MEDI
         description     : String(100)  not null;
         data_type       : DataType     not null;
         length          : Integer;
@@ -160,7 +166,7 @@ entity FieldMaster : managed {
 
 // Values offered by a field whose display_type is DROPDOWN.
 entity FieldOption : managed {
-    key field_field_id : String(40) not null;   // FieldMaster.field_id (Technical Name)
+    key field_field_id : String(40) not null;   // FieldMaster.field_id
     key option_key     : String(60);
         option_text    : String(100) not null;
         sequence       : Integer;
@@ -168,12 +174,13 @@ entity FieldOption : managed {
 
 // Search Help wiring of a field whose display_type is SEARCH_HELP: every
 // input / output parameter of the chosen Value Table is assigned the
-// Technical Name of the field that supplies / receives its value.
+// field that supplies / receives its value.
 entity FieldSearchHelpParam : managed {
-    key field_field_id : String(40) not null;   // FieldMaster.field_id (Technical Name)
+    key field_field_id : String(40) not null;   // FieldMaster.field_id
     key direction      : String(3);             // IN | OUT
     key param_name     : String(40);            // parameter of the Value Table
-        assigned_field : String(40);            // Technical Name assigned to it
+        technical_name : String(40);            // S/4HANA name; defaults to the assigned field's technical_name
+        assigned_field : String(40);            // FieldMaster.field_id assigned to it
         sequence       : Integer default 0;     // order within IN / OUT: 1st, 2nd, 3rd input; 1st = key, 2nd = description output
 }
 
@@ -216,8 +223,10 @@ entity BPCategoryField : managed {
         multiple_values : Boolean     not null default false;
 }
 
+@assert.unique.technicalName: [technical_name]
 entity BPRole : managed {
-    key role_id             : String(10);
+    key role_id             : String(10);            // e.g. BPR001
+        technical_name      : String(10) @mandatory; // S/4HANA BP role, e.g. FLCU01
         description         : String(100) not null;
         master_data_type    : Association to MasterDataType not null;
         account_scope       : AccountScope not null default 'CUSTOMER';
@@ -252,8 +261,10 @@ entity BPRoleDependency : managed {
         auto_pull           : Boolean not null default true;
 }
 
+@assert.unique.technicalName: [technical_name]
 entity AccountGroup : managed {
-    key account_group_id    : String(10);
+    key account_group_id    : String(10);            // e.g. ACG001
+        technical_name      : String(10) @mandatory; // S/4HANA BP grouping, e.g. 0001
         description         : String(100)    not null;
         type                : AccountType    not null;
         number_range_id     : String(10)     not null;
