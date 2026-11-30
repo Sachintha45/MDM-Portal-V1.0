@@ -36,6 +36,9 @@
             "css": [
                 {
                     "uri": "css/Sidebar.css"
+                },
+                {
+                    "uri": "css/IntellectTheme.css"
                 }
             ]
         },
@@ -122,8 +125,13 @@
                 },
                 {
                     "name": "valueTableDetail",
-                    "pattern": "valuetables/{valueTableId}",
+                    "pattern": "valuetables/{valueTableId}:?query:",
                     "target": "valueTableDetail"
+                },
+                {
+                    "name": "valueListUpload",
+                    "pattern": "valuelistupload:?query:",
+                    "target": "valueListUpload"
                 },
                 {
                     "name": "validationRules",
@@ -224,6 +232,16 @@
                     "pattern": "releasecodes/{codeId}",
                     "name": "releaseCodeDetail",
                     "target": "releaseCodeDetail"
+                },
+                {
+                    "name": "materialTypes",
+                    "pattern": "materialtypes",
+                    "target": "materialTypes"
+                },
+                {
+                    "name": "industrySectors",
+                    "pattern": "industrysectors",
+                    "target": "industrySectors"
                 }
             ],
             "targets": {
@@ -295,6 +313,10 @@
                     "viewName": "ValueTableDetail",
                     "viewLevel": 2
                 },
+                "valueListUpload": {
+                    "viewName": "ValueListUpload",
+                    "viewLevel": 2
+                },
                 "validationRuleDetail": {
                     "viewName": "ValidationRuleDetail",
                     "viewLevel": 2
@@ -330,6 +352,16 @@
                 "releaseCodeDetail": {
                     "viewName": "ReleaseCodeDetail",
                     "viewLevel": 2
+                },
+                "materialTypes": {
+                    "viewName": "Placeholder",
+                    "viewId": "placeholder_materialTypes",
+                    "viewLevel": 1
+                },
+                "industrySectors": {
+                    "viewName": "Placeholder",
+                    "viewId": "placeholder_industrySectors",
+                    "viewLevel": 1
                 }
             }
         }

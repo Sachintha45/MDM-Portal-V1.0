@@ -124,8 +124,10 @@ sap.ui.define([
             // missing catalog entry falls back to placeholders instead of
             // rejecting the outer Promise.all and leaving the dialog
             // completely blank with no explanation.
-            var pFieldInfo  = oModel.bindContext("/FieldMasters('" + oCfg.fieldId + "')")
-                .requestObject()
+            var pFieldInfo  = oModel.bindList("/FieldMasters", null, [],
+                    [new sap.ui.model.Filter("field_id", "EQ", oCfg.fieldId)])
+                .requestContexts(0, 1)
+                .then(function (aC) { return aC.length ? aC[0].requestObject() : null; })
                 .catch(function () { return null; });
 
             return Promise.all([pAssignment, pFieldInfo]).then(function (aRes) {

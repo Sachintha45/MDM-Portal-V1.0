@@ -4,22 +4,20 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     displayBlock="true">
 
-    <f:DynamicPage id="myRequestsPage" fitContent="true">
+    <f:DynamicPage id="myRequestsPage" fitContent="true"
+        toggleHeaderOnTitleClick="false" headerExpanded="true" preserveHeaderStateOnScroll="false"
+        class="sapUiSizeCondensed sapMDMFieldMasterPage">
         <f:title>
             <f:DynamicPageTitle>
                 <f:heading>
-                    <VBox>
-                        <Title text="My Change Requests"/>
-                        <Breadcrumbs currentLocationText="My Requests"
-                                     separatorStyle="Slash" class="sapUiTinyMarginTop">
-                            <links>
-                                <Link text="Home" press=".onNavHome"/>
-                            </links>
-                        </Breadcrumbs>
-                    </VBox>
+                    <Title text="My Change Requests" level="H2" wrapping="false"/>
                 </f:heading>
+                <f:snappedHeading>
+                    <Title text="My Change Requests" level="H3" wrapping="false"/>
+                </f:snappedHeading>
                 <f:actions>
                     <Button text="Create BP" icon="sap-icon://add" type="Emphasized"
                             press=".onCreateBP"/>
@@ -28,23 +26,21 @@
             </f:DynamicPageTitle>
         </f:title>
 
-        <f:content>
-            <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop">
-
-                <!-- Filter bar -->
-                <HBox alignItems="End" class="sapUiSmallMarginBottom" wrap="Wrap">
+        <f:header>
+            <f:DynamicPageHeader pinnable="false" backgroundDesign="Translucent">
+                <HBox alignItems="End" class="sapUiSmallMarginBeginEnd sapUiTinyMarginTopBottom" wrap="Wrap">
                     <VBox class="sapUiTinyMarginEnd">
                         <Label text="Status" labelFor="selStatus"/>
-                        <Select id="selStatus" width="12rem"
-                                forceSelection="false" change=".onFilterChange">
+                        <mdm:SearchComboBox id="selStatus" width="12rem" selectionChange=".onFilterChange">
                             <core:Item key="" text="All Statuses"/>
                             <core:Item key="DRAFT"       text="Draft"/>
                             <core:Item key="IN_APPROVAL" text="In Approval"/>
                             <core:Item key="APPROVED"    text="Approved"/>
                             <core:Item key="REJECTED"    text="Rejected"/>
                             <core:Item key="POSTED"      text="Posted"/>
+                            <core:Item key="POSTING_FAILED" text="Posting Failed"/>
                             <core:Item key="CANCELLED"   text="Cancelled"/>
-                        </Select>
+                        </mdm:SearchComboBox>
                     </VBox>
                     <VBox class="sapUiTinyMarginEnd">
                         <Label text="Type" labelFor="selType"/>
@@ -62,20 +58,27 @@
                                      placeholder="Search by CR number or requester..."/>
                     </VBox>
                 </HBox>
+            </f:DynamicPageHeader>
+        </f:header>
+
+        <f:content>
+            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
 
                 <!-- Request table -->
                 <Table id="crTable"
                        noDataText="No change requests found. Click 'Create BP' to start one."
                        alternateRowColors="true"
-                       growing="true"
-                       growingThreshold="20"
+                       sticky="ColumnHeaders"
+                       class="sapMDMFormalTable"
                        fixedLayout="false"
                        busy="{view>/busy}"
                        items="{
                            path: '/ChangeRequests',
+                           startIndex: 0,
+                           length: 25,
                            sorter: { path: 'createdAt', descending: true },
                            parameters: {
-                               $select: 'cr_id,request_type,scenario_code,bp_category_category_id,account_group_account_group_id,status,requester,priority,createdAt,submitted_at,posted_object_no'
+                               $select: 'cr_id,request_type,scenario_code,bp_category_category_id,account_group_account_group_id,status,requester,priority,createdAt,submitted_at,posted_object_no,posting_error'
                            }
                        }">
                     <columns>
@@ -106,13 +109,21 @@
                                            ${request_type} === 'EXTEND' ? 'Warning' : 'None'}"/>
                                 <Text text="{bp_category_category_id}" wrapping="false"/>
                                 <Text text="{account_group_account_group_id}" wrapping="false"/>
-                                <ObjectStatus
-                                    text="{status}"
-                                    state="{= ${status} === 'DRAFT'       ? 'None'    :
-                                           ${status} === 'IN_APPROVAL' ? 'Warning' :
-                                           ${status} === 'APPROVED'    ? 'Success' :
-                                           ${status} === 'POSTED'      ? 'Success' :
-                                           ${status} === 'REJECTED'    ? 'Error'   : 'None'}"/>
+                                <VBox>
+                                    <ObjectStatus
+                                        text="{status}"
+                                        state="{= ${status} === 'DRAFT'       ? 'None'    :
+                                               ${status} === 'IN_APPROVAL' ? 'Warning' :
+                                               ${status} === 'APPROVED'    ? 'Success' :
+                                               ${status} === 'POSTED'      ? 'Success' :
+                                               ${status} === 'REJECTED'    ? 'Error'   :
+                                               ${status} === 'POSTING_FAILED' ? 'Error' : 'None'}"/>
+                                    <!-- Why S/4HANA rejected the posting — full text in a dialog -->
+                                    <Link text="View error"
+                                          visible="{parts: ['status', 'posting_error'], formatter: '.formatPostingErrorVisible'}"
+                                          tooltip="{posting_error}"
+                                          press=".onPostingErrorPress"/>
+                                </VBox>
                                 <Text text="{priority}" wrapping="false"/>
                                 <Text text="{requester}" wrapping="false"/>
                                 <Text text="{path: 'createdAt', formatter: '.formatDateTime'}" wrapping="false"/>
@@ -127,7 +138,7 @@
                         </ColumnListItem>
                     </items>
                 </Table>
-            </VBox>
+            </ScrollContainer>
         </f:content>
     </f:DynamicPage>
 

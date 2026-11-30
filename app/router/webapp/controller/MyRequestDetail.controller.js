@@ -50,6 +50,7 @@ sap.ui.define([
                 requester   : "",
                 createdAt   : "",
                 bpNumber    : "",
+                postingError: "",
                 subtitle    : "",
                 roleCount   : 0,
                 activeRole  : ""
@@ -131,6 +132,7 @@ sap.ui.define([
                 oVm.setProperty("/priority",     oData.priority     || "NORMAL");
                 oVm.setProperty("/requester",    oData.requester    || "\u2014");
                 oVm.setProperty("/bpNumber",     oData.posted_object_no || "\u2014");
+                oVm.setProperty("/postingError", oData.posting_error || "");
                 oVm.setProperty("/createdAt",    oData.createdAt
                     ? new Date(oData.createdAt).toLocaleString() : "\u2014");
                 oVm.setProperty("/subtitle",
@@ -414,6 +416,7 @@ sap.ui.define([
             if (oRsBox) { oRsBox.destroyItems(); }
             this._oViewModel.setProperty("/activeRole", "");
             this._oViewModel.setProperty("/numberRange", "");
+            this._oViewModel.setProperty("/postingError", "");
         },
 
         _renderAll: function () {
@@ -921,7 +924,7 @@ sap.ui.define([
                 : "—";
             var mHeaderStatusState = {
                 DRAFT: "None", IN_APPROVAL: "Warning", APPROVED: "Success", POSTED: "Success",
-                REJECTED: "Error", SENT_BACK: "Warning", CANCELLED: "None"
+                REJECTED: "Error", SENT_BACK: "Warning", CANCELLED: "None", POSTING_FAILED: "Error"
             };
 
             oBox.addItem(new Panel({
@@ -967,7 +970,9 @@ sap.ui.define([
                 oFlow.addItem(that._buildRsStageBox(aStageSteps, idx === iCurrentStageIdx));
             });
 
-            if (sHeaderStatus === "APPROVED" || sHeaderStatus === "POSTED") {
+            // POSTING_FAILED: every approval is done, only the S/4HANA
+            // posting afterwards failed — the approval flow itself is complete.
+            if (sHeaderStatus === "APPROVED" || sHeaderStatus === "POSTED" || sHeaderStatus === "POSTING_FAILED") {
                 oFlow.addItem(that._buildRsFlowArrow("All done"));
                 oFlow.addItem(that._buildRsTerminalBox("Approved", "sap-icon://sys-enter-2", "Positive", "sapMDMFlowApproved"));
             } else if (sHeaderStatus === "REJECTED") {
@@ -1179,8 +1184,10 @@ sap.ui.define([
         onEditDraft: function () {
             var sCrId  = this._oViewModel.getProperty("/crId");
             var sStatus = this._oViewModel.getProperty("/status");
-            if (sStatus !== "DRAFT") {
-                MessageBox.warning("Only DRAFT requests can be edited.");
+            // POSTING_FAILED: the Create BP screen opens in "correct and
+            // resubmit" mode — saving it restarts the approval process.
+            if (sStatus !== "DRAFT" && sStatus !== "POSTING_FAILED") {
+                MessageBox.warning("Only DRAFT or Posting Failed requests can be edited.");
                 return;
             }
             this.getOwnerComponent().getRouter().navTo("createBPEdit", {

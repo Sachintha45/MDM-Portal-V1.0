@@ -1028,7 +1028,15 @@ sap.ui.define([
         },
 
         onNavBack: function () {
-            this.getOwnerComponent().getRouter().navTo("bpRoles");
+            var oComp = this.getOwnerComponent();
+            var oBack = oComp._oReturnTo;
+            oComp._oReturnTo = null;
+            // opened from a field's Usage tab: go back to that field, not the role list
+            if (oBack && oBack.route) {
+                oComp.getRouter().navTo(oBack.route, oBack.args);
+                return;
+            }
+            oComp.getRouter().navTo("bpRoles");
         }
     }));
 });

@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.ReleaseCriteria"
     displayBlock="true">
@@ -53,10 +54,10 @@
                         <l:content>
                             <VBox>
                                 <Label text="Applies To" labelFor="filterAppliesTo" design="Bold"/>
-                                <Select id="filterAppliesTo" width="100%" change=".onFilterChange" forceSelection="false"
+                                <mdm:SearchComboBox id="filterAppliesTo" width="100%" selectionChange=".onFilterChange"
                                         items="{lookups>/appliesTo}">
                                     <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                </Select>
+                                </mdm:SearchComboBox>
                             </VBox>
                         </l:content>
                         <l:content>
@@ -80,10 +81,12 @@
         </f:header>
 
         <f:content>
-            <VBox>
+            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
                 <Table id="criteriaTable"
                     items="{
                         path: '/StrategyCharacteristics',
+                        startIndex: 0,
+                        length: 25,
                         key: 'characteristic_id',
                         parameters: {
                             $count: true,
@@ -91,7 +94,6 @@
                             $orderby: 'characteristic_id asc'
                         }
                     }"
-                    growing="true" growingThreshold="50" growingScrollToLoad="true"
                     noDataText="No release criteria found"
                     mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"
@@ -138,7 +140,7 @@
                         </ColumnListItem>
                     </items>
                 </Table>
-            </VBox>
+            </ScrollContainer>
         </f:content>
     </f:DynamicPage>
 </mvc:View>

@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.FieldGroups"
     displayBlock="true">
@@ -100,11 +101,11 @@
                     <l:content>
                         <VBox>
                             <Label text="{i18n>col.parent}" labelFor="filterParent" design="Bold"/>
-                            <Select id="filterParent" width="100%"
-                                    change=".onFilterChange" forceSelection="false"
+                            <mdm:SearchComboBox id="filterParent" width="100%"
+                                    selectionChange=".onFilterChange"
                                     items="{path: 'filters>/parentGroups'}">
                                 <core:ListItem key="{filters>key}" text="{filters>text}"/>
-                            </Select>
+                            </mdm:SearchComboBox>
                         </VBox>
                     </l:content>
                     <l:content>
@@ -130,7 +131,7 @@
 
         <!-- ── Table ─────────────────────────────────────────────── -->
         <f:content>
-            <VBox>
+            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
                 <MessageStrip id="pageMessageStrip" text="" type="Information"
                               showCloseButton="true" visible="false"
                               class="sapUiSmallMarginBegin sapUiSmallMarginEnd sapUiSmallMarginTop"/>
@@ -139,6 +140,8 @@
                     id="groupTable"
                     items="{
                         path: '/FieldGroups',
+                        startIndex: 0,
+                        length: 25,
                         parameters: {
                             $count: true,
                             $expand: 'master_data_type($select=master_data_type_id,description,object_class)',
@@ -146,9 +149,6 @@
                             $orderby: 'sequence asc,group_id asc'
                         }
                     }"
-                    growing="true"
-                    growingThreshold="50"
-                    growingScrollToLoad="true"
                     noDataText="No field groups found"
                     mode="MultiSelect"
                     fixedLayout="true"
@@ -190,7 +190,7 @@
                         <Column id="colGroupId"    width="8rem"  vAlign="Middle" importance="High">
                             <Label text="{i18n>col.groupName}" design="Bold"/>
                         </Column>
-                        <Column id="colDescription" width="12rem" vAlign="Middle" importance="High">
+                        <Column id="colDescription" width="auto" vAlign="Middle" importance="High">
                             <Label text="{i18n>col.description}" design="Bold"/>
                         </Column>
                         <Column id="colType"       width="7rem"  vAlign="Middle" hAlign="Center" importance="High">
@@ -258,7 +258,7 @@
                         </ColumnListItem>
                     </items>
                 </Table>
-            </VBox>
+            </ScrollContainer>
         </f:content>
 
     </f:DynamicPage>

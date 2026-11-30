@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.BPRoles"
     displayBlock="true">
@@ -56,11 +57,10 @@
                         <l:content>
                             <VBox>
                                 <Label text="Master Data Type" labelFor="filterMDT" design="Bold"/>
-                                <Select id="filterMDT" width="100%" change=".onFilterChange"
-                                        forceSelection="false"
+                                <mdm:SearchComboBox id="filterMDT" width="100%" selectionChange=".onFilterChange"
                                         items="{path: 'filters>/masterDataTypes'}">
                                     <core:ListItem key="{filters>key}" text="{filters>text}"/>
-                                </Select>
+                                </mdm:SearchComboBox>
                             </VBox>
                         </l:content>
                         <l:content>
@@ -88,12 +88,14 @@
         </f:header>
 
         <f:content>
-            <VBox>
+            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
              
 
                 <Table id="roleTable"
                     items="{
                         path: '/BPRoles',
+                        startIndex: 0,
+                        length: 25,
                         parameters: {
                             $count: true,
                             $expand: 'master_data_type($select=master_data_type_id,description)',
@@ -101,7 +103,6 @@
                             $orderby: 'sequence asc,role_id asc'
                         }
                     }"
-                    growing="true" growingThreshold="50" growingScrollToLoad="true"
                     noDataText="No BP roles found"
                     mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"
@@ -166,7 +167,7 @@
                         </ColumnListItem>
                     </items>
                 </Table>
-            </VBox>
+            </ScrollContainer>
         </f:content>
     </f:DynamicPage>
 </mvc:View>

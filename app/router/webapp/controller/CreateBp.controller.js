@@ -151,12 +151,25 @@ sap.ui.define([
             .then(function (oData) {
                 oRt.setProperty("/busy", false);
 
+                // ── 0. Approved but S/4HANA rejected the posting ─────
+                var bResubmit = oData.status === "POSTING_FAILED";
+                oRt.setProperty("/resubmit",     bResubmit);
+                oRt.setProperty("/postingError", bResubmit ? (oData.posting_error || "") : "");
+                if (bResubmit) {
+                    oRt.setProperty("/status",   "Posting Failed");
+                    oRt.setProperty("/subtitle", "Correcting failed posting — " + sCrId +
+                        ". Resubmitting restarts the approval process.");
+                }
+
                 // ── 1. Restore header selections ─────────────────────
                 var sCat = oData.bp_category_category_id || "";
                 var sAg  = oData.account_group_account_group_id || "";
                 oRt.setProperty("/categoryId", sCat);
                 oRt.setProperty("/bpAgId",     sAg);
-                oRt.setProperty("/mode",        oData.request_type === "EXTEND" ? "EXTEND" : "CREATE");
+                // CHANGE and EXTEND both work on an existing BP ("EXTEND"
+                // in /mode — _requestType tells them apart on save)
+                var bExistingBp = oData.request_type === "EXTEND" || oData.request_type === "CHANGE";
+                oRt.setProperty("/mode",        bExistingBp ? "EXTEND" : "CREATE");
                 oRt.setProperty("/started",     true);
                 oRt.setProperty("/priority",    oData.priority || "NORMAL");
 
@@ -311,12 +324,27 @@ sap.ui.define([
                     }
                 }.bind(this)).catch(function () {});
 
-                // ── 6. Trigger role resolution and form build ─────────
+                // ── 6. Existing BP (CHANGE / EXTEND): restore which BP it
+                //       is — without this a re-save loses
+                //       reference_object_no — and load its S/4 data, which
+                //       fills only the fields the draft left empty ──────
+                var sRefBp = oData.reference_object_no || "";
+                if (bExistingBp && sRefBp) {
+                    oRt.setProperty("/extendBp",     sRefBp);
+                    oRt.setProperty("/extendBpData", { bp_number: sRefBp });
+                    oRt.setProperty("/bpNumber",     sRefBp);
+                    oRt.setProperty("/bpNumberEditable", false);
+                    this._fetchExistingBpData(sRefBp);
+                }
+
+                // ── 7. Trigger role resolution and form build ─────────
                 if (aRoleKeys.length) {
                     this._onRoleKeysChanged(aRoleKeys);
                 }
 
-                MessageToast.show("Draft " + sCrId + " loaded \u2014 make your changes and save.");
+                MessageToast.show(bResubmit
+                    ? sCrId + " loaded \u2014 correct the data and resubmit for approval."
+                    : "Draft " + sCrId + " loaded \u2014 make your changes and save.");
 
             }.bind(this))
             .catch(function (oErr) {
@@ -355,6 +383,10 @@ sap.ui.define([
                 // schema's own default. User can switch to HIGH on screen.
                 priority         : "NORMAL",
                 crId             : "",
+                // true while correcting a POSTING_FAILED request: it can
+                // only be resubmitted (approvals restart), not saved as draft
+                resubmit         : false,
+                postingError     : "",
                 busy             : false,
                 // header strip
                 catDisp          : "\u2014",
@@ -371,6 +403,7 @@ sap.ui.define([
             this._mRolePrereqFields = {};
             this._mRoleInstances = {};
             this._aMainTabItems = [];
+            this._oBpPrefill = null;     // existing BP's S/4 field values
             this._mFieldEntitySet = {};  // reset per-field entity set cache
             this.getView().getModel("form").setProperty("/values", {});
             var oTabs = this.byId("cbpTabs");
@@ -513,7 +546,7 @@ sap.ui.define([
 
         // ── Step 0 handlers ──────────────────────────────────────────
         onCategoryChange: function (oEvent) {
-            var oItem = oEvent.getParameter("selectedItem");
+            var oItem = oEvent.getParameter("selectedItem") || oEvent.getSource().getSelectedItem();
             var sKey  = oItem ? oItem.getKey() : "";
             this._oRt.setProperty("/mode", "CREATE");
             this._oRt.setProperty("/categoryId", sKey);
@@ -534,7 +567,7 @@ sap.ui.define([
         _openBpSearchDialog: function () {
             var oView = this.getView();
             if (!this._oBpSearchDialog) {
-                this._oBpSearchModel = new JSONModel({ items: [], busy: false, query: "", country: "", category: "" });
+                this._oBpSearchModel = new JSONModel({ items: [], busy: false, query: "", country: "", category: "", noDataText: "" });
                 this._oBpSearchDialog = new sap.m.Dialog({
                     title       : "Search — Existing Business Partner",
                     contentWidth: "50rem",
@@ -543,20 +576,26 @@ sap.ui.define([
                             new HBox({ alignItems: "End", items: [
                                 new VBox({ width: "50%", class: "sapUiSmallMarginEnd", items: [
                                     new Label({ text: "Search (BP number / name)" }),
+                                    // valueLiveUpdate: push each keystroke into the model,
+                                    // otherwise the debounced search reads a stale (empty) /query.
                                     new Input({ value: "{bpSearch>/query}", width: "100%",
-                                        liveChange: this._refreshBpSearch.bind(this) })
+                                        valueLiveUpdate: true,
+                                        liveChange: this._refreshBpSearch.bind(this),
+                                        submit    : this._refreshBpSearch.bind(this) })
                                 ]}),
                                 new VBox({ width: "25%", class: "sapUiSmallMarginEnd", items: [
                                     new Label({ text: "Country" }),
                                     new Input({ value: "{bpSearch>/country}", width: "100%",
-                                        liveChange: this._refreshBpSearch.bind(this) })
+                                        valueLiveUpdate: true,
+                                        liveChange: this._refreshBpSearch.bind(this),
+                                        submit    : this._refreshBpSearch.bind(this) })
                                 ]}),
                                 new Button({ text: "Search", type: "Emphasized",
                                     press: this._refreshBpSearch.bind(this) })
                             ]}),
                             new Table({
                                 id         : "bpSearchTable",
-                                noDataText : "No matching business partners found.",
+                                noDataText : "{bpSearch>/noDataText}",
                                 busy       : "{bpSearch>/busy}",
                                 columns    : [
                                     new Column({ header: new Label({ text: "BP Number" }) }),
@@ -591,26 +630,49 @@ sap.ui.define([
             this._oBpSearchModel.setProperty("/items", []);
             this._oBpSearchModel.setProperty("/query", "");
             this._oBpSearchModel.setProperty("/country", "");
+            this._oBpSearchModel.setProperty("/noDataText", "Enter a BP number or name and press Search to find it in SAP.");
             this._oBpSearchDialog.open();
         },
 
-        _refreshBpSearch: function () {
+        // Searches Business Partners in S/4HANA (SearchExistingBPs reads them
+        // live through the DOX_SBX destination). Typing waits for a short
+        // pause before searching so S/4 isn't hit on every keystroke; the
+        // Search button searches straight away.
+        _refreshBpSearch: function (oEvent) {
+            clearTimeout(this._iBpSearchTimer);
+            if (oEvent && oEvent.getId() === "liveChange") {
+                this._iBpSearchTimer = setTimeout(this._runBpSearch.bind(this), 400);
+            } else {
+                this._runBpSearch();
+            }
+        },
+
+        _runBpSearch: function () {
             var oModel   = this.getOwnerComponent().getModel();
             var sQuery   = this._oBpSearchModel.getProperty("/query")   || "";
             var sCountry = this._oBpSearchModel.getProperty("/country") || "";
+            // Only the newest search may fill the list — an older, slower
+            // S/4 response must not overwrite it.
+            var iRequest = this._iBpSearchRequest = (this._iBpSearchRequest || 0) + 1;
             this._oBpSearchModel.setProperty("/busy", true);
-            oModel.bindContext("/SearchExistingBPs(...)")
+            var oBinding = oModel.bindContext("/SearchExistingBPs(...)")
                 .setParameter("query",   sQuery)
                 .setParameter("country", sCountry)
-                .setParameter("category","")
-                .execute()
-                .then(function (oCtx) {
-                    var aItems = oCtx ? (Array.isArray(oCtx) ? oCtx : []) : [];
-                    this._oBpSearchModel.setProperty("/items", aItems);
+                .setParameter("category","");
+            // execute() resolves without the result for a function that
+            // returns a collection — it is read from the bound context.
+            oBinding.execute()
+                .then(function () {
+                    if (iRequest !== this._iBpSearchRequest) return;
+                    var oResult = oBinding.getBoundContext().getObject() || {};
+                    this._oBpSearchModel.setProperty("/items", oResult.value || []);
+                    this._oBpSearchModel.setProperty("/noDataText", "No matching business partners found in SAP.");
                 }.bind(this))
-                .catch(function () {
-                    // Fallback: return empty list rather than crash
+                .catch(function (oErr) {
+                    if (iRequest !== this._iBpSearchRequest) return;
                     this._oBpSearchModel.setProperty("/items", []);
+                    this._oBpSearchModel.setProperty("/noDataText",
+                        "SAP search failed: " + ((oErr && oErr.message) || "unknown error"));
                 }.bind(this))
                 .finally(function () {
                     this._oBpSearchModel.setProperty("/busy", false);
@@ -627,19 +689,38 @@ sap.ui.define([
             this._activateExtendMode(sBpNum, sName, sCat, sAg);
         },
 
-        // Switch the form into EXTEND mode for the chosen existing BP.
+        // Switch the form into existing-BP mode ("EXTEND" in /mode) for the
+        // chosen BP. Whether it is saved as a CHANGE or an EXTEND request is
+        // decided at save time \u2014 see _requestType.
         _activateExtendMode: function (sBpNum, sName, sCat, sAg) {
             var oRt = this._oRt;
             oRt.setProperty("/mode",      "EXTEND");
             oRt.setProperty("/started",   true);
             oRt.setProperty("/extendBp",  sBpNum + " \u2014 " + sName);
-            oRt.setProperty("/catDisp",   sCat || "\u2014");
-            oRt.setProperty("/bpAgDisp",  sAg  || "\u2014");
-            oRt.setProperty("/subtitle",  "Extending BP " + sBpNum + " \u00b7 " + sName);
-            oRt.setProperty("/status",    "Extend");
+            oRt.setProperty("/subtitle",  "Changing BP " + sBpNum + " \u00b7 " + sName);
+            oRt.setProperty("/status",    "Change");
+
+            // The BP's own category and account group \u2014 both go on the
+            // change request, and the account group is required to save.
+            var aCats = this.getView().getModel("cat").getProperty("/items") || [];
+            var oCat  = aCats.find(function (c) {
+                return String(c.key).toUpperCase() === String(sCat || "").toUpperCase();
+            });
+            oRt.setProperty("/categoryId", oCat ? oCat.key : "");
+            oRt.setProperty("/catDisp",    oCat ? oCat.text : (sCat || "\u2014"));
+            if (sAg && this._mAccountGroups[sAg]) {
+                this._applyAgSelection(sAg);
+            } else {
+                oRt.setProperty("/bpAgId",   "");
+                oRt.setProperty("/bpAgDisp", sAg || "");
+            }
+            // The BP already has its number \u2014 never editable here.
+            oRt.setProperty("/bpNumber",         sBpNum);
+            oRt.setProperty("/bpNumberEditable", false);
 
             // Store the minimal data we have; also fetch the full header
             oRt.setProperty("/extendBpData", { bp_number: sBpNum, name: sName, category: sCat, account_group: sAg });
+            this._oBpPrefill = null;
 
             // Fetch the full data (for pre-filling fields)
             this._fetchExistingBpData(sBpNum);
@@ -648,54 +729,105 @@ sap.ui.define([
 
         _fetchExistingBpData: function (sBpNum) {
             var oModel = this.getOwnerComponent().getModel();
-            oModel.bindContext("/GetExistingBPData(...)")
-                .setParameter("bp_number", sBpNum)
-                .execute()
-                .then(function (oResult) {
+            var oBinding = oModel.bindContext("/GetExistingBPData(...)")
+                .setParameter("bp_number", sBpNum);
+            this._oRt.setProperty("/busy", true);
+            // The result is read from the bound context — execute() itself
+            // resolves without it (see _runBpSearch).
+            oBinding.execute()
+                .then(function () {
+                    var oResult = oBinding.getBoundContext().getObject();
                     if (!oResult) return;
+                    oResult = Object.assign({}, oResult);
                     this._oRt.setProperty("/extendBpData", oResult);
-                    // Pre-fill form values with existing BP data
-                    this._prefillExtendValues(oResult);
-                    // If roles are already selected, refresh the tabs (now with real data)
-                    if ((this._oRt.getProperty("/roleKeys") || []).length) {
+
+                    // Every general-data field value of the BP, keyed by
+                    // field_id — applied to whichever roles get rendered.
+                    var oPrefill = { values: {}, grids: {} };
+                    try {
+                        oPrefill = Object.assign(oPrefill, JSON.parse(oResult.field_values || "{}"));
+                    } catch (e) { /* no pre-fill — form still works */ }
+                    this._oBpPrefill = oPrefill;
+
+                    // No roles picked yet → show the BP with the roles it
+                    // already has in S/4 (those configured in the portal),
+                    // so all of its data is on screen straight away.
+                    var aRoleKeys = this._oRt.getProperty("/roleKeys") || [];
+                    if (!aRoleKeys.length) {
+                        var oRolesModel = this.getView().getModel("roles");
+                        var aItems = oRolesModel.getProperty("/items") || [];
+                        var aExisting = (oResult.existing_roles || []).filter(function (k) {
+                            return aItems.some(function (i) { return i.key === k; });
+                        });
+                        if (aExisting.length) {
+                            aItems.forEach(function (i) { i.selected = aExisting.indexOf(i.key) >= 0; });
+                            oRolesModel.setProperty("/items", aItems);
+                            this._onRoleKeysChanged(aExisting);
+                            return;
+                        }
+                    }
+                    // Roles already selected → fill them and re-render
+                    this._prefillExtendValues();
+                    if (aRoleKeys.length) {
                         this._renderTabsForActiveRole();
                     }
                 }.bind(this))
-                .catch(function () { /* non-fatal — form still works without pre-fill */ });
+                .catch(function (oErr) {
+                    // Non-fatal — the form still works, just without pre-fill
+                    MessageToast.show("Could not read the BP's data from S/4HANA: " +
+                        ((oErr && oErr.message) || "unknown error"));
+                })
+                .finally(function () {
+                    this._oRt.setProperty("/busy", false);
+                }.bind(this));
         },
 
-        // Pre-fill form values from the existing BP response.
-        // Called in EXTEND mode so the user sees existing data in every field.
-        // Writes the same pre-filled value into every currently resolved
-        // role's namespace (form>/values/{role}/{field_id}) since this data
-        // describes the BP itself, not anything role-specific — it should
-        // show up no matter which role tab the user is viewing.
-        _prefillExtendValues: function (oBpData) {
-            if (!oBpData) return;
+        // Pre-fill form values from the existing BP's S/4 data
+        // (this._oBpPrefill, see _fetchExistingBpData). Each resolved role
+        // gets the values of the fields IT has (form>/values/{role}/{field_id})
+        // since this data describes the BP itself, not anything
+        // role-specific — it shows up whichever role tab the user views.
+        _prefillExtendValues: function () {
+            var oPrefill = this._oBpPrefill;
+            if (!oPrefill) return;
             var oFormModel = this.getView().getModel("form");
-            var mCurrent   = Object.assign({}, oFormModel.getProperty("/values") || {});
-            var mFill = {
-                NAME1    : oBpData.name      || "",
-                NAME2    : oBpData.name2     || "",
-                COUNTRY  : oBpData.country   || "",
-                CITY     : oBpData.city      || "",
-                STREET   : oBpData.street    || "",
-                TELEPHONE: oBpData.telephone || "",
-                EMAIL    : oBpData.email     || ""
-            };
-            // Every role that currently has resolved field assignments
-            var aRoleIds = [];
+            var mAllValues = Object.assign({}, oFormModel.getProperty("/values") || {});
+            var mCloned    = {};
             this._aAllAssignments.forEach(function (a) {
-                if (aRoleIds.indexOf(a.role) < 0) { aRoleIds.push(a.role); }
+                var vFill = a.grid ? oPrefill.grids[a.field_id] : oPrefill.values[a.field_id];
+                if (vFill === undefined) { return; }
+                if (!mCloned[a.role]) {
+                    // Fresh clone — see the note in _renderTabsForActiveRole
+                    mAllValues[a.role] = Object.assign({}, mAllValues[a.role] || {});
+                    mCloned[a.role] = true;
+                }
+                // Merge: only fill what the user (or a reloaded draft) left empty
+                var vHave  = mAllValues[a.role][a.field_id];
+                var bEmpty = vHave === undefined || vHave === null || vHave === "" ||
+                    (Array.isArray(vHave) && !vHave.length);
+                if (bEmpty) {
+                    mAllValues[a.role][a.field_id] = a.grid
+                        ? vFill.map(function (oRow) { return Object.assign({}, oRow); })
+                        : vFill;
+                }
             });
-            aRoleIds.forEach(function (sRoleId) {
-                mCurrent[sRoleId] = Object.assign({}, mCurrent[sRoleId] || {});
-                // Merge: only set if not already entered by the user
-                Object.keys(mFill).forEach(function (k) {
-                    if (!mCurrent[sRoleId][k] && mFill[k]) { mCurrent[sRoleId][k] = mFill[k]; }
-                });
+            oFormModel.setProperty("/values", mAllValues);
+        },
+
+        // A request on an existing BP is a CHANGE unless it adds something
+        // the BP doesn't have in S/4 yet — a role, or a new company code /
+        // sales area / purchasing org combination — which makes it an
+        // EXTEND. Both are posted by updateBusinessPartner the same way.
+        _requestType: function () {
+            var oRt = this._oRt;
+            if (oRt.getProperty("/mode") !== "EXTEND") { return "CREATE"; }
+            var aExisting = oRt.getProperty("/extendBpData/existing_roles") || [];
+            var bNewRole  = this._aAllAssignments.some(function (a) {
+                return aExisting.indexOf(a.role) < 0;
             });
-            oFormModel.setProperty("/values", mCurrent);
+            var mInst     = oRt.getProperty("/roleInstance") || {};
+            var bNewCombo = Object.keys(mInst).some(function (k) { return mInst[k] === "new"; });
+            return (bNewRole || bNewCombo) ? "EXTEND" : "CHANGE";
         },
 
         // ── BP Role Value Help ────────────────────────────────────────
@@ -1167,6 +1299,9 @@ sap.ui.define([
             }.bind(this)).then(function () {
                 this._setupActiveRole(aResolvedRoles);
                 this._renderRoleBar(aResolvedRoles, aPickedRoles);
+                // Existing BP: fill the (newly) resolved roles' fields
+                // with its S/4 data before they are rendered.
+                this._prefillExtendValues();
                 this._renderTabsForActiveRole();
             }.bind(this)).catch(function (oErr) {
                 MessageBox.error("Could not load fields for the selected roles: " +
@@ -1406,8 +1541,6 @@ sap.ui.define([
                 oTabs.addItem(new IconTabFilter({
                     key    : "__prereqs",
                     text   : "Prerequisites",
-                    icon   : "sap-icon://key",
-                    count  : String(aPrereqFields.length),
                     content: [oPrereqVBox]
                 }));
             }
@@ -1448,7 +1581,7 @@ sap.ui.define([
                         var oForm = new SimpleForm({
                             editable: true,
                             layout: "ResponsiveGridLayout",
-                            labelSpanXL: 4, labelSpanL: 4, labelSpanM: 4, labelSpanS: 12,
+                            labelSpanXL: 3, labelSpanL: 3, labelSpanM: 3, labelSpanS: 12,
                             columnsXL: 2, columnsL: 2, columnsM: 1
                         });
                         aNormalFields.forEach(function (f) {
@@ -1475,7 +1608,7 @@ sap.ui.define([
                 var oTab = new IconTabFilter({
                     key: sMain, text: oGrpMeta.description || sMain.replace(/_/g, " "),
                     tooltip: oGrpMeta.description || sMain.replace(/_/g, " "),
-                    count: String(aFields.length), icon: oGrpMeta.icon || "sap-icon://form",
+                    
                     content: [oTabContent]
                 });
                 this._aMainTabItems.push(oTab);
@@ -1499,7 +1632,7 @@ sap.ui.define([
             var oForm = new SimpleForm({
                 editable: true,
                 layout: "ResponsiveGridLayout",
-                labelSpanXL: 4, labelSpanL: 4, labelSpanM: 4, labelSpanS: 12,
+                labelSpanXL: 3, labelSpanL: 3, labelSpanM: 3, labelSpanS: 12,
                 columnsXL: 2, columnsL: 2, columnsM: 1
             });
             aPrereqFields.forEach(function (f) {
@@ -1527,12 +1660,15 @@ sap.ui.define([
             var oBpData = this._oRt.getProperty("/extendBpData");
             if (!oBpData || !oBpData.bp_number) return;
 
-            oModel.bindContext("/GetBPRoleInstances(...)")
+            var oBinding = oModel.bindContext("/GetBPRoleInstances(...)")
                 .setParameter("bp_number", oBpData.bp_number)
-                .setParameter("role_id",   sRoleId)
-                .execute()
-                .then(function (aInstances) {
-                    var aInst = Array.isArray(aInstances) ? aInstances : [];
+                .setParameter("role_id",   sRoleId);
+            // The result is read from the bound context — execute() itself
+            // resolves without it (see _runBpSearch).
+            oBinding.execute()
+                .then(function () {
+                    var oResult = oBinding.getBoundContext().getObject() || {};
+                    var aInst = Array.isArray(oResult.value) ? oResult.value : [];
                     this._mRoleInstances = this._mRoleInstances || {};
                     this._mRoleInstances[sRoleId] = aInst;
 
@@ -1852,7 +1988,6 @@ sap.ui.define([
             this._oAttachmentsTab = new IconTabFilter({
                 key  : "__attachments",
                 text : "Attachments",
-                icon : "sap-icon://attachment",
                 count: aExisting.length ? String(aExisting.length) : "",
                 content: [oContent]
             });
@@ -2045,6 +2180,11 @@ sap.ui.define([
                     || SOURCE_TO_LOOKUP["KNB1_" + f.field_id]
                     || SOURCE_TO_LOOKUP["RF02D_" + f.field_id]
                     || SOURCE_TO_LOOKUP[sSource];
+
+                // No built-in reference list for this table: if the field is
+                // linked to a user-created Value Table, serve its rows from the
+                // Value List Upload data ("UPLOAD:<table>" pseudo entity set).
+                if (!sEntitySet && f.valueTableSource) { sEntitySet = "UPLOAD:" + f.valueTableSource; }
 
                 // Store entity set per field_id so _arePrereqsComplete can validate
                 if (sEntitySet) {
@@ -2613,7 +2753,7 @@ sap.ui.define([
             if (!sKey) { return null; }
             return SOURCE_TO_LOOKUP[sKey + "_" + gc.column_name]
                 || SOURCE_TO_LOOKUP[sKey]
-                || null;
+                || (gc.value_table_source ? "UPLOAD:" + gc.value_table_source : null);
         },
 
         // Same data_type/display_type branching as _gridCellControl, but
@@ -2793,7 +2933,11 @@ sap.ui.define([
                         }
                     }.bind(this));
                 }
-                oVhInput.attachValueHelpRequest(function () {
+                oVhInput.attachValueHelpRequest(function (oVhEv) {
+                    // The input in a table row is a CLONE of this template
+                    // control: the row's binding context lives on the clone
+                    // (the event source), not on oVhInput, so use the source.
+                    var oVhCell = oVhEv.getSource();
                     this._openFieldVHDialog(
                         { field_id: gc.column_name, description: gc.description },
                         sEntitySet,
@@ -2802,7 +2946,7 @@ sap.ui.define([
                             if (sExplicitRowBindPath) {
                                 oFormModel.setProperty(sExplicitRowBindPath.replace(/^form>/, "") + "/" + gc.column_name, sCode);
                             } else {
-                                var oRowCtx = oVhInput.getBindingContext("form");
+                                var oRowCtx = oVhCell.getBindingContext("form");
                                 if (oRowCtx) {
                                     oFormModel.setProperty(oRowCtx.getPath() + "/" + gc.column_name, sCode);
                                 }
@@ -2843,9 +2987,10 @@ sap.ui.define([
             this._fnFieldVHOnSelect = fnOnSelect || null;
 
             if (!this._oFieldVHModel) {
-                this._oFieldVHModel = new JSONModel({ items: [], allItems: [], busy: false, title: "" });
+                this._oFieldVHModel = new JSONModel({ items: [], allItems: [], busy: false, title: "", showDesc: true, keyLabel: "Key", descLabel: "Description" });
             }
             this._oFieldVHModel.setProperty("/title", f.description || f.field_id);
+            this._loadFieldVHColumns(f);
             this._oFieldVHModel.setProperty("/busy", !!sEntitySet);
             this._oFieldVHModel.setProperty("/items", []);
 
@@ -2869,6 +3014,27 @@ sap.ui.define([
                 this._loadFieldVHItems(sEntitySet);
                 this._oFieldVHDialog.open();
             }
+        },
+
+        // The columns of the dialog follow the output fields assigned to the field on the
+        // Search Help tab of the Field Configuration: one output field -> one column,
+        // two -> key and description. No assignment keeps the default Key / Description.
+        _loadFieldVHColumns: function (f) {
+            var oM = this._oFieldVHModel;
+            oM.setProperty("/showDesc", true);
+            oM.setProperty("/keyLabel", "Key");
+            oM.setProperty("/descLabel", "Description");
+            if (!f || !f.field_id) { return; }
+            var sId = f.field_id;
+            this.getOwnerComponent().getModel().bindList("/FieldSearchHelpParams", null, [new Sorter("sequence")], [
+                new Filter("field_field_id", FilterOperator.EQ, sId),
+                new Filter("direction", FilterOperator.EQ, "OUT")
+            ], { $$groupId: "$direct" }).requestContexts(0, 10).then(function (aCtx) {
+                if (this._oFieldVHMeta !== f || !aCtx.length) { return; }
+                oM.setProperty("/showDesc", aCtx.length > 1);
+                oM.setProperty("/keyLabel", aCtx[0].getProperty("assigned_field") || "Key");
+                if (aCtx.length > 1) { oM.setProperty("/descLabel", aCtx[1].getProperty("assigned_field") || "Description"); }
+            }.bind(this)).catch(function () { /* keep the defaults */ });
         },
 
         _loadFieldVHItems: function (sEntitySet) {
@@ -2939,6 +3105,45 @@ sap.ui.define([
             if (this._mValueCache[sEntitySet]) { return this._mValueCache[sEntitySet]; }
 
             var oModel = this.getOwnerComponent().getModel();
+
+            // "UPLOAD:<table>" = rows uploaded via the Value List Upload page.
+            // Key/description columns come from the Value Table's Output Columns
+            // (OutputField1 / OutputField2 of the sheet), falling back to the first two columns for older uploads.
+            if (String(sEntitySet).indexOf("UPLOAD:") === 0) {
+                var sTable = sEntitySet.slice(7).toUpperCase();
+                var pUp = oModel.bindList("/ValueTables", null, null, [
+                    new Filter("source_table", FilterOperator.EQ, sTable)
+                ]).requestContexts(0, 1).then(function (aVt) {
+                    // Uploaded rows only have the columns field_value_1..5. A value
+                    // table whose Output Key / Description is something else (for
+                    // example "code" from a database-table value table) would ask
+                    // for a property that does not exist, so fall back to 1 / 2.
+                    // Sheet columns: OutputField1 = key (field_value_4), OutputField2 = description (field_value_5).
+                    var sKeyCol  = "field_value_4";
+                    var sDescCol = "field_value_5";
+                    return oModel.bindList("/ValueListEntries", null, [new Sorter("line_no")], [
+                        new Filter("table_name", FilterOperator.EQ, sTable)
+                    ]).requestContexts(0, 1000).then(function (aCtx) {
+                        var aVals = [];
+                        // sheets uploaded with the older layout have no OutputField columns:
+                        // fall back to the first two columns (key, description)
+                        if (!aCtx.some(function (c) { return c.getProperty(sKeyCol); })) {
+                            sKeyCol = "field_value_1"; sDescCol = "field_value_2";
+                        }
+                        aCtx.forEach(function (c) {
+                            var sCode = c.getProperty(sKeyCol);
+                            if (sCode === null || sCode === undefined || sCode === "") { return; }
+                            var sDesc = c.getProperty(sDescCol);
+                            aVals.push({ code: String(sCode), text: String(sCode) + (sDesc ? " \u2014 " + sDesc : "") });
+                        });
+                        this._mValueListCache[sEntitySet] = aVals;
+                        return aVals;
+                    }.bind(this));
+                }.bind(this));
+                this._mValueCache[sEntitySet] = pUp;
+                return pUp;
+            }
+
             var p = oModel.bindList("/" + sEntitySet, null, [new Sorter("code")], [
                 new Filter("active", FilterOperator.EQ, true)
             ]).requestContexts(0, 1000).then(function (aCtx) {
@@ -2993,10 +3198,14 @@ sap.ui.define([
                 MessageBox.warning("Please fix the following before submitting:\n\n" + aMissing.join("\n"));
                 return;
             }
+            var bResubmit = this._oRt.getProperty("/resubmit");
             MessageBox.confirm(
-                "Submit this change request for approval?",
+                bResubmit
+                    ? "Resubmit the corrected request?\n\nIt will go through the full approval process " +
+                      "again and is posted to S/4HANA once the last approval is given."
+                    : "Submit this change request for approval?",
                 {
-                    title  : "Save & Create",
+                    title  : bResubmit ? "Save & Resubmit" : "Save & Create",
                     actions: [MessageBox.Action.YES, MessageBox.Action.NO],
                     onClose: function (sAction) {
                         if (sAction === MessageBox.Action.YES) { this._saveCR(true); }
@@ -3037,6 +3246,14 @@ sap.ui.define([
                 var aInstances  = (this._mRoleInstances && this._mRoleInstances[sRoleId])
                     ? this._mRoleInstances[sRoleId]
                     : null;
+                // Instances read from S/4 (GetBPRoleInstances — they carry
+                // a field_values JSON, not a fieldValues snapshot) only feed
+                // the "Show extensions" picker: the form holds the ONE
+                // combination being edited or added, the rest stays as it is
+                // in S/4. So only the form's values are sent, as one instance.
+                if (aInstances && aInstances.length && aInstances[0].fieldValues === undefined) {
+                    aInstances = null;
+                }
 
                 if (aInstances && aInstances.length) {
                     // ── Multi-instance: one CRBPRole row per instance ─
@@ -3101,7 +3318,7 @@ sap.ui.define([
             // ── 4. Assemble the full payload ─────────────────────────
             var oPayload = {
                 cr_id                : oRt.getProperty("/crId") || "",
-                request_type         : oRt.getProperty("/mode") === "EXTEND" ? "EXTEND" : "CREATE",
+                request_type         : this._requestType(),
                 bp_category          : oRt.getProperty("/categoryId") || "",
                 account_group        : oRt.getProperty("/bpAgId") || "",
                 reference_object_no  : (oRt.getProperty("/extendBpData/bp_number")) || "",
@@ -3197,9 +3414,9 @@ sap.ui.define([
 
                 if (bSubmit) {
                     MessageBox.success(
-                        "Change request " + sCrId + " submitted for approval.",
+                        (oResult && oResult.message) || ("Change request " + sCrId + " submitted for approval."),
                         {
-                            title  : "Submitted",
+                            title  : oRt.getProperty("/resubmit") ? "Resubmitted" : "Submitted",
                             onClose: function () {
                                 this.getOwnerComponent().getRouter().navTo("home");
                             }.bind(this)
@@ -3289,6 +3506,14 @@ sap.ui.define([
             }.bind(this));
 
             return aErrors;
+        },
+
+        // One-line summary shown on the collapsed header block; empty values
+        // (the "\u2014" placeholder) are left out.
+        fmtHeaderSummary: function (sCat, sRoles, sAg) {
+            return [sCat, sRoles, sAg].filter(function (v) {
+                return v && v !== "\u2014";
+            }).join("  \u00B7  ");
         },
 
         onCancel: function () {
