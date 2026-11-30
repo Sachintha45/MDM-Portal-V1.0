@@ -41,6 +41,9 @@ sap.ui.define([
             // Tables already uploaded on the Value List Upload page — offered
             // in the Backend Table dropdown (typing any other name still works).
             this.getView().setModel(new JSONModel({ items: [] }), "uploaded");
+            // Fields of the Field Configuration that use this value table, mapped to its
+            // input parameters (1st / 2nd / 3rd input field) and output columns (1st = key, 2nd = description)
+            this.getView().setModel(new JSONModel(this._emptyMapping()), "map");
 
             var oRouter = this.getOwnerComponent().getRouter();
             oRouter.getRoute("valueTableDetail").attachPatternMatched(this._onRouteMatched, this);
@@ -172,11 +175,11 @@ sap.ui.define([
                 value_table_id: "",
                 description   : "",
                 source_table  : "",
-                input_1       : null,
-                input_2       : null,
-                input_3       : null,
-                output_key    : "field_value_1",
-                output_desc   : "field_value_2",
+                input_1       : "field_value_1",
+                input_2       : "field_value_2",
+                input_3       : "field_value_3",
+                output_key    : "field_value_4",
+                output_desc   : "field_value_5",
                 status        : "ACTIVE"
             });
             this._oCreateListBinding = oListBinding;
@@ -278,9 +281,68 @@ sap.ui.define([
                 });
                 this.getView().getModel("usage").setProperty("/items", aItems);
                 this._oViewModel.setProperty("/usageCount", String(aItems.length));
+                this._loadMapping(aItems.map(function (o) { return o.field_id; }));
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Could not load usage: " + e.message);
             });
+        },
+
+        // What the Field Configuration assigned on the Search Help tab of every field that uses
+        // this value table: Nth input field -> input parameter N, 1st output -> Output Key,
+        // 2nd output -> Output Description.
+        _emptyMapping: function () {
+            var mk = function (slot, col) { return { slot: slot, col: col, code: "", tech: "", desc: "", assigned: false }; };
+            return {
+                inRows : [mk("I1", "Input Field1"), mk("I2", "Input Field2"), mk("I3", "Input Field3")],
+                outRows: [mk("Key", "OutputField1"), mk("Description", "OutputField2")]
+            };
+        },
+
+        _loadMapping: function (aFieldIds) {
+            var oMap = this.getView().getModel("map");
+            var oData = this._emptyMapping();
+            oMap.setData(oData);
+            if (!aFieldIds.length) { return; }
+            var oModel = this.getOwnerComponent().getModel();
+            oModel.bindList("/FieldSearchHelpParams", null, [new Sorter("sequence")],
+                [new Filter({ filters: aFieldIds.map(function (f) { return new Filter("field_field_id", FilterOperator.EQ, f); }), and: false })],
+                { $$groupId: "$direct" }
+            ).requestContexts(0, 500).then(function (aCtx) {
+                var aHit = [];
+                aCtx.forEach(function (c) {
+                    var iSeq = c.getProperty("sequence") || 0;
+                    var aRows = c.getProperty("direction") === "IN" ? oData.inRows : oData.outRows;
+                    var o = aRows[iSeq - 1];
+                    if (!o) { return; }
+                    var sAs = c.getProperty("assigned_field"), sFid = c.getProperty("field_field_id");
+                    o._a = o._a || [];
+                    o._a.push({ as: sAs, fid: sFid });
+                    aHit.push(sAs);
+                });
+                // name the field only when several fields map different things to the same slot
+                oData.inRows.concat(oData.outRows).forEach(function (o) {
+                    if (!o._a) { return; }
+                    var bMany = o._a.some(function (x) { return x.fid !== o._a[0].fid; });
+                    o.tech = o._a.map(function (x) { return x.as + (bMany ? " (" + x.fid + ")" : ""); }).join(", ");
+                    o.assigned = true;
+                });
+                oMap.refresh(true);
+                if (!aHit.length) { return; }
+                // Field ID and description of every mapped field
+                return oModel.bindList("/FieldMasters", null, null,
+                    [new Filter({ filters: aHit.map(function (f) { return new Filter("field_id", FilterOperator.EQ, f); }), and: false })],
+                    { $$groupId: "$direct", $select: "field_code,field_id,description" }
+                ).requestContexts(0, 100).then(function (aF) {
+                    var mInfo = {};
+                    aF.forEach(function (c) { mInfo[c.getProperty("field_id")] = { code: c.getProperty("field_code"), desc: c.getProperty("description") }; });
+                    oData.inRows.concat(oData.outRows).forEach(function (o) {
+                        if (!o._a) { return; }
+                        o.code = o._a.map(function (x) { return (mInfo[x.as] || {}).code || "—"; }).join(", ");
+                        o.desc = o._a.map(function (x) { return (mInfo[x.as] || {}).desc || "—"; }).join(", ");
+                    });
+                    oMap.refresh(true);
+                });
+            }).catch(function () { /* the mapping is informational only */ });
         },
 
         onUsageRowPress: function (oEvent) {
@@ -319,8 +381,9 @@ sap.ui.define([
             var sId         = this.byId("inId").getValue().trim().toUpperCase();
             var sDesc       = this.byId("inDescription").getValue().trim();
             var sSource     = this.byId("inSourceTable").getValue().trim();
-            var sOutputKey  = this.byId("inOutputKey").getSelectedKey();
-            var sOutputDesc = this.byId("inOutputDesc").getSelectedKey();
+            // The sheet layout is fixed: Input Field1-3 = columns 1-3, OutputField1/2 = columns 4/5
+            var sOutputKey  = "field_value_4";
+            var sOutputDesc = "field_value_5";
 
             // Validation
             if (!sId) {
@@ -339,17 +402,6 @@ sap.ui.define([
                 MessageBox.error("Source Table is required.");
                 return;
             }
-            if (!sOutputKey) {
-                MessageBox.error("Select the Output Key column (Output Columns tab).");
-                this.byId("detailTabs").setSelectedKey("output");
-                return;
-            }
-            if (!sOutputDesc) {
-                MessageBox.error("Select the Output Description column (Output Columns tab).");
-                this.byId("detailTabs").setSelectedKey("output");
-                return;
-            }
-
             this._oViewModel.setProperty("/busy", true);
 
             var bIsNew = this._oViewModel.getProperty("/isNew");
@@ -364,6 +416,11 @@ sap.ui.define([
                 // status comes from the Switch (not directly bound to a string)
                 oCtx.setProperty("status",
                     this.byId("swStatus").getState() ? "ACTIVE" : "INACTIVE");
+                oCtx.setProperty("input_1", "field_value_1");
+                oCtx.setProperty("input_2", "field_value_2");
+                oCtx.setProperty("input_3", "field_value_3");
+                oCtx.setProperty("output_key", sOutputKey);
+                oCtx.setProperty("output_desc", sOutputDesc);
             }
 
             var oModel = this.getOwnerComponent().getModel();
@@ -514,20 +571,15 @@ sap.ui.define([
                 });
                 oEntries.setProperty("/items", aItems);
                 this._oViewModel.setProperty("/entriesCount", String(aItems.length));
-                this._oViewModel.setProperty("/entriesInfo", aItems.length
-                    ? "Showing the uploaded rows of table " + sSource + ". Key = " +
-                      this._colLabel(this.byId("inOutputKey").getSelectedKey()) + ", Description = " +
-                      this._colLabel(this.byId("inOutputDesc").getSelectedKey()) +
-                      ". Use Edit to change values, or the Value List Upload page to load a file."
-                    : "No uploaded data found for table " + sSource + ". Upload a file on the Value List Upload page with this table name in the Table column.");
+                this._oViewModel.setProperty("/entriesInfo", "");   // the table's own "no data" text covers the empty case
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Could not load value list data: " + (e.message || "Unknown error"));
             });
         },
 
         _colLabel: function (sKey) {
-            var m = { area: "Area", field_value_1: "Field Value 1", field_value_2: "Field Value 2",
-                      field_value_3: "Field Value 3", field_value_4: "Field Value 4", field_value_5: "Field Value 5" };
+            var m = { area: "Area", field_value_1: "Input Field1", field_value_2: "Input Field2",
+                      field_value_3: "Input Field3", field_value_4: "OutputField1", field_value_5: "OutputField2" };
             return m[sKey] || sKey || "(not set)";
         },
 
@@ -550,23 +602,33 @@ sap.ui.define([
             }));
         },
 
+        // Opens the Value List Upload page on this value table's Backend Table.
         onOpenUploadPage: function () {
-            this.getOwnerComponent().getRouter().navTo("valueListUpload");
+            var sTable = (this.byId("inSourceTable").getValue() || "").trim().toUpperCase();
+            var fnGo = function () {
+                this.getOwnerComponent().getRouter().navTo("valueListUpload", { "?query": {
+                    table: sTable || undefined,
+                    vt: (this.byId("inId").getValue() || "").trim().toUpperCase() || undefined
+                } });
+            }.bind(this);
+            if (this._oViewModel.getProperty("/isDirty")) {
+                MessageBox.confirm("You have unsaved changes on this value table. Leave without saving?", {
+                    actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+                    onClose: function (sAction) { if (sAction === MessageBox.Action.OK) { fnGo(); } }
+                });
+                return;
+            }
+            fnGo();
         },
 
         // ── Test Query ───────────────────────────────────────────────
         onTestQuery: function () {
             var sSource     = this.byId("inSourceTable").getValue().trim();
-            var sOutputKey  = this.byId("inOutputKey").getSelectedKey();
-            var sOutputDesc = this.byId("inOutputDesc").getSelectedKey();
+            var sOutputKey  = "field_value_4";
+            var sOutputDesc = "field_value_5";
 
             if (!sSource) {
                 MessageBox.warning("Enter a Backend Table before testing the query.");
-                return;
-            }
-            if (!sOutputKey || !sOutputDesc) {
-                MessageBox.warning("Output Key and Output Description are required to test the query (Output Columns tab).");
-                this.byId("detailTabs").setSelectedKey("output");
                 return;
             }
             // In a real system this would call a backend action to run a sample

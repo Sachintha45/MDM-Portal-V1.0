@@ -6,13 +6,16 @@ sap.ui.define([
     "sap/ui/model/Sorter",
     "sap/m/MessageToast",
     "sap/m/MessageBox",
-    "mdm/portal/util/ApprovalHelper"
-], function (Controller, JSONModel, Filter, FilterOperator, Sorter, MessageToast, MessageBox, ApprovalHelper) {
+    "mdm/portal/util/ApprovalHelper",
+    "mdm/portal/util/ListPaging"
+], function (Controller, JSONModel, Filter, FilterOperator, Sorter, MessageToast, MessageBox, ApprovalHelper, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.MyRequests", {
 
         onInit: function () {
+            ListPaging.attach(this, "crTable");
+
             var oViewModel = new JSONModel({ busy: false });
             this.getView().setModel(oViewModel, "view");
 
@@ -49,11 +52,6 @@ sap.ui.define([
             } catch (e) { return sVal; }
         },
 
-        // "View error" link is shown only for POSTING_FAILED requests that carry an error text.
-        formatPostingErrorVisible: function (sStatus, sError) {
-            return String(sStatus || "").trim().toUpperCase() === "POSTING_FAILED" && !!sError;
-        },
-
         _onRouteMatched: function () {
             // Re-apply filters (requester scope + whatever status/type/search
             // is currently set) each time the route is hit, rather than a
@@ -66,12 +64,8 @@ sap.ui.define([
             // until a browser refresh. Force a reload from the server too.
             this._pMyUserId.then(function () {
                 this._applyFilters();
-                // First visit: applying the filter already loads the list - a
-                // refresh right behind it only throws that first response away.
-                // Later visits re-read from the server so new requests appear.
                 var oBinding = this.byId("crTable").getBinding("items");
-                if (oBinding && this._bVisited) { oBinding.refresh(); }
-                this._bVisited = true;
+                if (oBinding) { oBinding.refresh(); }
             }.bind(this));
         },
 
@@ -129,15 +123,6 @@ sap.ui.define([
             this.getOwnerComponent().getRouter().navTo("myRequestDetail", {
                 crId: encodeURIComponent(sCrId)
             });
-        },
-
-        // Shows why S/4HANA rejected the posting of a POSTING_FAILED request.
-        onPostingErrorPress: function (oEvent) {
-            var oCtx = oEvent.getSource().getBindingContext();
-            MessageBox.error(
-                "S/4HANA rejected the Business Partner posting:\n\n" + (oCtx.getProperty("posting_error") || ""),
-                { title: "Posting Failed — " + oCtx.getProperty("cr_id") }
-            );
         },
 
         onCreateBP: function () {

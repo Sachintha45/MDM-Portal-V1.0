@@ -21,8 +21,10 @@
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear">
-                        <Button text="Download Template" icon="sap-icon://download"
-                                type="Transparent" press=".onDownloadTemplate"/>
+                        <Button text="Value Tables" icon="sap-icon://nav-back"
+                                type="Transparent" press=".onBackToValueTables">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
                         <u:FileUploader id="listUploader" buttonOnly="true" buttonText="Upload File"
                                         icon="sap-icon://upload" style="Emphasized"
                                         fileType="xlsx,xls,csv" multiple="false"
@@ -37,12 +39,8 @@
         <f:content>
             <VBox busy="{view>/busy}" class="sapUiSmallMarginTop">
 
-                <MessageStrip class="sapUiSmallMarginBeginEnd sapUiSmallMarginBottom"
-                              type="Information" showIcon="true"
-                              text="Upload an Excel (.xlsx / .xls) or CSV file with the columns: Table, Area, Field Value 1 – Field Value 5, where Area is the master data type (e.g. BP). One file can hold many tables. A value table shows the rows whose Table equals its Backend Table."/>
-
                 <!-- Uploaded tables (summary) -->
-                <Table id="summaryTable" mode="SingleSelectMaster" selectionChange=".onSummarySelect"
+                <Table id="summaryTable" class="sapMDMFormalTable" mode="SingleSelectMaster" selectionChange=".onSummarySelect"
                        updateFinished=".onSummaryUpdated" fixedLayout="false" alternateRowColors="true"
                        growing="true" growingThreshold="50"
                        noDataText="Nothing uploaded yet — use Upload File to load value list data."
@@ -54,20 +52,17 @@
                         </OverflowToolbar>
                     </headerToolbar>
                     <columns>
-                        <Column width="9rem"><Label text="Table" design="Bold"/></Column>
-                        <Column width="6rem" hAlign="End"><Label text="Rows" design="Bold"/></Column>
-                        <Column><Label text="Used By Value Tables" design="Bold"/></Column>
-                        <Column width="12rem"><Label text="Last Upload" design="Bold"/></Column>
-                        <Column width="6rem" hAlign="End"/>
+                        <Column width="12rem" vAlign="Middle"><Label text="Table" design="Bold"/></Column>
+                        <Column vAlign="Middle"><Label text="Used By Value Tables" design="Bold"/></Column>
+                        <Column width="14rem" vAlign="Middle"><Label text="Last Upload" design="Bold"/></Column>
+                        <Column width="6rem" hAlign="End" vAlign="Middle"/>
                     </columns>
                     <items>
                         <ColumnListItem>
                             <cells>
-                                <ObjectIdentifier title="{sum>table_name}"/>
-                                <Text text="{sum>row_count}"/>
-                                <ObjectStatus text="{sum>used_by}"
-                                              state="{= ${sum>used_by_count} > 0 ? 'Success' : 'Warning'}"/>
-                                <Text text="{sum>last_upload_text}"/>
+                                <Text text="{sum>table_name}" wrapping="false" class="mdmBoldText"/>
+                                <Text text="{= ${sum>used_by_count} > 0 ? ${sum>used_by} : 'Not used'}" wrapping="false"/>
+                                <Text text="{sum>last_upload_text}" wrapping="false"/>
                                 <HBox justifyContent="End">
                                     <Button icon="sap-icon://add-document" type="Transparent"
                                             tooltip="Create a value table from this table"
@@ -82,7 +77,7 @@
                 </Table>
 
                 <!-- Data of the selected table -->
-                <Table id="dataTable" class="sapUiMediumMarginTop" growing="true" growingThreshold="100"
+                <Table id="dataTable" class="sapUiMediumMarginTop sapMDMFormalTable" growing="true" growingThreshold="100"
                        fixedLayout="false" alternateRowColors="true"
                        noDataText="Select a table above to see its data."
                        items="{data>/items}">
@@ -104,11 +99,11 @@
                     <columns>
                         <Column width="4rem" hAlign="End"><Label text="#" design="Bold"/></Column>
                         <Column width="11rem"><Label text="Master Data Type (Area)" design="Bold"/></Column>
-                        <Column width="9rem"><Label text="Field Value 1" design="Bold"/></Column>
-                        <Column><Label text="Field Value 2" design="Bold"/></Column>
-                        <Column width="10rem"><Label text="Field Value 3" design="Bold"/></Column>
-                        <Column width="10rem"><Label text="Field Value 4" design="Bold"/></Column>
-                        <Column width="10rem"><Label text="Field Value 5" design="Bold"/></Column>
+                        <Column width="9rem"><Label text="Input Field1" design="Bold"/></Column>
+                        <Column><Label text="Input Field2" design="Bold"/></Column>
+                        <Column width="10rem"><Label text="Input Field3" design="Bold"/></Column>
+                        <Column width="10rem"><Label text="OutputField1" design="Bold"/></Column>
+                        <Column width="10rem"><Label text="OutputField2" design="Bold"/></Column>
                         <Column width="3rem" visible="{view>/editMode}"/>
                     </columns>
                     <items>

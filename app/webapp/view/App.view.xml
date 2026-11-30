@@ -52,40 +52,42 @@
                     <tnt:NavigationList>
  
                         <tnt:NavigationListItem text="Home" icon="sap-icon://home" key="home"/>
- 
-                        <tnt:NavigationListItem text="Fields" icon="sap-icon://settings" expanded="true">
-                            <tnt:NavigationListItem text="Field Master"     icon="sap-icon://form"       key="fieldMaster"/>
-                            <tnt:NavigationListItem text="Validation Rules" icon="sap-icon://validate"   key="validationRules"/>
-                            <tnt:NavigationListItem text="Value Tables"     icon="sap-icon://table-view" key="valueTables"/>
-                            <tnt:NavigationListItem text="Value List Upload" icon="sap-icon://upload"    key="valueListUpload"/>
-                            <tnt:NavigationListItem text="Field Groups"     icon="sap-icon://group"      key="fieldGroups"/>
+
+                        <tnt:NavigationListItem text="Master Data Settings" icon="sap-icon://master-task-triangle" expanded="false">
+                            <tnt:NavigationListItem id="navGrpBP" text="&#x25BE;  Business Partner" tooltip="Business Partner" key="grpBP"/>
+                            <tnt:NavigationListItem id="navBpCat" text="BP Categories"   icon="sap-icon://customer" key="bpCategories"/>
+                            <tnt:NavigationListItem id="navBpRole" text="BP Roles"        icon="sap-icon://role"     key="bpRoles"/>
+                            <tnt:NavigationListItem id="navBpAcc" text="Account Groups"  icon="sap-icon://accounts" key="accountGroups"/>
+                            <tnt:NavigationListItem id="navGrpMat" text="&#x25BE;  Material" tooltip="Material" key="grpMat"/>
+                            <tnt:NavigationListItem id="navMatType" text="Material Types"    icon="sap-icon://product"  key="materialTypes"/>
+                            <tnt:NavigationListItem id="navMatInd" text="Industry Sectors"  icon="sap-icon://factory"  key="industrySectors"/>
                         </tnt:NavigationListItem>
- 
-                        <tnt:NavigationListItem text="Business Partner" icon="sap-icon://customer" expanded="false">
-                            <tnt:NavigationListItem text="BP Categories"  icon="sap-icon://customer" key="bpCategories"/>
-                            <tnt:NavigationListItem text="BP Roles"       icon="sap-icon://role"     key="bpRoles"/>
-                            <tnt:NavigationListItem text="Account Groups" icon="sap-icon://accounts" key="accountGroups"/>
+
+                        <tnt:NavigationListItem text="Screen Setup" icon="sap-icon://action-settings" expanded="false">
+                            <tnt:NavigationListItem text="Value Lists"    icon="sap-icon://table-view"  key="valueTables"/>
+                            <tnt:NavigationListItem text="Fields"         icon="sap-icon://form"        key="fieldMaster"/>
+                            <tnt:NavigationListItem text="Sections"       icon="sap-icon://group"       key="fieldGroups"/>
+                            <tnt:NavigationListItem text="Data Checks"    icon="sap-icon://validate"    key="validationRules"/>
+
                         </tnt:NavigationListItem>
- 
-                         <tnt:NavigationListItem text="BP Maintenance" icon="sap-icon://request" expanded="false">
+
+                        <tnt:NavigationListItem text="Approval Setup" icon="sap-icon://workflow-tasks" expanded="false">
+                            <tnt:NavigationListItem text="Approver Levels"     icon="sap-icon://unlocked"      key="releaseCodes"/>
+                            <tnt:NavigationListItem text="Approval Conditions" icon="sap-icon://filter-fields" key="releaseCriteria"/>
+                            <tnt:NavigationListItem text="Approval Flows"      icon="sap-icon://decision"      key="releaseStrategies"/>
+                        </tnt:NavigationListItem>
+
+                        <tnt:NavigationListItem text="Access Management" icon="sap-icon://shield" expanded="false">
+                            <tnt:NavigationListItem text="Roles"       icon="sap-icon://permission" key="authRoles"/>
+                            <tnt:NavigationListItem text="User Access" icon="sap-icon://employee"   key="users"/>
+                        </tnt:NavigationListItem>
+
+                        <tnt:NavigationListItem text="BP Maintenance" icon="sap-icon://request" expanded="false">
                             <tnt:NavigationListItem text="Create BP"    icon="sap-icon://add-contact" key="createBP"/>
                             <tnt:NavigationListItem text="My Requests"  icon="sap-icon://document-text" key="myRequests"/>
                             <tnt:NavigationListItem text="My Approvals" icon="sap-icon://inbox"          key="myApprovals"/>
                         </tnt:NavigationListItem>
- 
-                        <tnt:NavigationListItem text="Release Strategy" icon="sap-icon://workflow-tasks" expanded="false">
-                            <tnt:NavigationListItem text="Release Criteria"   icon="sap-icon://filter-fields" key="releaseCriteria"/>
-                            <tnt:NavigationListItem text="Release Codes"      icon="sap-icon://unlocked"      key="releaseCodes"/>
-                            <tnt:NavigationListItem text="Release Strategies" icon="sap-icon://decision"      key="releaseStrategies"/>
-                        </tnt:NavigationListItem>
- 
-                       
- 
-                        <tnt:NavigationListItem text="Authorizations" icon="sap-icon://shield" expanded="false">
-                            <tnt:NavigationListItem text="Authorization Roles" icon="sap-icon://permission" key="authRoles"/>
-                            <tnt:NavigationListItem text="Users"               icon="sap-icon://employee"  key="users"/>
-                        </tnt:NavigationListItem>
- 
+
                     </tnt:NavigationList>
                 </tnt:item>
  

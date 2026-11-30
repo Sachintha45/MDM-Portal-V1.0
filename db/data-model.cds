@@ -138,8 +138,10 @@ entity ValidationRule : managed {
         error_message   : String(200) not null;
 }
 
+@assert.unique.technicalName: [field_id]
 entity FieldMaster : managed {
-    key field_id        : String(40);
+    key field_code      : String(20);   // business Field ID, e.g. BPF001 (key; auto-generated if not supplied)
+        field_id        : String(40) not null;   // Technical Name (unique) – used by all other modules
         description     : String(100)  not null;
         data_type       : DataType     not null;
         length          : Integer;
@@ -153,7 +155,26 @@ entity FieldMaster : managed {
         source_field    : String(40);
         active          : Boolean      not null default true;
         grid            : Boolean      not null default false;
-        grid_columns    : Composition of many GridColumn on grid_columns.field = $self;
+        grid_columns    : Composition of many GridColumn on grid_columns.field_field_id = $self.field_id;
+}
+
+// Values offered by a field whose display_type is DROPDOWN.
+entity FieldOption : managed {
+    key field_field_id : String(40) not null;   // FieldMaster.field_id (Technical Name)
+    key option_key     : String(60);
+        option_text    : String(100) not null;
+        sequence       : Integer;
+}
+
+// Search Help wiring of a field whose display_type is SEARCH_HELP: every
+// input / output parameter of the chosen Value Table is assigned the
+// Technical Name of the field that supplies / receives its value.
+entity FieldSearchHelpParam : managed {
+    key field_field_id : String(40) not null;   // FieldMaster.field_id (Technical Name)
+    key direction      : String(3);             // IN | OUT
+    key param_name     : String(40);            // parameter of the Value Table
+        assigned_field : String(40);            // Technical Name assigned to it
+        sequence       : Integer default 0;     // order within IN / OUT: 1st, 2nd, 3rd input; 1st = key, 2nd = description output
 }
 
 // Column definitions for a field whose display_type is maintained as a grid
@@ -161,7 +182,8 @@ entity FieldMaster : managed {
 // its own data_type/display_type/validation the same way FIELD_MASTER does
 // for a normal single-value field.
 entity GridColumn : managed {
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
     key column_name     : String(40);
         data_type       : DataType     not null;
         length          : Integer;
@@ -186,7 +208,8 @@ entity BPCategory : managed {
 
 entity BPCategoryField : managed {
     key category        : Association to BPCategory  not null;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         field_status    : FieldStatus not null;
         sequence        : Integer     not null;
         default_value   : String(200);
@@ -208,7 +231,8 @@ entity BPRole : managed {
 
 entity BPRoleField : managed {
     key role            : Association to BPRole      not null;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         field_status    : FieldStatus not null;
         sequence        : Integer     not null;
         default_value   : String(200);
@@ -217,7 +241,8 @@ entity BPRoleField : managed {
 
 entity BPRolePrereqField : managed {
     key role            : Association to BPRole      not null;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         sequence        : Integer not null;
 }
 
@@ -240,7 +265,8 @@ entity AccountGroup : managed {
 
 entity AccountGroupField : managed {
     key account_group   : Association to AccountGroup  not null;
-    key field           : Association to FieldMaster   not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         field_status    : FieldStatus not null;
         sequence        : Integer     not null;
         default_value   : String(200);
@@ -322,7 +348,8 @@ entity StrategyCharacteristic : managed {
     key characteristic_id   : String(20);
     key master_data_type    : Association to MasterDataType not null;
         description         : String(100)     not null;
-        field               : Association to FieldMaster not null;
+        field_field_id      : String(40) not null;
+        field               : Association to FieldMaster on field.field_id = field_field_id;
         data_type           : StrategyDataType not null;
         active              : Boolean          not null default true;
         values              : Composition of many StrategyCharacteristicValue on values.characteristic = $self;
@@ -431,7 +458,8 @@ entity CRFieldValue : managed {
     key cr              : Association to CRHeader    not null;
     key role_id         : String(10);
     key instance_no     : Integer not null default 1;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
     // Grid-type fields only (FieldMaster.grid = true): column_name identifies
     // which GridColumn this value belongs to, and counter distinguishes rows
     // when the grid holds more than one row for the same field. Both are ''/0

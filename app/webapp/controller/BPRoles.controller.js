@@ -7,16 +7,18 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
-    "sap/m/Button"
+    "sap/m/Button",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
-    JSONModel, MessageToast, MessageBox, ActionSheet, Button
-) {
+    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.BPRoles", {
 
         onInit: function () {
+            ListPaging.attach(this, "roleTable");
+
             var oUiModel = new JSONModel({
                 totalCount  : 0,
                 fieldCounts : {},
@@ -75,6 +77,7 @@ sap.ui.define([
         },
 
         _onRouteMatched: function () {
+            this.getOwnerComponent()._oReturnTo = null;   // a stale "back to field" must not outlive this list
             var oTable = this.byId("roleTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");

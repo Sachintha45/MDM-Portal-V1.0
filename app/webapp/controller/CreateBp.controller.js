@@ -546,7 +546,7 @@ sap.ui.define([
 
         // ── Step 0 handlers ──────────────────────────────────────────
         onCategoryChange: function (oEvent) {
-            var oItem = oEvent.getParameter("selectedItem");
+            var oItem = oEvent.getParameter("selectedItem") || oEvent.getSource().getSelectedItem();
             var sKey  = oItem ? oItem.getKey() : "";
             this._oRt.setProperty("/mode", "CREATE");
             this._oRt.setProperty("/categoryId", sKey);
@@ -2987,9 +2987,10 @@ sap.ui.define([
             this._fnFieldVHOnSelect = fnOnSelect || null;
 
             if (!this._oFieldVHModel) {
-                this._oFieldVHModel = new JSONModel({ items: [], allItems: [], busy: false, title: "" });
+                this._oFieldVHModel = new JSONModel({ items: [], allItems: [], busy: false, title: "", showDesc: true, keyLabel: "Key", descLabel: "Description" });
             }
             this._oFieldVHModel.setProperty("/title", f.description || f.field_id);
+            this._loadFieldVHColumns(f);
             this._oFieldVHModel.setProperty("/busy", !!sEntitySet);
             this._oFieldVHModel.setProperty("/items", []);
 
@@ -3013,6 +3014,27 @@ sap.ui.define([
                 this._loadFieldVHItems(sEntitySet);
                 this._oFieldVHDialog.open();
             }
+        },
+
+        // The columns of the dialog follow the output fields assigned to the field on the
+        // Search Help tab of the Field Configuration: one output field -> one column,
+        // two -> key and description. No assignment keeps the default Key / Description.
+        _loadFieldVHColumns: function (f) {
+            var oM = this._oFieldVHModel;
+            oM.setProperty("/showDesc", true);
+            oM.setProperty("/keyLabel", "Key");
+            oM.setProperty("/descLabel", "Description");
+            if (!f || !f.field_id) { return; }
+            var sId = f.field_id;
+            this.getOwnerComponent().getModel().bindList("/FieldSearchHelpParams", null, [new Sorter("sequence")], [
+                new Filter("field_field_id", FilterOperator.EQ, sId),
+                new Filter("direction", FilterOperator.EQ, "OUT")
+            ], { $$groupId: "$direct" }).requestContexts(0, 10).then(function (aCtx) {
+                if (this._oFieldVHMeta !== f || !aCtx.length) { return; }
+                oM.setProperty("/showDesc", aCtx.length > 1);
+                oM.setProperty("/keyLabel", aCtx[0].getProperty("assigned_field") || "Key");
+                if (aCtx.length > 1) { oM.setProperty("/descLabel", aCtx[1].getProperty("assigned_field") || "Description"); }
+            }.bind(this)).catch(function () { /* keep the defaults */ });
         },
 
         _loadFieldVHItems: function (sEntitySet) {
@@ -3086,7 +3108,7 @@ sap.ui.define([
 
             // "UPLOAD:<table>" = rows uploaded via the Value List Upload page.
             // Key/description columns come from the Value Table's Output Columns
-            // (output_key/output_desc), defaulting to Field Value 1 / 2.
+            // (OutputField1 / OutputField2 of the sheet), falling back to the first two columns for older uploads.
             if (String(sEntitySet).indexOf("UPLOAD:") === 0) {
                 var sTable = sEntitySet.slice(7).toUpperCase();
                 var pUp = oModel.bindList("/ValueTables", null, null, [
@@ -3096,15 +3118,18 @@ sap.ui.define([
                     // table whose Output Key / Description is something else (for
                     // example "code" from a database-table value table) would ask
                     // for a property that does not exist, so fall back to 1 / 2.
-                    var rUpCol   = /^field_value_[1-5]$/;
-                    var sKeyCol  = (aVt[0] && aVt[0].getProperty("output_key"))  || "";
-                    var sDescCol = (aVt[0] && aVt[0].getProperty("output_desc")) || "";
-                    if (!rUpCol.test(sKeyCol))  { sKeyCol  = "field_value_1"; }
-                    if (!rUpCol.test(sDescCol)) { sDescCol = "field_value_2"; }
+                    // Sheet columns: OutputField1 = key (field_value_4), OutputField2 = description (field_value_5).
+                    var sKeyCol  = "field_value_4";
+                    var sDescCol = "field_value_5";
                     return oModel.bindList("/ValueListEntries", null, [new Sorter("line_no")], [
                         new Filter("table_name", FilterOperator.EQ, sTable)
                     ]).requestContexts(0, 1000).then(function (aCtx) {
                         var aVals = [];
+                        // sheets uploaded with the older layout have no OutputField columns:
+                        // fall back to the first two columns (key, description)
+                        if (!aCtx.some(function (c) { return c.getProperty(sKeyCol); })) {
+                            sKeyCol = "field_value_1"; sDescCol = "field_value_2";
+                        }
                         aCtx.forEach(function (c) {
                             var sCode = c.getProperty(sKeyCol);
                             if (sCode === null || sCode === undefined || sCode === "") { return; }

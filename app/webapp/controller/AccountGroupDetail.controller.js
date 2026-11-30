@@ -108,6 +108,9 @@ sap.ui.define([
                 active          : true
             });
             this._oCreateListBinding = oListBinding;
+            // Drop the previous record's object binding, otherwise it overrides
+            // setBindingContext and the form shows the old record's data.
+            this.getView().unbindObject();
             this.getView().setBindingContext(oContext);
             this._setTypeRadio("CUSTOMER");
             this.byId("selNumberRange").setSelectedKey("INTERNAL");

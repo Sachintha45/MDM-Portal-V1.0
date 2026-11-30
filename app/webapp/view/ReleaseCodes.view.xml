@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.ReleaseCodes"
     displayBlock="true">
@@ -52,10 +53,10 @@
                         <l:content>
                             <VBox>
                                 <Label text="Master Data Type" labelFor="filterAppliesTo" design="Bold"/>
-                                <Select id="filterAppliesTo" width="100%" change=".onFilterChange" forceSelection="false"
+                                <mdm:SearchComboBox id="filterAppliesTo" width="100%" selectionChange=".onFilterChange"
                                         items="{lookups>/appliesTo}">
                                     <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                </Select>
+                                </mdm:SearchComboBox>
                             </VBox>
                         </l:content>
                         <l:content>
@@ -83,6 +84,8 @@
                 <Table id="codesTable"
                     items="{
                         path: '/ReleaseCodes',
+                        startIndex: 0,
+                        length: 25,
                         parameters: {
                             $count: true,
                             $select: 'release_code_id,description,active,master_data_type_master_data_type_id,sla_hours',
@@ -90,7 +93,6 @@
                             $orderby: 'release_code_id asc'
                         }
                     }"
-                    growing="true" growingThreshold="50" growingScrollToLoad="true"
                     noDataText="No release codes found"
                     mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"

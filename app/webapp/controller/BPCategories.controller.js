@@ -4,15 +4,17 @@ sap.ui.define([
     "sap/ui/model/FilterOperator",
     "sap/ui/model/json/JSONModel",
     "sap/m/MessageToast",
-    "sap/m/MessageBox"
+    "sap/m/MessageBox",
+    "mdm/portal/util/ListPaging"
 ], function (
-    Controller, Filter, FilterOperator, JSONModel, MessageToast, MessageBox
-) {
+    Controller, Filter, FilterOperator, JSONModel, MessageToast, MessageBox, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.BPCategories", {
 
         onInit: function () {
+            ListPaging.attach(this, "catTable");
+
             var oUiModel = new JSONModel({
                 totalCount : 0,
                 fieldCounts: {}   // { categoryId: fieldCount }

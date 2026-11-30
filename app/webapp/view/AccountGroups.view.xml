@@ -88,13 +88,14 @@
                 <Table id="agTable"
                     items="{
                         path: '/AccountGroups',
+                        startIndex: 0,
+                        length: 25,
                         parameters: {
                             $count: true,
                             $select: 'account_group_id,description,type,number_range_id,assignment_mode,one_time,active',
                             $orderby: 'account_group_id asc'
                         }
                     }"
-                    growing="true" growingThreshold="50" growingScrollToLoad="true"
                     noDataText="No account groups found"
                     mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"

@@ -19,7 +19,7 @@
             <f:DynamicPageTitle>
                 <f:heading>
                     <VBox>
-                        <Title text="Value Tables" level="H2" wrapping="false"/>
+                        <Title text="Value Lists" level="H2" wrapping="false"/>
                         <!-- <HBox class="sapUiTinyMarginTop">
                             <ObjectStatus id="countTotal" text="{ui>/totalCount} value tables"
                                           state="Information"/>
@@ -27,7 +27,7 @@
                     </VBox>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="Value Tables" level="H3" wrapping="false"/>
+                    <Title text="Value Lists" level="H3" wrapping="false"/>
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear">
@@ -96,13 +96,14 @@
                 <Table id="valueTable"
                     items="{
                         path: '/ValueTables',
+                        startIndex: 0,
+                        length: 25,
                         parameters: {
                             $count: true,
                             $select: 'value_table_id,description,source_table,input_1,input_2,input_3,output_key,output_desc,status',
                             $orderby: 'value_table_id asc'
                         }
                     }"
-                    growing="true" growingThreshold="50" growingScrollToLoad="true"
                     noDataText="No value tables found"
                     mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"
@@ -139,16 +140,16 @@
                             <Label text="Description" design="Bold"/></Column>
                         <Column id="colSourceTable" width="6rem"  vAlign="Middle" importance="High">
                             <Label text="Backend Table" design="Bold"/></Column>
-                        <Column id="colInput1"      width="4rem"  vAlign="Middle" importance="Low">
+                        <Column id="colInput1"      width="8rem"  vAlign="Middle" importance="Low">
                             <Label text="Input 1" design="Bold"/></Column>
-                        <Column id="colInput2"      width="4rem"  vAlign="Middle" importance="Low">
+                        <Column id="colInput2"      width="8rem"  vAlign="Middle" importance="Low">
                             <Label text="Input 2" design="Bold"/></Column>
-                        <Column id="colInput3"      width="4rem"  vAlign="Middle" importance="Low">
+                        <Column id="colInput3"      width="8rem"  vAlign="Middle" importance="Low">
                             <Label text="Input 3" design="Bold"/></Column>
-                        <Column id="colOutputKey"   width="5rem"  vAlign="Middle" importance="Medium">
-                            <Label text="Output Key" design="Bold"/></Column>
-                        <Column id="colOutputDesc"  width="5rem"  vAlign="Middle" importance="Low">
-                            <Label text="Output Description" design="Bold"/></Column>
+                        <Column id="colOutputKey"   width="9rem"  vAlign="Middle" importance="Medium">
+                            <Label text="Output Key Field" design="Bold"/></Column>
+                        <Column id="colOutputDesc"  width="9rem"  vAlign="Middle" importance="Low">
+                            <Label text="Output Description Field" design="Bold"/></Column>
                         <Column id="colUsedBy"      width="5rem"  vAlign="Middle" hAlign="Center" importance="Medium">
                             <Label text="Used By" design="Bold"/></Column>
                         <Column id="colStatus"      width="5rem"  vAlign="Middle" hAlign="Center" importance="High">
@@ -162,11 +163,11 @@
                                 <Link text="{value_table_id}" press=".onLinkPress" wrapping="false"/>
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
                                 <ObjectIdentifier text="{source_table}"/>
-                                <Text text="{= ${input_1} ? ${input_1} : '\u2014'}" wrapping="false"/>
-                                <Text text="{= ${input_2} ? ${input_2} : '\u2014'}" wrapping="false"/>
-                                <Text text="{= ${input_3} ? ${input_3} : '\u2014'}" wrapping="false"/>
-                                <Text text="{output_key}" wrapping="false"/>
-                                <Text text="{= ${output_desc} ? ${output_desc} : '\u2014'}" wrapping="false"/>
+                                <Text text="{parts: [{path: 'value_table_id'}, {path: 'ui>/mapping'}], formatter: '.formatIn1'}" wrapping="false"/>
+                                <Text text="{parts: [{path: 'value_table_id'}, {path: 'ui>/mapping'}], formatter: '.formatIn2'}" wrapping="false"/>
+                                <Text text="{parts: [{path: 'value_table_id'}, {path: 'ui>/mapping'}], formatter: '.formatIn3'}" wrapping="false"/>
+                                <Text text="{parts: [{path: 'value_table_id'}, {path: 'ui>/mapping'}], formatter: '.formatOutKey'}" wrapping="false"/>
+                                <Text text="{parts: [{path: 'value_table_id'}, {path: 'ui>/mapping'}], formatter: '.formatOutDesc'}" wrapping="false"/>
                                 <ObjectStatus
                                     text="{parts: [{path: 'value_table_id'}, {path: 'ui>/usedByCounts'}], formatter: '.formatUsedBy'}"
                                     state="None"/>

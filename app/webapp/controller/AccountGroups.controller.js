@@ -6,16 +6,18 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
-    "sap/m/Button"
+    "sap/m/Button",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, Filter, FilterOperator,
-    JSONModel, MessageToast, MessageBox, ActionSheet, Button
-) {
+    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.AccountGroups", {
 
         onInit: function () {
+            ListPaging.attach(this, "agTable");
+
             var oUiModel = new JSONModel({
                 customerCount: 0,
                 vendorCount  : 0,

@@ -8,18 +8,20 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
     "sap/m/Button",
-    "mdm/portal/util/ColumnSettings"
+    "mdm/portal/util/ColumnSettings",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
     JSONModel, MessageToast, MessageBox, ActionSheet, Button,
-    ColumnSettings
-) {
+    ColumnSettings, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.FieldGroups", {
 
         // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
+            ListPaging.attach(this, "groupTable");
+
             var oUiModel = new JSONModel({
                 mainCount    : 0,
                 subCount     : 0,

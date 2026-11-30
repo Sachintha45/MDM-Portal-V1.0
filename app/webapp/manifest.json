@@ -37,7 +37,9 @@
                 {
                     "uri": "css/Sidebar.css"
                 },
-                { "uri": "css/IntellectTheme.css" }
+                {
+                    "uri": "css/IntellectTheme.css"
+                }
             ]
         },
         "dependencies": {
@@ -128,7 +130,7 @@
                 },
                 {
                     "name": "valueListUpload",
-                    "pattern": "valuelistupload",
+                    "pattern": "valuelistupload:?query:",
                     "target": "valueListUpload"
                 },
                 {
@@ -230,6 +232,16 @@
                     "pattern": "releasecodes/{codeId}",
                     "name": "releaseCodeDetail",
                     "target": "releaseCodeDetail"
+                },
+                {
+                    "name": "materialTypes",
+                    "pattern": "materialtypes",
+                    "target": "materialTypes"
+                },
+                {
+                    "name": "industrySectors",
+                    "pattern": "industrysectors",
+                    "target": "industrySectors"
                 }
             ],
             "targets": {
@@ -340,6 +352,16 @@
                 "releaseCodeDetail": {
                     "viewName": "ReleaseCodeDetail",
                     "viewLevel": 2
+                },
+                "materialTypes": {
+                    "viewName": "Placeholder",
+                    "viewId": "placeholder_materialTypes",
+                    "viewLevel": 1
+                },
+                "industrySectors": {
+                    "viewName": "Placeholder",
+                    "viewId": "placeholder_industrySectors",
+                    "viewLevel": 1
                 }
             }
         }

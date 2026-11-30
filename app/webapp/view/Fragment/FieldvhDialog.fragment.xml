@@ -29,11 +29,11 @@
                    noDataText="No values found."
                    items="{fieldVH>/items}">
                 <columns>
-                    <Column width="10rem">
-                        <Label text="Key" design="Bold"/>
+                    <Column width="{= ${fieldVH>/showDesc} ? '10rem' : 'auto' }">
+                        <Label text="{fieldVH>/keyLabel}" design="Bold"/>
                     </Column>
-                    <Column>
-                        <Label text="Description" design="Bold"/>
+                    <Column visible="{fieldVH>/showDesc}">
+                        <Label text="{fieldVH>/descLabel}" design="Bold"/>
                     </Column>
                 </columns>
                 <items>

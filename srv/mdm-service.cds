@@ -43,6 +43,8 @@ service MDMPortalService {
         value_table.source_table   as value_table_source  : String,
         validation.validation_id   as validation_code  : String
     };
+    entity FieldOptions as projection on portal.FieldOption;
+    entity FieldSearchHelpParams as projection on portal.FieldSearchHelpParam;
     entity ValueTables as projection on portal.ValueTable;
     entity ValueListEntries as projection on portal.ValueListEntry;
 

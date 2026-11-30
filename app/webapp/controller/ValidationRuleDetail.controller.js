@@ -360,13 +360,17 @@ sap.ui.define([
             var aBindings = [];
             var aPatches = [];
             return Promise.all(aChanges.map(function (c) {
-                var oB = oModel.bindContext("/FieldMasters('" + c.id + "')", null, { $$updateGroupId: sGrp });
+                // FieldMasters is keyed by Field ID; the rule screen works with
+                // Technical Names, so find the row by field_id first.
+                var oB = oModel.bindList("/FieldMasters", null, [],
+                    [new Filter("field_id", FilterOperator.EQ, c.id)], { $$updateGroupId: sGrp });
                 aBindings.push(oB);
-                return oB.requestObject().then(function () {
+                return oB.requestContexts(0, 1).then(function (aC) {
+                    if (!aC.length) { return; }
                     // Do NOT wait for this promise here: for a manual update
                     // group it only resolves once the batch has been sent,
                     // and the batch is sent below — waiting would hang the save.
-                    aPatches.push(oB.getBoundContext().setProperty("validation_validation_id", c.val, sGrp));
+                    aPatches.push(aC[0].setProperty("validation_validation_id", c.val, sGrp));
                 });
             })).then(function () {
                 var pSubmit = oModel.submitBatch(sGrp);

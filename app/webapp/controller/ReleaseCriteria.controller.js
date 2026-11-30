@@ -5,17 +5,19 @@ sap.ui.define([
     "sap/ui/model/FilterOperator",
     "sap/ui/model/Sorter",
     "sap/m/MessageToast",
-    "sap/m/MessageBox"
+    "sap/m/MessageBox",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox
-) {
+    MessageToast, MessageBox, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.ReleaseCriteria", {
 
         // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
+            ListPaging.attach(this, "criteriaTable");
+
             // "Applies To" filter options — built as a single local array
             // (starting with a synthetic "All" entry) rather than binding
             // the Select directly to the OData /MasterDataTypes collection,

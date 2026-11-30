@@ -5,17 +5,19 @@ sap.ui.define([
     "sap/ui/model/FilterOperator",
     "sap/ui/model/Sorter",
     "sap/m/MessageToast",
-    "sap/m/MessageBox"
+    "sap/m/MessageBox",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox
-) {
+    MessageToast, MessageBox, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.ReleaseStrategies", {
 
         // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
+            ListPaging.attach(this, "strategiesTable");
+
             this._oComboCache = {};
             this._oCodesCache = {};
 

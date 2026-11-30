@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.FieldGroupDetail"
     displayBlock="true">
@@ -64,11 +65,11 @@
                                     <VBox>
                                         <Label text="{i18n>lbl.masterDataType}" required="true"
                                                labelFor="selMasterDataType"/>
-                                        <Select id="selMasterDataType" width="100%"
-                                                change=".onFieldChange"
+                                        <mdm:SearchComboBox id="selMasterDataType" width="100%"
+                                                selectionChange=".onFieldChange"
                                                 items="{path: 'lookups>/masterDataTypes'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                                     </VBox>
 
                                     <!-- Group ID -->
@@ -110,12 +111,11 @@
                                     <!-- Parent Group -->
                                     <VBox>
                                         <Label text="{i18n>filter.parentGroup}" labelFor="selParentGroup"/>
-                                        <Select id="selParentGroup" width="100%"
-                                                change=".onParentGroupChange"
-                                                forceSelection="false"
+                                        <mdm:SearchComboBox id="selParentGroup" width="100%"
+                                                selectionChange=".onParentGroupChange"
                                                 items="{path: 'lookups>/parentGroups'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                         
                                     </VBox>
 

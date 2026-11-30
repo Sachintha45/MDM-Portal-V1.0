@@ -7,26 +7,31 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
     "sap/m/Button",
-    "mdm/portal/util/ColumnSettings"
+    "mdm/portal/util/ColumnSettings",
+    "mdm/portal/util/ListPaging",
+    "sap/ui/model/Sorter"
 ], function (
     Controller, Filter, FilterOperator,
     JSONModel, MessageToast, MessageBox, ActionSheet, Button,
-    ColumnSettings
-) {
+    ColumnSettings, ListPaging, Sorter) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.ValueTables", {
 
         // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
+            ListPaging.attach(this, "valueTable");
+
             var oUiModel = new JSONModel({
                 totalCount  : 0,
-                usedByCounts: {}    // { valueTableId: fieldCount }
+                usedByCounts: {},   // { valueTableId: fieldCount }
+                mapping: {}         // { valueTableId: { in1, in2, in3, out1, out2 } } = fields picked on the fields' Search Help tab
             });
             this.getView().setModel(oUiModel, "ui");
 
             // Pre-load how many fields use each value table
             this._loadUsedByCounts();
+            this._loadMapping();
 
             var oRouter = this.getOwnerComponent().getRouter();
             oRouter.getRoute("valueTables").attachPatternMatched(this._onRouteMatched, this);
@@ -39,8 +44,8 @@ sap.ui.define([
                     { id: "colInput1",      label: "Input 1" },
                     { id: "colInput2",      label: "Input 2" },
                     { id: "colInput3",      label: "Input 3" },
-                    { id: "colOutputKey",   label: "Output Key" },
-                    { id: "colOutputDesc",  label: "Output Description" },
+                    { id: "colOutputKey",   label: "Output Key Field",         defaultHidden: true },
+                    { id: "colOutputDesc",  label: "Output Description Field", defaultHidden: true },
                     { id: "colUsedBy",      label: "Used By" },
                     { id: "colStatus",      label: "Status" }
                 ]
@@ -103,6 +108,41 @@ sap.ui.define([
             // Refresh used-by counts (a field's value-table link may have changed)
             this._loadUsedByCounts();
         },
+
+        // ── Mapped search-help fields per value table ────────────────
+        // Nth input field of a field's Search Help -> Input N; 1st output -> key, 2nd -> description.
+        _loadMapping: function () {
+            var oModel = this.getOwnerComponent().getModel();
+            var oUiModel = this.getView().getModel("ui");
+            Promise.all([
+                oModel.bindList("/FieldMasters", null, null, null, { $$groupId: "$direct", $select: "field_id,value_table_value_table_id" }).requestContexts(0, Infinity),
+                oModel.bindList("/FieldSearchHelpParams", null, [new Sorter("sequence")], null, { $$groupId: "$direct" }).requestContexts(0, Infinity)
+            ]).then(function (r) {
+                var mVt = {};
+                r[0].forEach(function (c) { if (c.getProperty("value_table_value_table_id")) { mVt[c.getProperty("field_id")] = c.getProperty("value_table_value_table_id"); } });
+                var mMap = {};
+                r[1].forEach(function (c) {
+                    var sVt = mVt[c.getProperty("field_field_id")];
+                    var iSeq = c.getProperty("sequence") || 0;
+                    var sSlot = c.getProperty("direction") === "IN" ? ["in1", "in2", "in3"][iSeq - 1] : ["out1", "out2"][iSeq - 1];
+                    if (!sVt || !sSlot) { return; }
+                    var a = ((mMap[sVt] = mMap[sVt] || {})[sSlot] = mMap[sVt][sSlot] || []);
+                    var sAs = c.getProperty("assigned_field");
+                    if (sAs && a.indexOf(sAs) < 0) { a.push(sAs); }
+                });
+                Object.keys(mMap).forEach(function (v) { Object.keys(mMap[v]).forEach(function (k) { mMap[v][k] = mMap[v][k].join(", "); }); });
+                oUiModel.setProperty("/mapping", mMap);
+            }).catch(function () { /* decorative */ });
+        },
+        _mapped: function (sVt, mMap, sSlot) {
+            var s = sVt && mMap && mMap[sVt] && mMap[sVt][sSlot];
+            return s || "\u2014";
+        },
+        formatIn1: function (v, m) { return this._mapped(v, m, "in1"); },
+        formatIn2: function (v, m) { return this._mapped(v, m, "in2"); },
+        formatIn3: function (v, m) { return this._mapped(v, m, "in3"); },
+        formatOutKey: function (v, m) { return this._mapped(v, m, "out1"); },
+        formatOutDesc: function (v, m) { return this._mapped(v, m, "out2"); },
 
         // ── Formatter: "Used By" count text ──────────────────────────
         formatUsedBy: function (sVtId, oCounts) {

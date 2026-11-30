@@ -1,7 +1,8 @@
 sap.ui.define([
     "sap/ui/core/UIComponent",
     "sap/ui/model/odata/v4/ODataModel"
-], function (UIComponent, ODataModel) {
+    ,"mdm/portal/util/TruncationTooltip"
+], function (UIComponent, ODataModel, TruncationTooltip) {
     "use strict";
 
     // Update groups used by each detail screen. A failed Save leaves the new
@@ -26,6 +27,7 @@ sap.ui.define([
         metadata: { manifest: "json" },
         init: function () {
             UIComponent.prototype.init.apply(this, arguments);
+            TruncationTooltip.install();
             var oRouter = this.getRouter();
             var sPrev = null;
             oRouter.attachRouteMatched(function (oEvent) {
