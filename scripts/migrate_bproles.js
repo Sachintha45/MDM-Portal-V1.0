@@ -30,6 +30,10 @@ const APPLY = process.argv.includes('--apply');
 const DUMP  = process.argv.includes('--dump');
 
 // better-sqlite3 refuses JS booleans (only in local testing — prod is HANA).
+// HANA in this app returns UPPERCASE column keys — normalise everything.
+const low = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k.toLowerCase(), v]));
+const lowAll = (rows) => (rows || []).map(low);
+
 const bool = (v) => (cds.env.requires.db.kind === 'sqlite' ? (v ? 1 : 0) : !!v);
 
 // Roles that exist in the customer's S/4HANA (SM30/TB003 export).
@@ -60,13 +64,13 @@ async function main() {
     if (DUMP) {
         const out = {};
         for (const t of ['BPRole', 'BPRoleField', 'BPRolePrereqField', 'BPRoleDependency']) {
-            out[t] = await db.run(SELECT.from(`mdm.portal.${t}`));
+            out[t] = lowAll(await db.run(SELECT.from(`mdm.portal.${t}`)));
         }
         console.log('###JSON###' + JSON.stringify(out));
         return;
     }
 
-    const roles = await db.run(SELECT.from('mdm.portal.BPRole'));
+    const roles = lowAll(await db.run(SELECT.from('mdm.portal.BPRole')));
     const byId = new Map(roles.map((r) => [r.role_id, r]));
 
     log('roles in master:', roles.map((r) => `${r.role_id}${r.active ? '' : ' (inactive)'}`).join(', '));
@@ -94,9 +98,9 @@ async function main() {
     const fieldDeletes = [];
 
     for (const [legacy, target] of Object.entries(map)) {
-        const src = await db.run(SELECT.from('mdm.portal.BPRoleField').where({ role_role_id: legacy }));
+        const src = lowAll(await db.run(SELECT.from('mdm.portal.BPRoleField').where({ role_role_id: legacy })));
         if (!fieldMoves[target]) {
-            const tgt = await db.run(SELECT.from('mdm.portal.BPRoleField').where({ role_role_id: target }));
+            const tgt = lowAll(await db.run(SELECT.from('mdm.portal.BPRoleField').where({ role_role_id: target })));
             fieldMoves[target] = [];
             fieldMoves[target]._seen = new Set(tgt.map((r) => r.field_field_id));
             fieldMoves[target]._seq = Math.max(0, ...tgt.map((r) => r.sequence || 0));
@@ -134,8 +138,8 @@ async function main() {
     const prereqMoves = {};
     const prereqDupes = [];
     for (const [legacy, target] of Object.entries(map)) {
-        const src = await db.run(SELECT.from('mdm.portal.BPRolePrereqField').where({ role_role_id: legacy }));
-        const tgt = await db.run(SELECT.from('mdm.portal.BPRolePrereqField').where({ role_role_id: target }));
+        const src = lowAll(await db.run(SELECT.from('mdm.portal.BPRolePrereqField').where({ role_role_id: legacy })));
+        const tgt = lowAll(await db.run(SELECT.from('mdm.portal.BPRolePrereqField').where({ role_role_id: target })));
         const seen = new Set(tgt.map((r) => r.field_field_id));
         let seq = Math.max(0, ...tgt.map((r) => r.sequence || 0));
         for (const row of src) {
@@ -150,7 +154,7 @@ async function main() {
     for (const [t, rows] of Object.entries(prereqMoves)) { plan.push(`move ${rows.length} prereq field(s) -> ${t}`); }
 
     // dependencies: role -> prerequisite_role
-    const depRows = await db.run(SELECT.from('mdm.portal.BPRoleDependency'));
+    const depRows = lowAll(await db.run(SELECT.from('mdm.portal.BPRoleDependency')));
     const depRewrite = [];
     const depDeletes = [];
     for (const d of depRows) {
@@ -165,7 +169,7 @@ async function main() {
     if (depRewrite.length) { plan.push(`rewrite ${depRewrite.length} role dependenc(ies)`); }
 
     // ── change requests already in flight ─────────────────────────────────
-    const crRoles = await db.run(SELECT.from('mdm.portal.CRBPRole'));
+    const crRoles = lowAll(await db.run(SELECT.from('mdm.portal.CRBPRole')));
     const crRoleRewrite = [];
     const crRoleDeletes = [];
     for (const r of crRoles) {
@@ -180,7 +184,7 @@ async function main() {
     if (crRoleDeletes.length - crRoleRewrite.length) { plan.push(`drop ${crRoleDeletes.length - crRoleRewrite.length} duplicate CR role row(s)`); }
 
     // CRFieldValue has no ID — its key is (cr, role_id, instance_no, field, column, counter).
-    const crValues = await db.run(SELECT.from('mdm.portal.CRFieldValue'));
+    const crValues = lowAll(await db.run(SELECT.from('mdm.portal.CRFieldValue')));
     const valueUpdates = [];
     const valueDeletes = [];
     for (const v of crValues) {
@@ -296,10 +300,10 @@ async function main() {
         process.exitCode = 1;
     }
 
-    const after = await db.run(SELECT.from('mdm.portal.BPRole'));
+    const after = lowAll(await db.run(SELECT.from('mdm.portal.BPRole')));
     console.log('\n--- AFTER ---');
     for (const r of after) {
-        const rows = await db.run(SELECT.from('mdm.portal.BPRoleField').where({ role_role_id: r.role_id }));
+        const rows = lowAll(await db.run(SELECT.from('mdm.portal.BPRoleField').where({ role_role_id: r.role_id })));
         console.log(` ${r.role_id} | ${r.description} | ${r.account_scope} | ${r.active ? 'Active' : 'Inactive'} | fields=${rows.length}`);
     }
 }
