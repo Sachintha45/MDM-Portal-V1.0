@@ -20,3 +20,6 @@ mta_archives/
 .cdsrc-private.json
 .cdsrc-private.json
 
+
+*.sqlite-shm
+*.sqlite-wal
