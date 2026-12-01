@@ -151,7 +151,8 @@ entity ValidationRule : managed {
         error_message   : String(200) not null;
 }
 
-@assert.unique.technicalName: [technical_name]
+// NOTE (2026-12-01): technical_name is NOT unique on FieldMaster - the same S/4
+// field name legitimately appears in several field groups (e.g. NAME1, LOEVM, SPRAS).
 entity FieldMaster : managed {
     key field_id        : String(40);             // e.g. BPF001 – referenced by all other modules
         technical_name  : String(40) @mandatory;  // S/4HANA field name, e.g. TITLE_MEDI
