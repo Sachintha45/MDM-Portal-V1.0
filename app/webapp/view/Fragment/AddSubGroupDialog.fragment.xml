@@ -23,13 +23,13 @@
                         <Label text="Parent Group"/>
                         <Text id="subDlgParentLabel" text=""/>
 
-                        <Label text="Group ID" required="true"/>
-                        <Input id="subDlgGroupId"
+                        <Label text="Technical Name" required="true"/>
+                        <Input id="subDlgTechnicalName"
                                width="100%"
-                               maxLength="20"
+                               maxLength="100"
                                placeholder="e.g. KNB1_SUB"
                                valueLiveUpdate="true"
-                               liveChange=".onSubGroupIdLiveChange"/>
+                               liveChange=".onSubGroupNameLiveChange"/>
 
                         <Label text="Description" required="true"/>
                         <Input id="subDlgDescription"

@@ -8,10 +8,11 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "sap/m/GroupHeaderListItem",
-    "sap/ui/core/format/DateFormat"
+    "sap/ui/core/format/DateFormat",
+    "mdm/portal/util/TechnicalName"
 ], function (
     Controller, Fragment, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, GroupHeaderListItem, DateFormat
+    MessageToast, MessageBox, GroupHeaderListItem, DateFormat, TechnicalName
 ) {
     "use strict";
 
@@ -151,7 +152,7 @@ sap.ui.define([
                     // $select must include every property the form writes back, or
                     // OData v4 rejects the write ("Must not change a property before
                     // it has been read"). FK scalars are listed explicitly.
-                    $select        : "group_id,description,icon,sequence,active," +
+                    $select        : "group_id,technical_name,description,icon,sequence,active," +
                                      "master_data_type_master_data_type_id,parent_group_id_group_id",
                     // Only expand master_data_type. parent_group_id is read from
                     // the FK field (parent_group_id_group_id) directly — expanding a
@@ -194,8 +195,6 @@ sap.ui.define([
                             this._loadSubGroups();
                             this._loadAssignedFields();
                         }.bind(this));
-                        // Group ID should not be changed on edit
-                        this.byId("inGroupId").setEditable(false);
                     }.bind(this)
                 }
             });
@@ -223,7 +222,7 @@ sap.ui.define([
             var aMDT = this.getView().getModel("lookups").getProperty("/masterDataTypes") || [];
             var sDefaultMDT = aMDT.length ? aMDT[0].key : "";
             var oContext = oListBinding.create({
-                group_id                        : "",
+                technical_name                  : "",
                 description                     : "",
                 icon                            : "sap-icon://group",
                 sequence                        : 1,
@@ -241,7 +240,6 @@ sap.ui.define([
                 active                  : true,
                 parent_group_id_group_id: sPresetParentId || null
             });
-            this.byId("inGroupId").setEditable(true);
 
             // Pre-select parent if provided
             if (sPresetParentId) {
@@ -357,6 +355,7 @@ sap.ui.define([
                 var aItems = aCtx.map(function (c) {
                     return {
                         group_id   : c.getProperty("group_id"),
+                        technical_name: c.getProperty("technical_name"),
                         description: c.getProperty("description"),
                         sequence   : c.getProperty("sequence"),
                         active     : c.getProperty("active")
@@ -398,7 +397,7 @@ sap.ui.define([
 
             var fnOpen = function () {
                 // Reset fields every time the dialog opens
-                Fragment.byId(this.getView().getId(), "subDlgGroupId").setValue("").setValueState("None");
+                Fragment.byId(this.getView().getId(), "subDlgTechnicalName").setValue("").setValueState("None");
                 Fragment.byId(this.getView().getId(), "subDlgDescription").setValue("");
                 Fragment.byId(this.getView().getId(), "subDlgSequence").setValue("10");
                 Fragment.byId(this.getView().getId(), "subDlgIcon").setValue("sap-icon://group");
@@ -423,13 +422,13 @@ sap.ui.define([
             }.bind(this));
         },
 
-        // Enable Save button only when Group ID is non-empty
-        onSubGroupIdLiveChange: function (oEvent) {
+        // Enable Save button only when Technical Name is non-empty
+        onSubGroupNameLiveChange: function (oEvent) {
             var sVal = (oEvent.getParameter("value") || "").trim();
             Fragment.byId(this.getView().getId(), "subDlgSaveBtn").setEnabled(!!sVal);
             var oInput = oEvent.getSource();
             oInput.setValueState(sVal ? "None" : "Error");
-            oInput.setValueStateText(sVal ? "" : "Group ID is required.");
+            oInput.setValueStateText(sVal ? "" : "Technical Name is required.");
         },
 
         onSubGroupDialogCancel: function () {
@@ -442,33 +441,37 @@ sap.ui.define([
             var sParentId = sParentCtx.getProperty("group_id");
             var sParentMDT = sParentCtx.getProperty("master_data_type_master_data_type_id");
 
-            var sGroupId  = (Fragment.byId(this.getView().getId(), "subDlgGroupId").getValue() || "").trim().toUpperCase();
+            var sTechName = (Fragment.byId(this.getView().getId(), "subDlgTechnicalName").getValue() || "").trim().toUpperCase();
             var sDescVal  = (Fragment.byId(this.getView().getId(), "subDlgDescription").getValue() || "").trim();
             var iSeq      = parseInt(Fragment.byId(this.getView().getId(), "subDlgSequence").getValue(), 10) || 10;
             var sIcon     = (Fragment.byId(this.getView().getId(), "subDlgIcon").getValue() || "").trim() || "sap-icon://group";
 
-            if (!sGroupId) {
-                Fragment.byId(this.getView().getId(), "subDlgGroupId").setValueState("Error");
+            if (!sTechName) {
+                Fragment.byId(this.getView().getId(), "subDlgTechnicalName").setValueState("Error");
                 return;
             }
 
-            // Create sub-group via OData POST
-            var oModel      = this.getOwnerComponent().getModel();
-            var oListBinding = oModel.bindList("/FieldGroups", null, [], [], {
-                $$updateGroupId: "subGroupCreate"
-            });
-            oListBinding.create({
-                group_id                          : sGroupId,
-                description                       : sDescVal,
-                icon                              : sIcon,
-                sequence                          : iSeq,
-                active                            : true,
-                master_data_type_master_data_type_id: sParentMDT || null,
-                parent_group_id_group_id           : sParentId
-            });
-
-            oModel.submitBatch("subGroupCreate").then(function () {
-                MessageToast.show("Sub-group " + sGroupId + " created.");
+            // Create sub-group via OData POST; the server generates its ID
+            var oModel = this.getOwnerComponent().getModel();
+            TechnicalName.exists(oModel, "FieldGroups", sTechName).then(function (bExists) {
+                if (bExists) {
+                    throw new Error("Technical Name \"" + sTechName + "\" already exists.");
+                }
+                var oListBinding = oModel.bindList("/FieldGroups", null, [], [], {
+                    $$updateGroupId: "subGroupCreate"
+                });
+                var oNewCtx = oListBinding.create({
+                    technical_name                    : sTechName,
+                    description                       : sDescVal,
+                    icon                              : sIcon,
+                    sequence                          : iSeq,
+                    active                            : true,
+                    master_data_type_master_data_type_id: sParentMDT || null,
+                    parent_group_id_group_id           : sParentId
+                });
+                return oModel.submitBatch("subGroupCreate").then(function () { return oNewCtx; });
+            }).then(function (oNewCtx) {
+                MessageToast.show("Sub-group " + (oNewCtx.getProperty("group_id") || sTechName) + " created.");
                 if (this._oSubGroupDialog) { this._oSubGroupDialog.close(); }
                 // Refresh the sub-groups table to show the newly added row
                 this._loadSubGroups();
@@ -540,7 +543,7 @@ sap.ui.define([
                 return oModel.bindList("/FieldMasters", null, [new Sorter("field_id")], [
                     new Filter({ filters: aGroupFilters, and: false })
                 ], {
-                    $select: "field_id,description,data_type,display_type,active,main_group_group_id,sub_group_group_id"
+                    $select: "field_id,technical_name,description,data_type,display_type,active,main_group_group_id,sub_group_group_id"
                 }).requestContexts(0, Infinity);
             }).then(function (aCtx) {
                 // De-duplicate (a field could match on both main and sub group)
@@ -559,6 +562,7 @@ sap.ui.define([
                     oGroupCounts[sGroupKey] = (oGroupCounts[sGroupKey] || 0) + 1;
                     aItems.push({
                         field_id            : sFid,
+                        technical_name      : c.getProperty("technical_name"),
                         description         : c.getProperty("description"),
                         data_type           : c.getProperty("data_type"),
                         display_type        : c.getProperty("display_type"),
@@ -617,13 +621,14 @@ sap.ui.define([
             var oFilter = new Filter(sExcludeField, FilterOperator.NE, sGroupId);
 
             oModel.bindList("/FieldMasters", null, [new Sorter("field_id")], [oFilter], {
-                $select: "field_id,description,data_type,display_type,active"
+                $select: "field_id,technical_name,description,data_type,display_type,active"
             }).requestContexts(0, 500).then(function (aCtx) {
                 var aItems = aCtx
                     .filter(function (c) { return c.getProperty("active"); })
                     .map(function (c) {
                         return {
                             field_id    : c.getProperty("field_id"),
+                            technical_name: c.getProperty("technical_name") || "",
                             description : c.getProperty("description"),
                             data_type   : c.getProperty("data_type"),
                             display_type: c.getProperty("display_type")
@@ -668,6 +673,7 @@ sap.ui.define([
             var aFiltered = sQuery
                 ? aAll.filter(function (item) {
                     return item.field_id.toLowerCase().indexOf(sQuery) >= 0 ||
+                           item.technical_name.toLowerCase().indexOf(sQuery) >= 0 ||
                            item.description.toLowerCase().indexOf(sQuery) >= 0;
                 })
                 : aAll;
@@ -840,18 +846,19 @@ sap.ui.define([
 
         // ── Save ─────────────────────────────────────────────────────
         onSave: function () {
-            var sGroupId = this.byId("inGroupId").getValue().trim().toUpperCase();
+            var sTechName = this.byId("inTechnicalName").getValue().trim().toUpperCase();
             var sDesc    = this.byId("inDescription").getValue().trim();
             var sMDT     = this.byId("selMasterDataType").getSelectedKey();
             var sSeq     = this.byId("inSequence").getValue().trim();
 
             // Basic validation
-            if (!sGroupId) {
-                MessageBox.error("Field Group Name is required.");
+            var bIsNew = this._oViewModel.getProperty("/isNew");
+            if (!sTechName) {
+                MessageBox.error("Technical Name is required.");
                 return;
             }
-            if (!/^[A-Z0-9_]+$/.test(sGroupId)) {
-                MessageBox.error("Field Group Name must be uppercase letters, numbers, and underscores only.");
+            if (!/^[A-Z0-9_]+$/.test(sTechName)) {
+                MessageBox.error("Technical Name must be uppercase letters, numbers, and underscores only.");
                 return;
             }
             if (!sDesc) {
@@ -868,21 +875,31 @@ sap.ui.define([
             }
 
             this._oViewModel.setProperty("/busy", true);
+            var oCtx = this.getView().getBindingContext();
+            TechnicalName.exists(this.getOwnerComponent().getModel(), "FieldGroups", sTechName,
+                "group_id", oCtx && oCtx.getProperty("group_id")
+            ).then(function (bExists) {
+                if (bExists) {
+                    throw new Error("Technical Name \"" + sTechName + "\" already exists.");
+                }
+                this._submitGroup(bIsNew, sTechName, sMDT);
+            }.bind(this)).catch(function (oErr) {
+                this._oViewModel.setProperty("/busy", false);
+                MessageBox.error("Save failed: " + ((oErr && oErr.message) || "Unknown error"));
+            }.bind(this));
+        },
 
-            var bIsNew = this._oViewModel.getProperty("/isNew");
-
+        _submitGroup: function (bIsNew, sTechName, sMDT) {
             var oCtx = this.getView().getBindingContext();
             if (oCtx) {
-                // group_id, description, sequence, icon are TWO-WAY bound in the
+                // description, sequence, icon are TWO-WAY bound in the
                 // view, so their edits are already pending — do NOT set them here.
                 // Only the two Select controls are unbound and must be written back.
                 //
-                // group_id is the KEY: it may only be set on a TRANSIENT context
-                // (a pending create that has not yet been POSTed). Writing it on a
-                // persisted record tries to change its primary key → UNIQUE error.
-                var bTransient = (typeof oCtx.isTransient === "function") && oCtx.isTransient();
-                if (bIsNew && bTransient) {
-                    oCtx.setProperty("group_id", sGroupId);
+                // group_id is the KEY and is generated by the server on create.
+                // technical_name is written back only to store it upper-cased.
+                if (oCtx.getProperty("technical_name") !== sTechName) {
+                    oCtx.setProperty("technical_name", sTechName);
                 }
                 // master_data_type is NOT NULL — only write a non-empty value so we
                 // never accidentally clear it on an existing record.
@@ -998,7 +1015,7 @@ sap.ui.define([
                 });
 
                 this.byId("detailTabs").setSelectedKey("general");
-                MessageToast.show("Group copied — enter a new Field Group Name and press Save.");
+                MessageToast.show("Group copied — enter a new Technical Name and press Save.");
             }.bind(this));
         },
 

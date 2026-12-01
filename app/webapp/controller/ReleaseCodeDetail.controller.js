@@ -635,7 +635,7 @@ sap.ui.define([
             // binding; this is the same manual pattern already proven to
             // work elsewhere in this codebase, e.g. ReleaseCodes.controller.js's
             // lookups model and ReleaseStrategyDetail's criteria dialog).
-            oModel.bindList("/BPRoles", null, [], [], { $select: "role_id,description" })
+            oModel.bindList("/BPRoles", null, [], [], { $select: "role_id,technical_name,description" })
                 .requestContexts(0, Infinity).then(function (aCtx) {
                     oBpRoleSelect.destroyItems();
                     aCtx.sort(function (a, b) {
@@ -643,7 +643,7 @@ sap.ui.define([
                     }).forEach(function (c) {
                         oBpRoleSelect.addItem(new Item({
                             key: c.getProperty("role_id"),
-                            text: c.getProperty("role_id") + " \u2014 " + c.getProperty("description")
+                            text: c.getProperty("role_id") + " (" + c.getProperty("technical_name") + ") \u2014 " + c.getProperty("description")
                         }));
                     });
                     oBpRoleSelect.setSelectedKey(sExistingType === "BP_ROLE" ? sExistingId : "");

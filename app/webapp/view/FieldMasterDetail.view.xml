@@ -44,13 +44,20 @@
                             <layout:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <layout:content>
                                     <VBox>
-                                        <Label text="Technical Name" required="true"/>
+                                        <Label text="Field ID" labelFor="inFieldId"/>
                                         <Input id="inFieldId"
-                                               value="{field_id}"
+                                               value="{path: 'field_id', mode: 'OneWay'}"
+                                               placeholder="Generated on save"
+                                               editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Technical Name" required="true" labelFor="inTechnicalName"/>
+                                        <Input id="inTechnicalName"
+                                               value="{technical_name}"
                                                placeholder="{i18n>ph.fieldId}"
-                                               editable="{view>/isNew}"
+                                               maxLength="40"
                                                liveChange=".onFieldChange"
-                                               change=".onFieldIdBlur"/>
+                                               change=".onTechnicalNameBlur"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="{i18n>lbl.description}" required="true"/>
@@ -207,8 +214,8 @@
                                 <items>
                                     <ColumnListItem vAlign="Middle">
                                         <cells>
-                                            <Text text="{dd>code}"/>
-                                            <Text text="{dd>assigned}" class="mdmBoldText"/>
+                                            <Text text="{dd>assigned}"/>
+                                            <Text text="{dd>tech}" class="mdmBoldText"/>
                                             <Text text="{dd>desc}"/>
                                             <Button icon="sap-icon://decline" type="Transparent" tooltip="Remove"
                                                     press=".onShRemove" customData:dir="IN"/>
@@ -235,8 +242,8 @@
                                 <items>
                                     <ColumnListItem vAlign="Middle">
                                         <cells>
-                                            <Text text="{dd>code}"/>
-                                            <Text text="{dd>assigned}" class="mdmBoldText"/>
+                                            <Text text="{dd>assigned}"/>
+                                            <Text text="{dd>tech}" class="mdmBoldText"/>
                                             <Text text="{dd>desc}"/>
                                             <Button icon="sap-icon://decline" type="Transparent" tooltip="Remove"
                                                     press=".onShRemove" customData:dir="OUT"/>
@@ -336,7 +343,7 @@
                                 <ColumnListItem type="{= ${pend>pending} ? 'Inactive' : 'Navigation' }"
                                                 press=".onUsageRowPress">
                                     <cells>
-                                        <ObjectIdentifier title="{pend>role_id}"/>
+                                        <ObjectIdentifier title="{pend>role_id}" text="{pend>technical_name}"/>
                                         <Text text="{pend>description}"/>
                                         <ObjectStatus
                                             text="{pend>field_status}"
