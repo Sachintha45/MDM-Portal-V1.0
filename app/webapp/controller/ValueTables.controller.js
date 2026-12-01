@@ -24,28 +24,29 @@ sap.ui.define([
 
             var oUiModel = new JSONModel({
                 totalCount  : 0,
-                usedByCounts: {},   // { valueTableId: fieldCount }
-                mapping: {}         // { valueTableId: { in1, in2, in3, out1, out2 } } = fields picked on the fields' Search Help tab
+                usedByCounts: {}    // { valueTableId: fieldCount }
             });
             this.getView().setModel(oUiModel, "ui");
 
             // Pre-load how many fields use each value table
             this._loadUsedByCounts();
-            this._loadMapping();
 
             var oRouter = this.getOwnerComponent().getRouter();
             oRouter.getRoute("valueTables").attachPatternMatched(this._onRouteMatched, this);
 
             this._oColumnSettings = ColumnSettings(this, {
-                storageKey: "mdmportal.valueTables.columnVisibility",
+                storageKey: "mdmportal.valueTables.columnVisibility.v2",
                 columns: [
+                    { id: "colTechnicalName", label: "Technical Name" },
                     { id: "colDescription", label: "Description" },
                     { id: "colSourceTable", label: "Backend Table" },
                     { id: "colInput1",      label: "Input 1" },
                     { id: "colInput2",      label: "Input 2" },
                     { id: "colInput3",      label: "Input 3" },
-                    { id: "colOutputKey",   label: "Output Key Field",         defaultHidden: true },
-                    { id: "colOutputDesc",  label: "Output Description Field", defaultHidden: true },
+                    { id: "colOutputKey1",  label: "Output Key 1" },
+                    { id: "colOutputDesc1", label: "Output Description 1", defaultHidden: true },
+                    { id: "colOutputKey2",  label: "Output Key 2" },
+                    { id: "colOutputDesc2", label: "Output Description 2", defaultHidden: true },
                     { id: "colUsedBy",      label: "Used By" },
                     { id: "colStatus",      label: "Status" }
                 ]
@@ -109,41 +110,6 @@ sap.ui.define([
             this._loadUsedByCounts();
         },
 
-        // ── Mapped search-help fields per value table ────────────────
-        // Nth input field of a field's Search Help -> Input N; 1st output -> key, 2nd -> description.
-        _loadMapping: function () {
-            var oModel = this.getOwnerComponent().getModel();
-            var oUiModel = this.getView().getModel("ui");
-            Promise.all([
-                oModel.bindList("/FieldMasters", null, null, null, { $$groupId: "$direct", $select: "field_id,value_table_value_table_id" }).requestContexts(0, Infinity),
-                oModel.bindList("/FieldSearchHelpParams", null, [new Sorter("sequence")], null, { $$groupId: "$direct" }).requestContexts(0, Infinity)
-            ]).then(function (r) {
-                var mVt = {};
-                r[0].forEach(function (c) { if (c.getProperty("value_table_value_table_id")) { mVt[c.getProperty("field_id")] = c.getProperty("value_table_value_table_id"); } });
-                var mMap = {};
-                r[1].forEach(function (c) {
-                    var sVt = mVt[c.getProperty("field_field_id")];
-                    var iSeq = c.getProperty("sequence") || 0;
-                    var sSlot = c.getProperty("direction") === "IN" ? ["in1", "in2", "in3"][iSeq - 1] : ["out1", "out2"][iSeq - 1];
-                    if (!sVt || !sSlot) { return; }
-                    var a = ((mMap[sVt] = mMap[sVt] || {})[sSlot] = mMap[sVt][sSlot] || []);
-                    var sAs = c.getProperty("technical_name") || c.getProperty("assigned_field");
-                    if (sAs && a.indexOf(sAs) < 0) { a.push(sAs); }
-                });
-                Object.keys(mMap).forEach(function (v) { Object.keys(mMap[v]).forEach(function (k) { mMap[v][k] = mMap[v][k].join(", "); }); });
-                oUiModel.setProperty("/mapping", mMap);
-            }).catch(function () { /* decorative */ });
-        },
-        _mapped: function (sVt, mMap, sSlot) {
-            var s = sVt && mMap && mMap[sVt] && mMap[sVt][sSlot];
-            return s || "\u2014";
-        },
-        formatIn1: function (v, m) { return this._mapped(v, m, "in1"); },
-        formatIn2: function (v, m) { return this._mapped(v, m, "in2"); },
-        formatIn3: function (v, m) { return this._mapped(v, m, "in3"); },
-        formatOutKey: function (v, m) { return this._mapped(v, m, "out1"); },
-        formatOutDesc: function (v, m) { return this._mapped(v, m, "out2"); },
-
         // ── Formatter: "Used By" count text ──────────────────────────
         formatUsedBy: function (sVtId, oCounts) {
             if (!sVtId || !oCounts) { return "\u2014"; }
@@ -168,6 +134,7 @@ sap.ui.define([
                 aFilters.push(new Filter({
                     filters: [
                         new Filter({ path: "value_table_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ],
                     and: false
@@ -334,14 +301,17 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Value Table Name" : oCtx.getProperty("value_table_id"),
+                        "Value Table ID" : oCtx.getProperty("value_table_id"),
+                        "Technical Name" : oCtx.getProperty("technical_name"),
                         "Description" : oCtx.getProperty("description"),
                         "Source Table": oCtx.getProperty("source_table"),
-                        "Output Key"  : oCtx.getProperty("output_key"),
-                        "Output Desc" : oCtx.getProperty("output_desc") || "",
                         "Input 1"     : oCtx.getProperty("input_1") || "",
                         "Input 2"     : oCtx.getProperty("input_2") || "",
                         "Input 3"     : oCtx.getProperty("input_3") || "",
+                        "Output Key 1" : oCtx.getProperty("output_key_1") || "",
+                        "Output Description 1": oCtx.getProperty("output_desc1") || "",
+                        "Output Key 2" : oCtx.getProperty("output_key_2") || "",
+                        "Output Description 2": oCtx.getProperty("output_desc2") || "",
                         "Status"      : oCtx.getProperty("status")
                     };
                 });

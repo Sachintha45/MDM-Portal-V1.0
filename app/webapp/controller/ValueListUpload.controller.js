@@ -61,7 +61,7 @@ sap.ui.define([
             }).requestContexts(0, Infinity);
             // value tables whose Backend Table matches an uploaded table
             var pVT = oModel.bindList("/ValueTables", null, null, [], {
-                $select: "value_table_id,source_table"
+                $select: "value_table_id,technical_name,source_table"
             }).requestContexts(0, Infinity);
 
             this._oViewModel.setProperty("/busy", true);
@@ -70,7 +70,7 @@ sap.ui.define([
                 aRes[1].forEach(function (c) {
                     var t = (c.getProperty("source_table") || "").trim().toUpperCase();
                     if (!t) { return; }
-                    (mUsers[t] = mUsers[t] || []).push(c.getProperty("value_table_id"));
+                    (mUsers[t] = mUsers[t] || []).push(c.getProperty("value_table_id") + " (" + c.getProperty("technical_name") + ")");
                 });
                 var iRows = 0;
                 var aItems = aRes[0].map(function (c) {

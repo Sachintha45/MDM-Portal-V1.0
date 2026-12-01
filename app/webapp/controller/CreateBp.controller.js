@@ -2750,10 +2750,10 @@ sap.ui.define([
         // name directly into the free-text Source Table override.
         //
         // IMPORTANT: value_table_code is the Value Table's own ID (e.g.
-        // "COMPANY_CODE"), NOT a SAP table name — SOURCE_TO_LOOKUP is keyed
+        // "BT0005"), NOT a SAP table name — SOURCE_TO_LOOKUP is keyed
         // by SAP table names like "T001", so value_table_code itself can
         // never match anything in it. What DOES match is that Value
-        // Table's own `source_table` (COMPANY_CODE -> T001), which the
+        // Table's own `source_table` (BT0005 -> T001), which the
         // service now projects separately as value_table_source. A
         // manually-typed Source Table override still wins when both are
         // set, same as a normal field's own resolution in _fieldControl.

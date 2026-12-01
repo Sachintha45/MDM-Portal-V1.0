@@ -51,10 +51,14 @@
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
-                                        <Label text="Value Table Name" required="true" labelFor="inId"/>
-                                        <Input id="inId" value="{value_table_id}" placeholder="e.g. VT001"
-                                               editable="{view>/isNew}"
-                                               maxLength="20" liveChange=".onFieldChange"/>
+                                        <Label text="Value Table ID" labelFor="inId"/>
+                                        <Input id="inId" value="{path: 'value_table_id', mode: 'OneWay'}"
+                                               placeholder="Generated on save" editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Technical Name" required="true" labelFor="inTechnicalName"/>
+                                        <Input id="inTechnicalName" value="{technical_name}" placeholder="e.g. TB003"
+                                               maxLength="100" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Description" required="true" labelFor="inDescription"/>
@@ -87,6 +91,27 @@
                     <!-- TAB 2 - Input Parameters -->
                     <IconTabFilter text="Input Parameters" key="inputs" icon="sap-icon://filter-fields">
                         <VBox class="sapUiMediumMarginBeginEnd">
+                            <Title text="Source Table Inputs" level="H4"
+                                   class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+                            <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
+                                <l:content>
+                                    <VBox>
+                                        <Label text="Input 1" labelFor="inInput1"/>
+                                        <Input id="inInput1" value="{input_1}" placeholder="e.g. BUKRS"
+                                               maxLength="40" liveChange=".onFieldChange"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Input 2" labelFor="inInput2"/>
+                                        <Input id="inInput2" value="{input_2}" placeholder="e.g. BANKS"
+                                               maxLength="40" liveChange=".onFieldChange"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Input 3" labelFor="inInput3"/>
+                                        <Input id="inInput3" value="{input_3}" placeholder=""
+                                               maxLength="40" liveChange=".onFieldChange"/>
+                                    </VBox>
+                                </l:content>
+                            </l:Grid>
                             <HBox alignItems="Center" class="sapUiSmallMarginTop sapUiSmallMarginBottom">
                                 <Title text="Input Fields" level="H4"/>
                             </HBox>
@@ -112,16 +137,38 @@
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                            <!-- kept (hidden) so the stored filter columns stay as they are -->
-                            <Select id="inInput1" selectedKey="{input_1}" visible="false"/>
-                            <Select id="inInput2" selectedKey="{input_2}" visible="false"/>
-                            <Select id="inInput3" selectedKey="{input_3}" visible="false"/>
                         </VBox>
                     </IconTabFilter>
 
                     <!-- TAB 3 - Output Columns -->
                     <IconTabFilter text="Output Columns" key="output" icon="sap-icon://chain-link">
                         <VBox class="sapUiMediumMarginBeginEnd">
+                            <Title text="Source Table Outputs" level="H4"
+                                   class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+                            <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
+                                <l:content>
+                                    <VBox>
+                                        <Label text="Output Key 1" labelFor="inOutputKey1"/>
+                                        <Input id="inOutputKey1" value="{output_key_1}" placeholder="e.g. ROLE"
+                                               maxLength="40" liveChange=".onFieldChange"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Output Description 1" labelFor="inOutputDesc1"/>
+                                        <Input id="inOutputDesc1" value="{output_desc1}" placeholder="e.g. BP Role"
+                                               maxLength="60" liveChange=".onFieldChange"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Output Key 2" labelFor="inOutputKey2"/>
+                                        <Input id="inOutputKey2" value="{output_key_2}" placeholder="e.g. RLTITL"
+                                               maxLength="40" liveChange=".onFieldChange"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Output Description 2" labelFor="inOutputDesc2"/>
+                                        <Input id="inOutputDesc2" value="{output_desc2}" placeholder="e.g. Role Description"
+                                               maxLength="60" liveChange=".onFieldChange"/>
+                                    </VBox>
+                                </l:content>
+                            </l:Grid>
                             <HBox alignItems="Center" class="sapUiSmallMarginTop sapUiSmallMarginBottom">
                                 <Title text="Output Fields" level="H4"/>
                             </HBox>
@@ -145,9 +192,6 @@
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                            <!-- kept (hidden) so the stored output columns stay as they are -->
-                            <Select id="inOutputKey" selectedKey="{output_key}" visible="false"/>
-                            <Select id="inOutputDesc" selectedKey="{output_desc}" visible="false"/>
                         </VBox>
                     </IconTabFilter>
 

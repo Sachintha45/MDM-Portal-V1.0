@@ -2090,9 +2090,9 @@ class MDMPortalService extends cds.ApplicationService {
         });
 
         // =====================================================================
-        //  GENERATED IDS — FieldMaster, FieldGroup, BPRole and AccountGroup
+        //  GENERATED IDS — FieldMaster, FieldGroup, BPRole, AccountGroup, ValueTable
         //  ID = prefix + running number of at least 3 digits (BPF001, BPG001,
-        //  ACG001). The next number is the highest stored one + 1, per prefix.
+        //  ACG001), or 4 for value tables (BT0001). The next number is the highest stored one + 1, per prefix.
         //  The prefix of a field / field group / role comes from its master data
         //  type (Business Partner → BPF / BPG / BPR, Material → MTF / MTG / MTR,
         //  other → first 2 letters + F / G / R). Without one it is FLD / FLG / ROL.
@@ -2142,10 +2142,16 @@ class MDMPortalService extends cds.ApplicationService {
             {
                 entity: 'AccountGroups', table: 'mdm.portal.AccountGroup', key: 'account_group_id', label: 'Account Group ID',
                 prefixes: async () => () => 'ACG'
+            },
+            {
+                entity: 'ValueTables', table: 'mdm.portal.ValueTable', key: 'value_table_id', label: 'Value Table ID',
+                digits: 4,
+                prefixes: async () => () => 'BT'
             }
         ];
 
-        GENERATED_IDS.forEach(({ entity, table, key, label, prefixes }) => {
+        GENERATED_IDS.forEach(({ entity, table, key, label, prefixes, digits = 3 }) => {
+            const oIdFormat = new RegExp(`^[A-Z]+\\d{${digits},}$`);
             this.before('CREATE', entity, async (req) => {
                 const aData = Array.isArray(req.data) ? req.data : [req.data];
                 for (const o of aData) {
@@ -2160,8 +2166,8 @@ class MDMPortalService extends cds.ApplicationService {
                     // an ID supplied by the caller (e.g. a bulk upload) is kept,
                     // as long as it follows the numbering format
                     if (o[key]) {
-                        if (!/^[A-Z]+\d{3,}$/.test(o[key])) {
-                            return req.reject(400, `${label} "${o[key]}" must be letters followed by at least 3 digits. Leave it empty to have it generated.`);
+                        if (!oIdFormat.test(o[key])) {
+                            return req.reject(400, `${label} "${o[key]}" must be letters followed by at least ${digits} digits. Leave it empty to have it generated.`);
                         }
                         const oDupId = await SELECT.one.from(table).columns('technical_name').where({ [key]: o[key] });
                         if (oDupId) {
@@ -2182,7 +2188,7 @@ class MDMPortalService extends cds.ApplicationService {
                 aData.filter(o => !o[key]).forEach(o => {
                     const sPre = prefixOf(o);
                     mCnt[sPre] = (mCnt[sPre] || 0) + 1;
-                    o[key] = sPre + String(mCnt[sPre]).padStart(3, '0');
+                    o[key] = sPre + String(mCnt[sPre]).padStart(digits, '0');
                 });
             });
 

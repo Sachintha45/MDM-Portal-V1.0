@@ -128,7 +128,7 @@ sap.ui.define(
                 key: c.getProperty("value_table_id"),
                 text:
                   c.getProperty("value_table_id") +
-                  " — " +
+                  " (" + c.getProperty("technical_name") + ") — " +
                   c.getProperty("description"),
               });
             });
@@ -261,7 +261,7 @@ sap.ui.define(
             $expand: [
               "main_group($select=group_id,description)",
               "sub_group($select=group_id,description)",
-              "value_table($select=value_table_id,source_table,output_key,output_desc,description)",
+              "value_table($select=value_table_id,technical_name,source_table,output_key_1,output_key_2,description)",
               "validation($select=validation_id,function_name,description,input_param_1,input_param_2,input_param_3,error_message)",
             ].join(","),
             $$updateGroupId: "fieldMasterUpdate", // holds changes until submitBatch
@@ -965,7 +965,8 @@ sap.ui.define(
           var aItems = oLookups.getProperty("/valueTables") || [];
           if (!aItems.some(function (i) { return i.key === sId; })) {
             var sDesc = (oData.value_table && oData.value_table.description) || "";
-            oLookups.setProperty("/valueTables", aItems.concat([{ key: sId, text: sId + (sDesc ? " \u2014 " + sDesc : "") }]));
+            var sTech = (oData.value_table && oData.value_table.technical_name) || "";
+            oLookups.setProperty("/valueTables", aItems.concat([{ key: sId, text: sId + (sTech ? " (" + sTech + ")" : "") + (sDesc ? " \u2014 " + sDesc : "") }]));
           }
           var oSel = this.byId("selValueTable");
           if (oSel && oSel.getSelectedKey() !== sId && !this._oViewModel.getProperty("/isDirty")) {
@@ -985,8 +986,8 @@ sap.ui.define(
         }
         if (oVT.source_table) {
           this.byId("vtSource").setText(oVT.source_table);
-          this.byId("vtOutputKey").setText(oVT.output_key || "—");
-          this.byId("vtOutputDesc").setText(oVT.output_desc || "—");
+          this.byId("vtOutputKey").setText(oVT.output_key_1 || "—");
+          this.byId("vtOutputDesc").setText(oVT.output_key_2 || "—");
         } else {
           this.getView()
             .getModel()
@@ -995,8 +996,8 @@ sap.ui.define(
             .then(
               function (oData) {
                 this.byId("vtSource").setText(oData.source_table || "—");
-                this.byId("vtOutputKey").setText(oData.output_key || "—");
-                this.byId("vtOutputDesc").setText(oData.output_desc || "—");
+                this.byId("vtOutputKey").setText(oData.output_key_1 || "—");
+                this.byId("vtOutputDesc").setText(oData.output_key_2 || "—");
               }.bind(this),
             );
         }

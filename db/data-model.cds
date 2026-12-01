@@ -90,7 +90,7 @@ entity MasterDataType : managed {
         active              : Boolean               not null default true;
 }
 
-// IDs of FieldGroup, FieldMaster, BPRole and AccountGroup are generated on create
+// IDs of FieldGroup, ValueTable, FieldMaster, BPRole and AccountGroup are generated on create
 // (prefix + running number, e.g. BPG001). technical_name holds the S/4HANA
 // reference. It is @mandatory rather than NOT NULL so the column can be added
 // to HANA tables that already contain rows.
@@ -106,15 +106,22 @@ entity FieldGroup : managed {
         active              : Boolean     not null default true;
 }
 
+// input_* and output_key_* name fields of the S/4HANA source table (key and
+// description); output_desc* are their labels. Uploaded rows (ValueListEntry)
+// are read by position, not through these names.
+@assert.unique.technicalName: [technical_name]
 entity ValueTable : managed {
-    key value_table_id  : String(100);
+    key value_table_id  : String(100);             // e.g. BT0001
+        technical_name  : String(100) @mandatory;  // S/4HANA name, e.g. TB003
         description     : String(100) not null;
         source_table    : String(60)  not null;
         input_1         : String(40);
         input_2         : String(40);
         input_3         : String(40);
-        output_key      : String(40)  not null;
-        output_desc     : String(40)  not null;
+        output_key_1    : String(40);    // key field, e.g. ROLE
+        output_desc1    : String(60);    // its label, e.g. BP Role
+        output_key_2    : String(40);    // description field, e.g. RLTITL
+        output_desc2    : String(60);    // its label, e.g. Role Description
         status          : ActiveStatus not null;
 }
 
