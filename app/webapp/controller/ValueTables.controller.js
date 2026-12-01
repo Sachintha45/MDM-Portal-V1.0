@@ -7,18 +7,21 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
     "sap/m/Button",
-    "mdm/portal/util/ColumnSettings"
+    "mdm/portal/util/ColumnSettings",
+    "mdm/portal/util/ListPaging",
+    "sap/ui/model/Sorter"
 ], function (
     Controller, Filter, FilterOperator,
     JSONModel, MessageToast, MessageBox, ActionSheet, Button,
-    ColumnSettings
-) {
+    ColumnSettings, ListPaging, Sorter) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.ValueTables", {
 
         // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
+            ListPaging.attach(this, "valueTable");
+
             var oUiModel = new JSONModel({
                 totalCount  : 0,
                 usedByCounts: {}    // { valueTableId: fieldCount }
@@ -32,15 +35,18 @@ sap.ui.define([
             oRouter.getRoute("valueTables").attachPatternMatched(this._onRouteMatched, this);
 
             this._oColumnSettings = ColumnSettings(this, {
-                storageKey: "mdmportal.valueTables.columnVisibility",
+                storageKey: "mdmportal.valueTables.columnVisibility.v2",
                 columns: [
+                    { id: "colTechnicalName", label: "Technical Name" },
                     { id: "colDescription", label: "Description" },
                     { id: "colSourceTable", label: "Backend Table" },
                     { id: "colInput1",      label: "Input 1" },
                     { id: "colInput2",      label: "Input 2" },
                     { id: "colInput3",      label: "Input 3" },
-                    { id: "colOutputKey",   label: "Output Key" },
-                    { id: "colOutputDesc",  label: "Output Description" },
+                    { id: "colOutputKey1",  label: "Output Key 1" },
+                    { id: "colOutputDesc1", label: "Output Description 1", defaultHidden: true },
+                    { id: "colOutputKey2",  label: "Output Key 2" },
+                    { id: "colOutputDesc2", label: "Output Description 2", defaultHidden: true },
                     { id: "colUsedBy",      label: "Used By" },
                     { id: "colStatus",      label: "Status" }
                 ]
@@ -128,6 +134,7 @@ sap.ui.define([
                 aFilters.push(new Filter({
                     filters: [
                         new Filter({ path: "value_table_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ],
                     and: false
@@ -294,14 +301,17 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Value Table Name" : oCtx.getProperty("value_table_id"),
+                        "Value Table ID" : oCtx.getProperty("value_table_id"),
+                        "Technical Name" : oCtx.getProperty("technical_name"),
                         "Description" : oCtx.getProperty("description"),
                         "Source Table": oCtx.getProperty("source_table"),
-                        "Output Key"  : oCtx.getProperty("output_key"),
-                        "Output Desc" : oCtx.getProperty("output_desc") || "",
                         "Input 1"     : oCtx.getProperty("input_1") || "",
                         "Input 2"     : oCtx.getProperty("input_2") || "",
                         "Input 3"     : oCtx.getProperty("input_3") || "",
+                        "Output Key 1" : oCtx.getProperty("output_key_1") || "",
+                        "Output Description 1": oCtx.getProperty("output_desc1") || "",
+                        "Output Key 2" : oCtx.getProperty("output_key_2") || "",
+                        "Output Description 2": oCtx.getProperty("output_desc2") || "",
                         "Status"      : oCtx.getProperty("status")
                     };
                 });

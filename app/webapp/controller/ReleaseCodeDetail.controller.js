@@ -10,12 +10,13 @@ sap.ui.define([
     "sap/m/Input",
     "sap/m/Label",
     "sap/m/Select",
+    "mdm/portal/control/SearchComboBox",
     "sap/m/Switch",
     "sap/ui/core/Item",
     "sap/ui/layout/form/SimpleForm"
 ], function (
     Controller, JSONModel, Filter, FilterOperator,
-    MessageToast, MessageBox, Dialog, Button, Input, Label, Select, Switch, Item, SimpleForm
+    MessageToast, MessageBox, Dialog, Button, Input, Label, Select, SearchComboBox, Switch, Item, SimpleForm
 ) {
     "use strict";
 
@@ -338,20 +339,7 @@ sap.ui.define([
                                 }
                                 this._createUser(sUserId, sType, bActive);
                             } else {
-                                var sOldUserId = oCtxBeingEdited.getProperty("user_id");
-                                if (sUserId !== sOldUserId) {
-                                    // User ID is part of the key, so it can't be PATCHed: replace the row.
-                                    var bExists = this._getLoadedUserRows().some(function (o) {
-                                        return o.user_id === sUserId;
-                                    });
-                                    if (bExists) {
-                                        MessageBox.error("User \"" + sUserId + "\" is already assigned to this release code.");
-                                        return;
-                                    }
-                                    this._replaceUser(oCtxBeingEdited, sUserId, sType, bActive);
-                                } else {
-                                    this._updateUser(oCtxBeingEdited, sType, bActive);
-                                }
+                                this._updateUser(oCtxBeingEdited, sType, bActive);
                             }
 
                             this._oUserDialog.close();
@@ -533,8 +521,8 @@ sap.ui.define([
             var bEdit = !!oExistingCtx;
 
             if (!this._oScopeDialog) {
-                var oBpRoleSelect = new Select({ width: "100%", forceSelection: false });
-                var oFieldGroupSelect = new Select({ width: "100%", forceSelection: false, visible: false });
+                var oBpRoleSelect = new SearchComboBox({ width: "100%" });
+                var oFieldGroupSelect = new SearchComboBox({ width: "100%", visible: false });
 
                 // No Material View master entity exists in this project yet
                 // (ScopeType keeps the option open for a future master data
@@ -647,7 +635,7 @@ sap.ui.define([
             // binding; this is the same manual pattern already proven to
             // work elsewhere in this codebase, e.g. ReleaseCodes.controller.js's
             // lookups model and ReleaseStrategyDetail's criteria dialog).
-            oModel.bindList("/BPRoles", null, [], [], { $select: "role_id,description" })
+            oModel.bindList("/BPRoles", null, [], [], { $select: "role_id,technical_name,description" })
                 .requestContexts(0, Infinity).then(function (aCtx) {
                     oBpRoleSelect.destroyItems();
                     aCtx.sort(function (a, b) {
@@ -655,7 +643,7 @@ sap.ui.define([
                     }).forEach(function (c) {
                         oBpRoleSelect.addItem(new Item({
                             key: c.getProperty("role_id"),
-                            text: c.getProperty("role_id") + " \u2014 " + c.getProperty("description")
+                            text: c.getProperty("role_id") + " (" + c.getProperty("technical_name") + ") \u2014 " + c.getProperty("description")
                         }));
                     });
                     oBpRoleSelect.setSelectedKey(sExistingType === "BP_ROLE" ? sExistingId : "");

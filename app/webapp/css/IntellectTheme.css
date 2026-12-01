@@ -51,7 +51,7 @@
 .sapTntToolPage .sapFShellBar .sapFShellBarLogo,
 .sapTntToolPage .sapFShellBar img[class*="Logo"],
 .sapTntToolPage .sapFShellBar .sapFShellBarLogoWrapper img {
-    height: 2rem !important;
+    height: 1.75rem !important;
     width: auto !important;
     max-width: 3rem !important;
     object-fit: contain !important;
@@ -112,7 +112,7 @@
     background: transparent !important;
     margin-top: 14px !important;
     margin-bottom: 0 !important;
-    min-height: 1.5rem !important;
+    min-height: 1.25rem !important;
     height: auto !important;
 }
 .sapTntToolPage .mdmNavSection *,
@@ -238,8 +238,8 @@
 /* inputs / selects: compact, 14px text */
 .sapMDMFieldMasterPage .sapMInputBase,
 .sapMDMFieldMasterPage .sapMSlt {
-    height: 2rem !important;
-    min-height: 2rem !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
     font-size: 0.875rem !important;
 }
 .sapMDMFieldMasterPage .sapMInputBaseInner,
@@ -377,8 +377,8 @@
 }
 .sapTntToolPage .sapMITBContent .sapMInputBase,
 .sapTntToolPage .sapMITBContent .sapMSlt {
-    height: 2rem !important;
-    min-height: 2rem !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
     font-size: 0.875rem !important;
 }
 .sapTntToolPage .sapMITBContent .sapMTextArea,
@@ -425,8 +425,8 @@
 }
 .sapTntToolPage .sapMITH .sapMITBFilterIcon {
     width: 2rem !important;
-    height: 2rem !important;
-    line-height: 2rem !important;
+    height: 1.75rem !important;
+    line-height: 1.75rem !important;
     min-width: 2rem !important;
 }
 .sapTntToolPage .sapMITH .sapMITBFilterIcon .sapUiIcon,
@@ -444,15 +444,15 @@
 .sapTntToolPage .sapMITBContent .sapMBtn,
 .sapTntToolPage .sapMPage .sapMPageFooter .sapMBtn,
 .sapTntToolPage .sapMPage .sapMBar .sapMBtn {
-    height: 2rem !important;
-    min-height: 2rem !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
     min-width: 2rem !important;
 }
 .sapTntToolPage .sapMITBContent .sapMBtn .sapMBtnInner,
 .sapTntToolPage .sapMPage .sapMPageFooter .sapMBtn .sapMBtnInner,
 .sapTntToolPage .sapMPage .sapMBar .sapMBtn .sapMBtnInner {
-    height: 2rem !important;
-    min-height: 2rem !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
     line-height: 1.875rem !important;
     font-size: 0.875rem !important;
     padding-left: 0.625rem !important;
@@ -535,8 +535,8 @@
 .sapTntToolPage .sapMPageEnableScrolling .sapMInputBase,
 .sapTntToolPage .sapMPageEnableScrolling .sapMSlt,
 .sapTntToolPage .sapMPageEnableScrolling .sapMComboBox {
-    height: 2rem !important;
-    min-height: 2rem !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
     font-size: 0.875rem !important;
 }
 .sapTntToolPage .sapMPageEnableScrolling .sapMInputBaseInner,
@@ -556,8 +556,8 @@
 }
 .sapTntToolPage .sapMPageEnableScrolling .sapMBtn,
 .sapTntToolPage .sapMPageEnableScrolling .sapMBtn .sapMBtnInner {
-    height: 2rem !important;
-    min-height: 2rem !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
     font-size: 0.875rem !important;
 }
 .sapTntToolPage .sapMPageEnableScrolling .sapMLnk,
@@ -587,9 +587,9 @@
 }
 .sapMDMFormalTable .sapMCb.sapMLIBSelectM,
 .sapMDMFormalTable .sapMListTblSelCol .sapMCb {
-    height: 2rem !important;
-    min-height: 2rem !important;
-    line-height: 2rem !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
+    line-height: 1.75rem !important;
     width: 2rem !important;
     min-width: 2rem !important;
 }
@@ -632,12 +632,12 @@
 /* row-action buttons ("...") and checkbox cell centred in the compact row */
 .sapMDMFormalTable td .sapMBtn,
 .sapMDMFormalTable td .sapMBtn .sapMBtnInner {
-    height: 2rem !important;
-    min-height: 2rem !important;
-    line-height: 2rem !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
+    line-height: 1.75rem !important;
 }
 .sapMDMFormalTable td .sapMBtn { width: 2rem !important; min-width: 2rem !important; margin: 0 !important; }
-.sapMDMFormalTable td .sapMBtn .sapUiIcon { line-height: 2rem !important; font-size: 1rem !important; }
+.sapMDMFormalTable td .sapMBtn .sapUiIcon { line-height: 1.75rem !important; font-size: 1rem !important; }
 .sapMDMFormalTable td.sapMListTblSelCol,
 .sapMDMFormalTable th.sapMListTblSelCol { vertical-align: middle !important; }
 .sapMDMFormalTable .sapMListTblSelCol .sapMCb { margin: 0 auto !important; }
@@ -706,3 +706,229 @@ html body .sapTntToolPage .sapMITBContent .sapUiFormResGrid label.sapMLabel.sapU
 .sapTntToolPage .mdmHeaderPanel .sapMPanelWrappingDivExpanded .mdmHeaderSummary {
     display: none !important;
 }
+
+/* ---------- Side navigation: collapsible sub-headings in Master Data Settings ---------- */
+/* UI5 does not render custom CSS classes on NavigationListItem, so these
+   items are matched by their tooltip (= text). Keep in sync with App.view.xml. */
+html body .sapTntToolPage .sapTntSideNavigation li[title="Business Partner"],
+html body .sapTntToolPage .sapTntSideNavigation li[title="Material"] {
+    background: transparent !important;
+    margin: 6px 8px 0 8px !important;
+    padding-left: 4px !important;
+    min-height: 1.75rem !important;
+    height: 1.75rem !important;
+    border-radius: 6px !important;
+    cursor: pointer !important;
+}
+html body .sapTntToolPage .sapTntSideNavigation li[title="Material"] {
+    margin-top: 10px !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.10) !important;
+    border-radius: 0 0 6px 6px !important;
+}
+html body .sapTntToolPage .sapTntSideNavigation li[title="Business Partner"]:hover,
+html body .sapTntToolPage .sapTntSideNavigation li[title="Material"]:hover {
+    background: rgba(255, 255, 255, 0.07) !important;
+}
+html body .sapTntToolPage .sapTntSideNavigation li[title="Business Partner"] *,
+html body .sapTntToolPage .sapTntSideNavigation li[title="Material"] * {
+    color: #f2f6ff !important;
+    font-size: 0.875rem !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.01em !important;
+}
+/* the entries hang off a thin guide line, like a tree */
+html body .sapTntToolPage .sapTntSideNavigation li[title="BP Categories"],
+html body .sapTntToolPage .sapTntSideNavigation li[title="BP Roles"],
+html body .sapTntToolPage .sapTntSideNavigation li[title="Account Groups"],
+html body .sapTntToolPage .sapTntSideNavigation li[title="Material Types"],
+html body .sapTntToolPage .sapTntSideNavigation li[title="Industry Sectors"] {
+    margin-left: 22px !important;
+    border-left: 1px solid rgba(255, 255, 255, 0.16) !important;
+    border-radius: 0 8px 8px 0 !important;
+}
+/* a heading is never shown as the "selected page" */
+html body .sapTntToolPage .sapTntSideNavigation li[title="Business Partner"].sapTntNavLIItemSelected,
+html body .sapTntToolPage .sapTntSideNavigation li[title="Material"].sapTntNavLIItemSelected {
+    background: transparent !important;
+}
+
+/* ---------- compact list rows (Field Master) ---------- */
+html body .sapMDMFormalTable .sapMListTblRow,
+html body .sapMDMFormalTable tr.sapMLIB,
+html body .sapMDMFormalTable tr.sapMListTblRow:not(.sapMListTblHeader) {
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
+}
+html body .sapMDMFormalTable .sapMListTblCell,
+html body .sapMDMFormalTable .sapMListTblSelCol,
+html body .sapMDMFormalTable .sapMListTblNavCol,
+html body .sapMDMFormalTable tr.sapMListTblRow:not(.sapMListTblHeader) > td {
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    height: 1.75rem !important;
+}
+html body .sapMDMFormalTable .sapMCb {
+    height: 1.25rem !important;
+    min-height: 1.25rem !important;
+    margin: 0 !important;
+}
+
+/* no inner scrollbar on the Field Master filter header */
+html body #__xmlview0--fieldMasterPage .sapFDynamicPageHeader,
+html body .sapMDMFieldMasterPage .sapFDynamicPageHeader {
+    overflow: hidden !important;
+}
+html body .sapMDMFieldMasterPage .sapFDynamicPageHeader .sapUiForm,
+html body .sapMDMFieldMasterPage .sapFDynamicPageHeader .sapMVBox { margin-bottom: 0 !important; }
+html body .sapMDMFormalTable .sapMListTblCell { font-size: 0.8125rem; line-height: 1.25rem; }
+
+/* Field Master: smaller selection checkboxes and New Field button */
+html body .sapMDMFormalTable .sapMCb { width: 1.5rem !important; }
+html body .sapMDMFormalTable .sapMCbBg {
+    width: 1rem !important; height: 1rem !important;
+    margin: 0.125rem 0.25rem !important; box-sizing: border-box;
+}
+html body .sapMDMFormalTable .sapMCbMark { font-size: 0.75rem !important; }
+html body .sapMDMFormalTable .sapMCbHoverable:hover .sapMCbBg { border-radius: 0.1875rem; }
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"] {
+    height: 1.75rem !important; min-height: 1.75rem !important;
+    min-width: 0 !important; padding: 0 0.5rem !important;
+}
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"] .sapMBtnInner { height: 1.75rem !important; min-height: 0 !important; line-height: 1.625rem !important; padding: 0 0.5rem !important; }
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"] .sapMBtnContent,
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"] .sapMBtnText { font-size: 0.8125rem !important; line-height: 1.625rem !important; }
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"] .sapUiIcon { font-size: 0.75rem !important; line-height: 1.625rem !important; }
+
+/* Field Master: compact title + filter header */
+html body .sapMDMFieldMasterPage .sapFDynamicPageTitle { padding-top: 0 !important; padding-bottom: 0 !important; }
+html body .sapMDMFieldMasterPage .sapFDynamicPageTitleFocusable,
+html body .sapMDMFieldMasterPage .sapFDynamicPageTitleMain { min-height: 0 !important; }
+html body .sapMDMFieldMasterPage .sapFDynamicPageTitle .sapMTitle { margin: 0.25rem 0 !important; }
+html body .sapMDMFieldMasterPage .sapFDynamicPageHeader { padding-top: 0 !important; padding-bottom: 0.25rem !important; }
+html body .sapMDMFieldMasterPage .mdmFilterGrid { margin-top: 0.375rem !important; margin-bottom: 0 !important; }
+html body .sapMDMFieldMasterPage .mdmFilterGrid .sapMLabel { padding-bottom: 0.125rem !important; }
+html body .sapMDMFieldMasterPage .mdmFilterBtns .sapMBtn { height: 1.75rem !important; }
+
+/* Field Master: no collapse arrow; placeholder matches input font; buttons level with inputs */
+html body .sapMDMFieldMasterPage .sapFDynamicPageToggleHeaderIndicator,
+html body .sapMDMFieldMasterPage .sapFDynamicPageToggleHeaderIndicatorWrapper,
+html body .sapMDMFieldMasterPage .sapFDynamicPageHeaderPinButton { display: none !important; }
+html body .sapMDMFieldMasterPage .sapMInputBaseInner::placeholder,
+html body .sapMDMFieldMasterPage .sapMInputBaseInner::-webkit-input-placeholder {
+    font-style: normal !important;
+    font-family: inherit !important;
+    font-size: inherit !important;
+    color: var(--sapField_PlaceholderTextColor, #6a6d70) !important;
+    opacity: 1;
+}
+html body .sapMDMFieldMasterPage .mdmFilterBtns { align-items: center; }
+html body .sapMDMFieldMasterPage .mdmFilterBtns .sapMBtn,
+html body .sapMDMFieldMasterPage .mdmFilterBtns .sapMBtn .sapMBtnInner {
+    height: 1.75rem !important; min-height: 1.75rem !important; line-height: 1.625rem !important;
+}
+html body .sapMDMFieldMasterPage .sapFDynamicPageHeader { padding-bottom: 0.5rem !important; }
+html body .sapMDMFieldMasterPage .mdmFilterBtns { margin-top: 4px; }
+
+/* Field Master: button text/icon centred inside the compact buttons */
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"],
+html body .sapMDMFieldMasterPage .mdmFilterBtns .sapMBtn:not(.sapMBtnTransparent) {
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    box-sizing: border-box !important; padding: 0 !important; min-width: 4rem !important;
+}
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"] .sapMBtnInner,
+html body .sapMDMFieldMasterPage .mdmFilterBtns .sapMBtn .sapMBtnInner {
+    display: flex !important; align-items: center !important; justify-content: center !important;
+    width: 100% !important; box-sizing: border-box !important; padding: 0 0.75rem !important; line-height: normal !important;
+}
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"] .sapMBtnContent,
+html body .sapMDMFieldMasterPage .mdmFilterBtns .sapMBtn .sapMBtnContent {
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    line-height: normal !important; padding: 0 !important; white-space: nowrap !important; overflow: visible !important;
+}
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"] .sapMBtnText,
+html body .sapMDMFieldMasterPage .mdmFilterBtns .sapMBtn .sapMBtnText,
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"] .sapUiIcon { line-height: normal !important; margin: 0 !important; }
+html body .sapMDMFieldMasterPage [id$="addFieldBtn"] .sapUiIcon { margin-right: 0.25rem !important; }
+
+/* Field Master detail: footer buttons centred, smaller Yes/No switches */
+html body .mdmFieldDetailPage .sapMPageFooter .sapMBtn,
+html body .mdmFieldDetailPage .sapMPageFooter .sapMBtn .sapMBtnInner,
+html body .mdmFieldDetailPage .sapMPageFooter .sapMBtn .sapMBtnContent {
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    line-height: normal !important; white-space: nowrap !important;
+}
+html body .mdmFieldDetailPage .sapMPageFooter .sapMBtn { height: 1.75rem !important; min-height: 1.75rem !important; min-width: 4rem !important; padding: 0 !important; box-sizing: border-box !important; }
+html body .mdmFieldDetailPage .sapMPageFooter .sapMBtn .sapMBtnInner { width: 100% !important; height: 100% !important; min-height: 0 !important; padding: 0 0.75rem !important; box-sizing: border-box !important; }
+html body .mdmFieldDetailPage .sapMPageFooter .sapMBtn .sapMBtnText,
+html body .mdmFieldDetailPage .sapMPageFooter .sapMBtn .sapUiIcon { line-height: normal !important; margin: 0 !important; font-size: 0.8125rem !important; }
+html body .mdmFieldDetailPage .sapMPageFooter .sapMBtn .sapUiIcon { margin-right: 0.25rem !important; }
+html body .mdmFieldDetailPage .sapMSwt { transform: scale(0.8); transform-origin: left center; margin: 0 !important; }
+
+/* Field Master detail: slightly smaller input / dropdown font */
+html body .sapTntToolPage .mdmFieldDetailPage .sapMInputBase,
+html body .sapTntToolPage .mdmFieldDetailPage .sapMSlt,
+html body .sapTntToolPage .mdmFieldDetailPage .sapMComboBox,
+html body .sapTntToolPage .mdmFieldDetailPage .sapMInputBaseInner,
+html body .sapTntToolPage .mdmFieldDetailPage .sapMSltLabel,
+html body .sapTntToolPage .mdmFieldDetailPage .sapMTextAreaInner,
+html body .sapTntToolPage .mdmFieldDetailPage .sapMComboBoxBaseInner { font-size: 0.8125rem !important; }
+html body .sapTntToolPage .mdmFieldDetailPage .sapMInputBaseInner::placeholder { font-size: 0.8125rem !important; }
+html body .sapTntToolPage .mdmFieldDetailPage .sapMLabel { font-size: 0.75rem !important; }
+
+/* Field Master detail: bold technical name, centred toolbar buttons (Assign Input/Output Field) */
+html body .mdmFieldDetailPage .mdmBoldText { font-weight: 700 !important; }
+html body .mdmFieldDetailPage .sapMTB .sapMBtn,
+html body .mdmFieldDetailPage .sapMTB .sapMBtn .sapMBtnInner,
+html body .mdmFieldDetailPage .sapMTB .sapMBtn .sapMBtnContent {
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    line-height: normal !important; white-space: nowrap !important;
+}
+html body .mdmFieldDetailPage .sapMTB .sapMBtn { height: 1.75rem !important; min-height: 1.75rem !important; padding: 0 !important; box-sizing: border-box !important; }
+html body .mdmFieldDetailPage .sapMTB .sapMBtn .sapMBtnInner { width: 100% !important; height: 100% !important; min-height: 0 !important; padding: 0 0.75rem !important; box-sizing: border-box !important; }
+html body .mdmFieldDetailPage .sapMTB .sapMBtn .sapMBtnText,
+html body .mdmFieldDetailPage .sapMTB .sapMBtn .sapUiIcon { line-height: normal !important; margin: 0 !important; font-size: 0.8125rem !important; }
+html body .mdmFieldDetailPage .sapMTB .sapMBtn .sapUiIcon { margin-right: 0.25rem !important; }
+
+/* Search Help tab: Input / Output Fields headings left-aligned with the table and bold */
+html body .mdmFieldDetailPage .sapMTB:has(.mdmShHeading) { padding-left: 0 !important; }
+html body .mdmFieldDetailPage .mdmShHeading,
+html body .mdmFieldDetailPage .mdmShHeading .sapMTitle { font-weight: 700 !important; text-align: left !important; margin-left: 0 !important; padding-left: 0 !important; }
+
+/* All list tables: header text lines up with cell text; headings bold and a little larger */
+html body .sapMDMFormalTable .sapMColumnHeader { padding-left: 0 !important; padding-right: 0 !important; margin-left: 0 !important; margin-right: 0 !important; }
+html body .sapMDMFormalTable th .sapMText,
+html body .sapMDMFormalTable th .sapMLabel,
+html body .sapMDMFormalTable th .sapMColumnHeader,
+html body .sapMDMFormalTable .sapMListTblHeaderCell .sapMText { font-size: 0.875rem !important; font-weight: 700 !important; color: var(--ix-ink, #1d2d3e) !important; }
+html body .sapTntToolPage .sapMDMFormalTable th .sapMLabel,
+html body .sapTntToolPage .sapMDMFormalTable th .sapMText,
+html body .sapTntToolPage .sapMDMFormalTable th .sapMColumnHeaderContent { font-size: 0.875rem !important; font-weight: 700 !important; color: #1d2d3e !important; }
+html body .sapTntToolPage .sapMDMFormalTable th bdi,
+html body .sapTntToolPage .sapMDMFormalTable th .sapMLabelTextWrapper { font-size: 0.875rem !important; font-weight: 700 !important; color: #1d2d3e !important; }
+
+/* Value Table detail: fields mapped from the Field Configuration */
+html body .mdmFieldDetailPage .mdmMappedField { font-weight: 700 !important; color: #1d2d3e !important; font-size: 0.8125rem !important; }
+/* Value Table detail: fields mapped from the Field Configuration */
+html body .mdmFieldDetailPage .mdmMappedField { font-weight: 700 !important; color: #1d2d3e !important; font-size: 0.8125rem !important; }
+
+html body .mdmMutedText, html body .mdmMutedText .sapMText { color: #5b6b7b !important; font-size: 0.8125rem !important; }
+html body .mdmMapTable .sapMObjectStatus { min-width: 3.25rem; text-align: center; }
+html body .sapTntToolPage .mdmFieldDetailPage .sapMDMFormalTable td .sapMText.mdmBoldText { font-weight: 700 !important; color: #1d2d3e !important; }
+
+/* Detail pages: back arrow centred in its button and level with the breadcrumb */
+html body .mdmFieldDetailPage .sapMBar .sapMBtn,
+html body .mdmFieldDetailPage .sapMBar .sapMBtn .sapMBtnInner {
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+}
+html body .mdmFieldDetailPage .sapMBar .sapMBtn { height: 2rem !important; min-height: 2rem !important; min-width: 2rem !important; padding: 0 !important; box-sizing: border-box !important; }
+html body .mdmFieldDetailPage .sapMBar .sapMBtn .sapMBtnInner { width: 100% !important; height: 100% !important; min-height: 0 !important; padding: 0 !important; }
+html body .mdmFieldDetailPage .sapMBar .sapMBtn .sapUiIcon { line-height: normal !important; margin: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; width: auto !important; }
+html body .mdmFieldDetailPage .sapMBar .sapMBarLeft { align-items: center !important; }
+
+/* List tables: slightly smaller record text */
+html body .sapTntToolPage .sapMDMFormalTable td .sapMText,
+html body .sapTntToolPage .sapMDMFormalTable td .sapMLnk,
+html body .sapTntToolPage .sapMDMFormalTable td .sapMObjectStatusText,
+html body .sapTntToolPage .sapMDMFormalTable td .sapMLabel,
+html body .sapTntToolPage .sapMDMFormalTable td .sapMObjectIdentifierTitle,
+html body .sapTntToolPage .sapMDMFormalTable td bdi { font-size: 0.75rem !important; }

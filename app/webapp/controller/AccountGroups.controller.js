@@ -6,16 +6,18 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
-    "sap/m/Button"
+    "sap/m/Button",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, Filter, FilterOperator,
-    JSONModel, MessageToast, MessageBox, ActionSheet, Button
-) {
+    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.AccountGroups", {
 
         onInit: function () {
+            ListPaging.attach(this, "agTable");
+
             var oUiModel = new JSONModel({
                 customerCount: 0,
                 vendorCount  : 0,
@@ -144,6 +146,7 @@ sap.ui.define([
                 aFilters.push(new Filter({
                     filters: [
                         new Filter({ path: "account_group_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ],
                     and: false
@@ -288,7 +291,8 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Account Group" : oCtx.getProperty("account_group_id"),
+                        "Account Group ID": oCtx.getProperty("account_group_id"),
+                        "Technical Name": oCtx.getProperty("technical_name"),
                         "Description"   : oCtx.getProperty("description"),
                         "Type"          : oCtx.getProperty("type"),
                         "Number Range"  : oCtx.getProperty("assignment_mode"),

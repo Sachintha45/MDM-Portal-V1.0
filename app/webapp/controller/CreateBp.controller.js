@@ -451,6 +451,7 @@ sap.ui.define([
                 this._mRoleMeta = {};
                 var aItems = aCtx.map(function (c) {
                     var sId    = c.getProperty("role_id");
+                    var sTech  = c.getProperty("technical_name") || "";
                     var sDesc  = c.getProperty("description") || "";
                     var sScope = c.getProperty("account_scope") || "";
                     var bPrereq= false; // will be updated after dependency load if needed
@@ -461,7 +462,8 @@ sap.ui.define([
                                    : sScope || "\u2014";
                     return {
                         key        : sId,
-                        text       : sId + " \u2014 " + sDesc,
+                        text       : sId + " (" + sTech + ") \u2014 " + sDesc,
+                        technicalName: sTech,
                         description: sDesc,
                         scopeDisp  : sScopeDisp,
                         hasPrereq  : false,
@@ -524,16 +526,19 @@ sap.ui.define([
                     }.bind(this));
                 }.bind(this)).catch(this._loadError("field groups"));
 
-            // Field catalogue: field_id -> source_table. Loaded once and used to
+            // Field catalogue: field_id -> source_table / technical_name (the S/4
+            // name SOURCE_TO_LOOKUP is keyed by). Loaded once and used to
             // resolve a field's value list, so dropdown population does not depend
             // on source_table surviving the per-role $expand (which can be dropped
             // by the OData entity cache if the field was loaded elsewhere first).
             this._mFieldSource = {};
+            this._mFieldTech = {};
             oModel.bindList("/FieldMasters", null, null, null, {
-                $select: "field_id,source_table"
+                $select: "field_id,technical_name,source_table"
             }).requestContexts(0, 2000).then(function (aCtx) {
                 aCtx.forEach(function (c) {
                     this._mFieldSource[c.getProperty("field_id")] = c.getProperty("source_table") || "";
+                    this._mFieldTech[c.getProperty("field_id")] = c.getProperty("technical_name") || "";
                 }.bind(this));
             }.bind(this)).catch(this._loadError("field catalogue"));
         },
@@ -546,7 +551,7 @@ sap.ui.define([
 
         // ── Step 0 handlers ──────────────────────────────────────────
         onCategoryChange: function (oEvent) {
-            var oItem = oEvent.getParameter("selectedItem");
+            var oItem = oEvent.getParameter("selectedItem") || oEvent.getSource().getSelectedItem();
             var sKey  = oItem ? oItem.getKey() : "";
             this._oRt.setProperty("/mode", "CREATE");
             this._oRt.setProperty("/categoryId", sKey);
@@ -875,6 +880,7 @@ sap.ui.define([
             var aFiltered = (sQuery
                 ? aAllItems.filter(function (o) {
                     return o.key.toLowerCase().includes(sQuery) ||
+                           o.technicalName.toLowerCase().includes(sQuery) ||
                            o.description.toLowerCase().includes(sQuery) ||
                            (o.scopeDisp || "").toLowerCase().includes(sQuery);
                   })
@@ -1221,7 +1227,7 @@ sap.ui.define([
 
             Promise.all([
                 oModel.bindList("/BPRoleFields", null, [new Sorter("sequence")], [oFilter], {
-                    $expand: "field($select=field_id,description,data_type,display_type,length,source_table,value_table_code,value_table_source,main_group_group_id,sub_group_group_id,grid;" +
+                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,source_table,value_table_code,value_table_source,main_group_group_id,sub_group_group_id,grid;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)," +
                              "grid_columns($select=column_name,description,data_type,display_type,length,source_table,value_table_code,value_table_source;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)))",
@@ -1244,6 +1250,7 @@ sap.ui.define([
                     return {
                         role       : c.getProperty("role_role_id"),
                         field_id   : c.getProperty("field_field_id"),
+                        technicalName: c.getProperty("field/technical_name") || "",
                         description: c.getProperty("field/description") || c.getProperty("field_field_id"),
                         data_type  : c.getProperty("field/data_type") || "STRING",
                         display    : c.getProperty("field/display_type") || "INPUT",
@@ -1343,7 +1350,7 @@ sap.ui.define([
 
             return oModel.bindList("/BPRolePrereqFields", null,
                 [new Sorter("sequence")], [oFilter], {
-                    $expand: "field($select=field_id,description,data_type,display_type,length,source_table)",
+                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,source_table)",
                     $select: "role_role_id,field_field_id,sequence"
                 }
             ).requestContexts(0, 200).then(function (aCtx) {
@@ -1356,6 +1363,7 @@ sap.ui.define([
                     this._mRolePrereqFields[sRole].push({
                         role       : sRole,
                         field_id   : c.getProperty("field_field_id"),
+                        technicalName: c.getProperty("field/technical_name") || "",
                         description: c.getProperty("field/description") || c.getProperty("field_field_id"),
                         data_type  : c.getProperty("field/data_type") || "STRING",
                         display    : c.getProperty("field/display_type") || "INPUT",
@@ -2175,10 +2183,11 @@ sap.ui.define([
                 var sSource    = (this._mFieldSource && this._mFieldSource[f.field_id]) || f.sourceTable || f.valueTableSource;
                 // Check per-field override first (handles RF02D, KNVV, KNB1 where
                 // multiple fields share the same source_table but need different lookups)
-                var sEntitySet = SOURCE_TO_LOOKUP[sSource + "_" + f.field_id]
-                    || SOURCE_TO_LOOKUP["KNVV_" + f.field_id]
-                    || SOURCE_TO_LOOKUP["KNB1_" + f.field_id]
-                    || SOURCE_TO_LOOKUP["RF02D_" + f.field_id]
+                var sTech = (this._mFieldTech && this._mFieldTech[f.field_id]) || f.technicalName || f.field_id;
+                var sEntitySet = SOURCE_TO_LOOKUP[sSource + "_" + sTech]
+                    || SOURCE_TO_LOOKUP["KNVV_" + sTech]
+                    || SOURCE_TO_LOOKUP["KNB1_" + sTech]
+                    || SOURCE_TO_LOOKUP["RF02D_" + sTech]
                     || SOURCE_TO_LOOKUP[sSource];
 
                 // No built-in reference list for this table: if the field is
@@ -2741,10 +2750,10 @@ sap.ui.define([
         // name directly into the free-text Source Table override.
         //
         // IMPORTANT: value_table_code is the Value Table's own ID (e.g.
-        // "COMPANY_CODE"), NOT a SAP table name — SOURCE_TO_LOOKUP is keyed
+        // "BT0005"), NOT a SAP table name — SOURCE_TO_LOOKUP is keyed
         // by SAP table names like "T001", so value_table_code itself can
         // never match anything in it. What DOES match is that Value
-        // Table's own `source_table` (COMPANY_CODE -> T001), which the
+        // Table's own `source_table` (BT0005 -> T001), which the
         // service now projects separately as value_table_source. A
         // manually-typed Source Table override still wins when both are
         // set, same as a normal field's own resolution in _fieldControl.
@@ -2987,9 +2996,10 @@ sap.ui.define([
             this._fnFieldVHOnSelect = fnOnSelect || null;
 
             if (!this._oFieldVHModel) {
-                this._oFieldVHModel = new JSONModel({ items: [], allItems: [], busy: false, title: "" });
+                this._oFieldVHModel = new JSONModel({ items: [], allItems: [], busy: false, title: "", showDesc: true, keyLabel: "Key", descLabel: "Description" });
             }
             this._oFieldVHModel.setProperty("/title", f.description || f.field_id);
+            this._loadFieldVHColumns(f);
             this._oFieldVHModel.setProperty("/busy", !!sEntitySet);
             this._oFieldVHModel.setProperty("/items", []);
 
@@ -3013,6 +3023,27 @@ sap.ui.define([
                 this._loadFieldVHItems(sEntitySet);
                 this._oFieldVHDialog.open();
             }
+        },
+
+        // The columns of the dialog follow the output fields assigned to the field on the
+        // Search Help tab of the Field Configuration: one output field -> one column,
+        // two -> key and description. No assignment keeps the default Key / Description.
+        _loadFieldVHColumns: function (f) {
+            var oM = this._oFieldVHModel;
+            oM.setProperty("/showDesc", true);
+            oM.setProperty("/keyLabel", "Key");
+            oM.setProperty("/descLabel", "Description");
+            if (!f || !f.field_id) { return; }
+            var sId = f.field_id;
+            this.getOwnerComponent().getModel().bindList("/FieldSearchHelpParams", null, [new Sorter("sequence")], [
+                new Filter("field_field_id", FilterOperator.EQ, sId),
+                new Filter("direction", FilterOperator.EQ, "OUT")
+            ], { $$groupId: "$direct" }).requestContexts(0, 10).then(function (aCtx) {
+                if (this._oFieldVHMeta !== f || !aCtx.length) { return; }
+                oM.setProperty("/showDesc", aCtx.length > 1);
+                oM.setProperty("/keyLabel", aCtx[0].getProperty("technical_name") || aCtx[0].getProperty("assigned_field") || "Key");
+                if (aCtx.length > 1) { oM.setProperty("/descLabel", aCtx[1].getProperty("technical_name") || aCtx[1].getProperty("assigned_field") || "Description"); }
+            }.bind(this)).catch(function () { /* keep the defaults */ });
         },
 
         _loadFieldVHItems: function (sEntitySet) {
@@ -3086,7 +3117,7 @@ sap.ui.define([
 
             // "UPLOAD:<table>" = rows uploaded via the Value List Upload page.
             // Key/description columns come from the Value Table's Output Columns
-            // (output_key/output_desc), defaulting to Field Value 1 / 2.
+            // (OutputField1 / OutputField2 of the sheet), falling back to the first two columns for older uploads.
             if (String(sEntitySet).indexOf("UPLOAD:") === 0) {
                 var sTable = sEntitySet.slice(7).toUpperCase();
                 var pUp = oModel.bindList("/ValueTables", null, null, [
@@ -3096,15 +3127,18 @@ sap.ui.define([
                     // table whose Output Key / Description is something else (for
                     // example "code" from a database-table value table) would ask
                     // for a property that does not exist, so fall back to 1 / 2.
-                    var rUpCol   = /^field_value_[1-5]$/;
-                    var sKeyCol  = (aVt[0] && aVt[0].getProperty("output_key"))  || "";
-                    var sDescCol = (aVt[0] && aVt[0].getProperty("output_desc")) || "";
-                    if (!rUpCol.test(sKeyCol))  { sKeyCol  = "field_value_1"; }
-                    if (!rUpCol.test(sDescCol)) { sDescCol = "field_value_2"; }
+                    // Sheet columns: OutputField1 = key (field_value_4), OutputField2 = description (field_value_5).
+                    var sKeyCol  = "field_value_4";
+                    var sDescCol = "field_value_5";
                     return oModel.bindList("/ValueListEntries", null, [new Sorter("line_no")], [
                         new Filter("table_name", FilterOperator.EQ, sTable)
                     ]).requestContexts(0, 1000).then(function (aCtx) {
                         var aVals = [];
+                        // sheets uploaded with the older layout have no OutputField columns:
+                        // fall back to the first two columns (key, description)
+                        if (!aCtx.some(function (c) { return c.getProperty(sKeyCol); })) {
+                            sKeyCol = "field_value_1"; sDescCol = "field_value_2";
+                        }
                         aCtx.forEach(function (c) {
                             var sCode = c.getProperty(sKeyCol);
                             if (sCode === null || sCode === undefined || sCode === "") { return; }

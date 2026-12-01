@@ -37,6 +37,9 @@
                     <Column width="8rem">
                         <Label text="Role ID" design="Bold"/>
                     </Column>
+                    <Column width="8rem">
+                        <Label text="Technical Name" design="Bold"/>
+                    </Column>
                     <Column>
                         <Label text="Description" design="Bold"/>
                     </Column>
@@ -52,6 +55,7 @@
                                     press=".onRoleVHRowPress">
                         <cells>
                             <Text text="{roleVH>key}"  wrapping="false"/>
+                            <Text text="{roleVH>technicalName}" wrapping="false"/>
                             <Text text="{roleVH>description}" wrapping="false"/>
                             <Text text="{roleVH>scopeDisp}"   wrapping="false"/>
                             <core:Icon src="{= ${roleVH>hasPrereq} ? 'sap-icon://chain-link' : ''}"

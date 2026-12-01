@@ -1,11 +1,13 @@
 <mvc:View xmlns:mvc="sap.ui.core.mvc"
           xmlns="sap.m"
           xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
           xmlns:layout="sap.ui.layout"
+          xmlns:customData="http://schemas.sap.com/sapui5/extension/sap.ui.core.CustomData/1"
           controllerName="mdm.portal.controller.FieldMasterDetail"
           displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showNavButton="true" navButtonPress=".onNavBack">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showNavButton="true" navButtonPress=".onNavBack">
 
         <customHeader>
             <Bar>
@@ -42,19 +44,36 @@
                             <layout:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <layout:content>
                                     <VBox>
-                                        <Label text="{i18n>lbl.fieldName}" required="true"/>
+                                        <Label text="Field ID" labelFor="inFieldId"/>
                                         <Input id="inFieldId"
-                                               value="{field_id}"
+                                               value="{path: 'field_id', mode: 'OneWay'}"
+                                               placeholder="Generated on save"
+                                               editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Technical Name" required="true" labelFor="inTechnicalName"/>
+                                        <Input id="inTechnicalName"
+                                               value="{technical_name}"
                                                placeholder="{i18n>ph.fieldId}"
-                                               editable="{view>/isNew}"
+                                               maxLength="40"
                                                liveChange=".onFieldChange"
-                                               change=".onFieldIdBlur"/>
+                                               change=".onTechnicalNameBlur"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="{i18n>lbl.description}" required="true"/>
                                         <Input id="inDescription"
                                                value="{description}"
                                                liveChange=".onFieldChange"/>
+                                    </VBox>
+                                    <VBox visible="{= !${grid} }">
+                                        <Label text="Display Type" required="true"/>
+                                        <mdm:SearchComboBox id="selDisplayType"
+                                                selectedKey="{display_type}"
+                                                width="100%"
+                                                selectionChange=".onDisplayTypeChange"
+                                                items="{path: 'lookups>/displayTypes'}">
+                                            <core:Item key="{lookups>key}" text="{lookups>text}"/>
+                                        </mdm:SearchComboBox>
                                     </VBox>
                                     <VBox>
                                         <Label text="{i18n>lbl.active}"/>
@@ -73,14 +92,13 @@
                                 <layout:content>
                                     <VBox>
                                         <Label text="{i18n>lbl.dataType}" required="true"/>
-                                        <Select id="selDataType"
+                                        <mdm:SearchComboBox id="selDataType"
                                                 selectedKey="{data_type}"
                                                 width="100%"
-                                                change=".onDataTypeChange"
-                                                forceSelection="false"
+                                                selectionChange=".onDataTypeChange"
                                                 items="{path: 'lookups>/dataTypes'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                                     </VBox>
                                     <VBox>
                                         <Label text="{i18n>lbl.length}" required="true"/>
@@ -111,65 +129,128 @@
                         </VBox>
                     </IconTabFilter>
 
-                    <!-- ── TAB 2 · Value Help ──
-                         Hidden for grid fields: display_type/value_table here
-                         describe the field as a single value, which no longer
-                         applies once it's maintained as a grid — see the
-                         Grid Columns tab instead, where each column carries
-                         its own display_type/value_table. -->
-                    <IconTabFilter text="{i18n>tab.valueHelp}" key="valuehelp" icon="sap-icon://value-help"
-                                   visible="{= !${grid} }">
+                    <!-- ── Dropdown Values tab (only when Display Type = Dropdown) ── -->
+                    <IconTabFilter text="Dropdown" key="dropdown" icon="sap-icon://list"
+                                   visible="{= !${grid} &amp;&amp; ${path:'display_type', targetType:'any'} === 'DROPDOWN' }">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Title text="{i18n>tab.valueHelp}" level="H4"
+                            <Toolbar class="sapUiSmallMarginTop" style="Clear">
+                                <Title text="Dropdown Values" level="H4"/>
+                                <ToolbarSpacer/>
+                                <Text text="Values the user can pick from in this field"/>
+                                <Button text="Add Value" icon="sap-icon://add" type="Emphasized"
+                                        press=".onDropdownAdd"/>
+                            </Toolbar>
+                            <Table id="ddTable" items="{dd>/options}" fixedLayout="true"
+                                   noDataText="No values yet. Choose Add Value to enter the options of this dropdown."
+                                   class="sapMDMFormalTable mdmCompactRows">
+                                <columns>
+                                    <Column width="4rem"><Text text="#"/></Column>
+                                    <Column width="14rem"><Text text="Key"/></Column>
+                                    <Column><Text text="Description"/></Column>
+                                    <Column width="3rem"/>
+                                </columns>
+                                <items>
+                                    <ColumnListItem>
+                                        <cells>
+                                            <Text text="{dd>seq}"/>
+                                            <Input value="{dd>key}" maxLength="60" valueState="{dd>keyState}"
+                                                   liveChange=".onDropdownEdit"/>
+                                            <Input value="{dd>text}" maxLength="100" liveChange=".onDropdownEdit"/>
+                                            <Button icon="sap-icon://decline" type="Transparent" tooltip="Remove"
+                                                    press=".onDropdownRemove"/>
+                                        </cells>
+                                    </ColumnListItem>
+                                </items>
+                            </Table>
+                        </VBox>
+                    </IconTabFilter>
+
+                    <!-- ── Search Help tab (only when Display Type = Search Help) ── -->
+                    <IconTabFilter text="Search Help" key="valuehelp" icon="sap-icon://value-help"
+                                   visible="{= !${grid} &amp;&amp; ${path:'display_type', targetType:'any'} === 'SEARCH_HELP' }">
+                        <VBox class="sapUiMediumMarginBeginEnd">
+                            <Title text="Search Help" level="H4"
                                    class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
                             <layout:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <layout:content>
-                                    <VBox>
-                                        <Label text="{i18n>lbl.displayType}" required="true"/>
-                                        <Select id="selDisplayType"
-                                                selectedKey="{display_type}"
-                                                width="100%"
-                                                change=".onDisplayTypeChange"
-                                                forceSelection="false"
-                                                items="{path: 'lookups>/displayTypes'}">
-                                            <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                        </Select>
-                                    </VBox>
                                     <VBox id="vbValueTable">
                                         <Label text="{i18n>lbl.valueTable}" labelFor="selValueTable"
-                                               required="{= ${display_type} === 'SEARCH_HELP' }"/>
-                                        <Select id="selValueTable"
+                                               required="{= ${path:'display_type', targetType:'any'} === 'SEARCH_HELP' }"/>
+                                        <mdm:SearchComboBox id="selValueTable"
                                                 selectedKey="{value_table_value_table_id}"
-                                                change=".onValueTableChange"
-                                                forceSelection="false"
+                                                selectionChange=".onValueTableChange"
                                                 width="100%"
                                                 items="{path: 'lookups>/valueTables'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                        </Select>
-                                        
+                                        </mdm:SearchComboBox>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Backend Table"/>
+                                        <HBox alignItems="Center" class="sapUiTinyMarginTop">
+                                            <Text id="vtSource" text="—"/>
+                                            <Text id="vtOutputKey" text="—" visible="false"/>
+                                            <Text id="vtOutputDesc" text="—" visible="false"/>
+                                        </HBox>
                                     </VBox>
                                 </layout:content>
                             </layout:Grid>
 
-                            <Panel id="pnlValueTablePreview" headerText="{i18n>lbl.valueTablePreview}"
-                                   class="sapUiTinyMarginTop" expandable="false">
-                                <layout:Grid defaultSpan="L4 M4 S12" hSpacing="2">
-                                    <layout:content>
-                                        <VBox>
-                                            <Label text="{i18n>lbl.sourceTable}"/>
-                                            <Text id="vtSource" text="—"/>
-                                        </VBox>
-                                        <VBox>
-                                            <Label text="{i18n>lbl.outputKey}"/>
-                                            <Text id="vtOutputKey" text="—"/>
-                                        </VBox>
-                                        <VBox>
-                                            <Label text="{i18n>lbl.outputDesc}"/>
-                                            <Text id="vtOutputDesc" text="—"/>
-                                        </VBox>
-                                    </layout:content>
-                                </layout:Grid>
-                            </Panel>
+                            <Toolbar class="sapUiMediumMarginTop" style="Clear">
+                                <Title text="Input Fields" level="H5" class="mdmShHeading"/>
+                                <ToolbarSpacer/>
+                                <Button text="Assign Input Field" icon="sap-icon://add" type="Emphasized"
+                                        enabled="{= ${dd>/shIn}.length &lt; 3 }" tooltip="Up to 3 input fields"
+                                        press=".onShAssignOpen" customData:dir="IN"/>
+                            </Toolbar>
+                            <Table id="shInTable" items="{dd>/shIn}" fixedLayout="true"
+                                   noDataText="No input fields assigned yet. Choose Assign Input Field."
+                                   class="sapMDMFormalTable mdmCompactRows">
+                                <columns>
+                                    <Column width="8rem" vAlign="Middle"><Text text="Field ID"/></Column>
+                                    <Column width="14rem" vAlign="Middle"><Text text="Technical Name"/></Column>
+                                    <Column vAlign="Middle"><Text text="Description"/></Column>
+                                    <Column width="3rem"/>
+                                </columns>
+                                <items>
+                                    <ColumnListItem vAlign="Middle">
+                                        <cells>
+                                            <Text text="{dd>assigned}"/>
+                                            <Text text="{dd>tech}" class="mdmBoldText"/>
+                                            <Text text="{dd>desc}"/>
+                                            <Button icon="sap-icon://decline" type="Transparent" tooltip="Remove"
+                                                    press=".onShRemove" customData:dir="IN"/>
+                                        </cells>
+                                    </ColumnListItem>
+                                </items>
+                            </Table>
+                            <Toolbar class="sapUiMediumMarginTop" style="Clear">
+                                <Title text="Output Fields" level="H5" class="mdmShHeading"/>
+                                <ToolbarSpacer/>
+                                <Button text="Assign Output Field" icon="sap-icon://add" type="Emphasized"
+                                        enabled="{= ${dd>/shOut}.length &lt; 2 }" tooltip="Up to 2 output fields"
+                                        press=".onShAssignOpen" customData:dir="OUT"/>
+                            </Toolbar>
+                            <Table id="shOutTable" items="{dd>/shOut}" fixedLayout="true"
+                                   noDataText="No output fields assigned yet. Choose Assign Output Field."
+                                   class="sapMDMFormalTable mdmCompactRows">
+                                <columns>
+                                    <Column width="8rem" vAlign="Middle"><Text text="Field ID"/></Column>
+                                    <Column width="14rem" vAlign="Middle"><Text text="Technical Name"/></Column>
+                                    <Column vAlign="Middle"><Text text="Description"/></Column>
+                                    <Column width="3rem"/>
+                                </columns>
+                                <items>
+                                    <ColumnListItem vAlign="Middle">
+                                        <cells>
+                                            <Text text="{dd>assigned}"/>
+                                            <Text text="{dd>tech}" class="mdmBoldText"/>
+                                            <Text text="{dd>desc}"/>
+                                            <Button icon="sap-icon://decline" type="Transparent" tooltip="Remove"
+                                                    press=".onShRemove" customData:dir="OUT"/>
+                                        </cells>
+                                    </ColumnListItem>
+                                </items>
+                            </Table>
                         </VBox>
                     </IconTabFilter>
 
@@ -182,14 +263,13 @@
                                 <layout:content>
                                     <VBox>
                                         <Label text="{i18n>lbl.validationRule}"/>
-                                        <Select id="selValidation"
+                                        <mdm:SearchComboBox id="selValidation"
                                                 selectedKey="{validation_validation_id}"
-                                                change=".onValidationChange"
-                                                forceSelection="false"
+                                                selectionChange=".onValidationChange"
                                                 width="100%"
                                                 items="{path: 'lookups>/validationRules'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                                     </VBox>
                                     <VBox>
                                         <Label text="{i18n>lbl.trigger}"/>
@@ -249,31 +329,29 @@
                         </Toolbar>
                         <!-- One list: saved role assignments plus any added here but not yet
                              saved (marked "Pending"; written when the field is saved). -->
-                        <Table id="usageTable"
+                        <Table id="usageTable" fixedLayout="true"
                                noDataText="This field is not assigned to any BP role yet"
                                items="{pend>/rows}">
                             <columns>
-                                <Column width="120px"><Text text="{i18n>col.roleId}"/></Column>
-                                <Column><Text text="{i18n>lbl.description}"/></Column>
-                                <Column width="120px"><Text text="{i18n>col.fieldStatus}"/></Column>
-                                <Column width="80px"><Text text="{i18n>col.sequence}"/></Column>
-                                <Column width="80px"><Text text="{i18n>lbl.readOnly}"/></Column>
-                                <Column width="3rem"/>
+                                <Column width="22%"><Text text="{i18n>col.roleId}"/></Column>
+                                <Column width="38%"><Text text="{i18n>lbl.description}"/></Column>
+                                <Column width="20%"><Text text="{i18n>col.fieldStatus}"/></Column>
+                                <Column width="12%"><Text text="{i18n>col.sequence}"/></Column>
+                                <Column width="4rem" hAlign="End"/>
                             </columns>
                             <items>
                                 <ColumnListItem type="{= ${pend>pending} ? 'Inactive' : 'Navigation' }"
                                                 press=".onUsageRowPress">
                                     <cells>
-                                        <ObjectIdentifier title="{pend>role_id}"/>
+                                        <ObjectIdentifier title="{pend>role_id}" text="{pend>technical_name}"/>
                                         <Text text="{pend>description}"/>
                                         <ObjectStatus
                                             text="{pend>field_status}"
                                             state="{= ${pend>field_status} === 'REQUIRED' ? 'Warning' :
                                                    ${pend>field_status} === 'SUPPRESS' ? 'Error' : 'Information'}"/>
                                         <Text text="{pend>sequence}"/>
-                                        <CheckBox selected="{pend>read_only}" enabled="false"/>
-                                        <Button icon="sap-icon://decline" type="Transparent" tooltip="Remove"
-                                                visible="{pend>pending}" press=".onUsagePendingRemove"/>
+                                        <Button icon="sap-icon://decline" type="Transparent" tooltip="Remove from this role"
+                                                press=".onUsagePendingRemove"/>
                                     </cells>
                                 </ColumnListItem>
                             </items>

@@ -82,13 +82,14 @@
                 <Table id="ruleTable"
                     items="{
                         path: '/ValidationRules',
+                        startIndex: 0,
+                        length: 25,
                         parameters: {
                             $count: true,
                             $select: 'validation_id,description,function_name,input_param_1,input_param_2,input_param_3,trigger_on,error_message',
                             $orderby: 'validation_id asc'
                         }
                     }"
-                    growing="true" growingThreshold="50" growingScrollToLoad="true"
                     noDataText="No validation rules found"
                     mode="MultiSelect" fixedLayout="false" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"

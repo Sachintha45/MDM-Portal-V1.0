@@ -192,7 +192,7 @@ sap.ui.define([
             oModel.bindList("/FieldMasters", null, [new Sorter("field_id")], [
                 new Filter("validation_validation_id", FilterOperator.EQ, sId)
             ], {
-                $select: "field_id,description,data_type,active,main_group_group_id,sub_group_group_id,validation_validation_id"
+                $select: "field_id,technical_name,description,data_type,active,main_group_group_id,sub_group_group_id,validation_validation_id"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 // Guard against the view (or this control specifically) having
                 // been torn down while this async request was in flight — e.g.
@@ -206,6 +206,7 @@ sap.ui.define([
                 var aItems = aCtx.map(function (c) {
                     return {
                         field_id    : c.getProperty("field_id"),
+                        technical_name: c.getProperty("technical_name") || "",
                         description : c.getProperty("description"),
                         data_type   : c.getProperty("data_type"),
                         main_group  : c.getProperty("main_group_group_id"),
@@ -255,11 +256,12 @@ sap.ui.define([
             var aTaken = (oM.getProperty("/items") || []).map(function (r) { return r.field_id; });
 
             this.getView().getModel().bindList("/FieldMasters", null, [new Sorter("field_id")], [], {
-                $select: "field_id,description,data_type,active,main_group_group_id,sub_group_group_id,validation_validation_id"
+                $select: "field_id,technical_name,description,data_type,active,main_group_group_id,sub_group_group_id,validation_validation_id"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var aFields = aCtx.map(function (c) {
                     return {
                         field_id    : c.getProperty("field_id"),
+                        technical_name: c.getProperty("technical_name") || "",
                         description : c.getProperty("description") || "",
                         data_type   : c.getProperty("data_type"),
                         main_group  : c.getProperty("main_group_group_id"),
@@ -284,7 +286,7 @@ sap.ui.define([
             aFields.forEach(function (f) {
                 var oItem = new StandardListItem({
                     title: f.field_id,
-                    description: f.description + " \u00b7 " + f.data_type +
+                    description: f.technical_name + " \u00b7 " + f.description + " \u00b7 " + f.data_type +
                         (f.other_rule ? " \u00b7 currently uses " + f.other_rule : "")
                 });
                 oItem.data("field", f);
@@ -360,13 +362,16 @@ sap.ui.define([
             var aBindings = [];
             var aPatches = [];
             return Promise.all(aChanges.map(function (c) {
-                var oB = oModel.bindContext("/FieldMasters('" + c.id + "')", null, { $$updateGroupId: sGrp });
+                // A list binding gives a context that can be updated.
+                var oB = oModel.bindList("/FieldMasters", null, [],
+                    [new Filter("field_id", FilterOperator.EQ, c.id)], { $$updateGroupId: sGrp });
                 aBindings.push(oB);
-                return oB.requestObject().then(function () {
+                return oB.requestContexts(0, 1).then(function (aC) {
+                    if (!aC.length) { return; }
                     // Do NOT wait for this promise here: for a manual update
                     // group it only resolves once the batch has been sent,
                     // and the batch is sent below — waiting would hang the save.
-                    aPatches.push(oB.getBoundContext().setProperty("validation_validation_id", c.val, sGrp));
+                    aPatches.push(aC[0].setProperty("validation_validation_id", c.val, sGrp));
                 });
             })).then(function () {
                 var pSubmit = oModel.submitBatch(sGrp);

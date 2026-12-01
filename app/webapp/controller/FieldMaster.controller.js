@@ -29,6 +29,10 @@ sap.ui.define([
 
             var oUiModel = new JSONModel({
                 totalFields    : 0,
+                page           : 1,
+                pages          : 1,
+                pageSize       : "25",
+                pageRange      : "",
                 activeFields   : 0,
                 inactiveFields : 0
             });
@@ -42,11 +46,13 @@ sap.ui.define([
             oRouter.getRoute("fieldMaster").attachPatternMatched(this._onRouteMatched, this);
 
             this._oColumnSettings = ColumnSettings(this, {
-                storageKey: "mdmportal.fieldMaster.columnVisibility.v2",
+                storageKey: "mdmportal.fieldMaster.columnVisibility.v4",
                 columns: [
+                    { id: "colFieldCode",   label: "Field ID" },
                     { id: "colDescription", label: "Description" },
+                    { id: "colFieldName",   label: "Technical Name" },
                     { id: "colDataType",    label: "Data Type" },
-                    { id: "colLength",      label: "Length" },
+                    { id: "colLength",      label: "Length", defaultHidden: true },
                     { id: "colValueTable",  label: "Value Table" },
                     { id: "colDisplayType", label: "Display Type" },
                     { id: "colValidation",  label: "Validation", defaultHidden: true },
@@ -107,6 +113,7 @@ sap.ui.define([
                         if (oTitle) {
                             oTitle.setText("Fields (" + (iServerCount || 0) + ")");
                         }
+                        this._updatePager(iServerCount || 0);
                     }.bind(this));
                     return; // async path handles the update
                 }
@@ -116,6 +123,62 @@ sap.ui.define([
             this.getView().getModel("ui").setProperty("/totalFields", iCount);
             var oTitle = this.byId("tableTitle");
             if (oTitle) { oTitle.setText("Fields (" + iCount + ")"); }
+        },
+
+        // ── Pagination ───────────────────────────────────────────────────
+        _updatePager: function (iTotal) {
+            var oUi = this.getView().getModel("ui");
+            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 25;
+            var iPages = Math.max(1, Math.ceil(iTotal / iSize));
+            var iPage = Math.min(Math.max(1, oUi.getProperty("/page")), iPages);
+            oUi.setProperty("/pages", iPages);
+            if (iPage !== oUi.getProperty("/page")) {
+                oUi.setProperty("/page", iPage);
+                this._loadPage();
+                return;
+            }
+            var iFrom = iTotal ? (iPage - 1) * iSize + 1 : 0;
+            var iTo = Math.min(iPage * iSize, iTotal);
+            oUi.setProperty("/pageRange", iFrom + "\u2013" + iTo + " of " + iTotal);
+        },
+
+        // Re-read the table for the current page / page size.
+        _loadPage: function () {
+            var oTable = this.byId("fieldTable");
+            var oBinding = oTable.getBinding("items");
+            if (!oBinding) { return; }
+            var oUi = this.getView().getModel("ui");
+            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 25;
+            var oInfo = oTable.getBindingInfo("items");
+            oInfo.startIndex = (oUi.getProperty("/page") - 1) * iSize;
+            oInfo.length = iSize;
+            oTable.removeSelections(true);
+            this.onSelectionChange();
+            oBinding.attachEventOnce("dataReceived", this._updateCount, this);
+            oBinding.refresh();
+        },
+        _goPage: function (iPage) {
+            var oUi = this.getView().getModel("ui");
+            iPage = Math.min(Math.max(1, iPage), oUi.getProperty("/pages"));
+            if (iPage === oUi.getProperty("/page")) { return; }
+            oUi.setProperty("/page", iPage);
+            this._loadPage();
+        },
+        _resetToFirstPage: function () {
+            var oUi = this.getView().getModel("ui");
+            var oInfo = this.byId("fieldTable").getBindingInfo("items");
+            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 25;
+            oUi.setProperty("/page", 1);
+            if (oInfo) { oInfo.startIndex = 0; oInfo.length = iSize; }
+        },
+        onPageFirst: function () { this._goPage(1); },
+        onPagePrev : function () { this._goPage(this.getView().getModel("ui").getProperty("/page") - 1); },
+        onPageNext : function () { this._goPage(this.getView().getModel("ui").getProperty("/page") + 1); },
+        onPageLast : function () { this._goPage(this.getView().getModel("ui").getProperty("/pages")); },
+        onPageInput: function (oEvent) { this._goPage(parseInt(oEvent.getParameter("value"), 10) || 1); },
+        onPageSizeChange: function () {
+            this._resetToFirstPage();
+            this._loadPage();
         },
 
         // ── Named formatter for Display Type ─────────────────────────────
@@ -243,8 +306,8 @@ sap.ui.define([
 _applyFilters: function () {
     var sSearch    = this.byId("filterSearch").getValue();
     var sMDT       = this.byId("filterMasterDataType").getSelectedKey();
-    var sDispType  = this.byId("filterDisplayType").getSelectedKey();
-    var sActive    = this.byId("filterActive").getSelectedKey();
+    var oAct       = this.byId("filterActive");
+    var sActive    = oAct ? oAct.getSelectedKey() : "";
 
     var aFilters = [];
 
@@ -252,6 +315,7 @@ _applyFilters: function () {
         aFilters.push(new Filter({
             filters: [
                 new Filter({ path: "field_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                 new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
             ],
             and: false
@@ -264,11 +328,6 @@ _applyFilters: function () {
     }
 
     // ✅ direct property on FieldMasters
-    if (sDispType) {
-        aFilters.push(new Filter("display_type", FilterOperator.EQ, sDispType));
-    }
-
-    // ✅ direct property on FieldMasters
     if (sActive !== "") {
         aFilters.push(new Filter("active", FilterOperator.EQ, sActive === "true"));
     }
@@ -276,6 +335,7 @@ _applyFilters: function () {
     var oBinding = this.byId("fieldTable").getBinding("items");
     if (!oBinding) { return; }
 
+    this._resetToFirstPage();
     oBinding.filter(
         aFilters.length ? [new Filter({ filters: aFilters, and: true })] : []
     );
@@ -284,10 +344,11 @@ _applyFilters: function () {
         onClearFilters: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterMasterDataType").setSelectedKey("");
-            this.byId("filterDisplayType").setSelectedKey("");
-            this.byId("filterActive").setSelectedKey("");
+            var oA = this.byId("filterActive");
+            if (oA) { oA.setSelectedKey(""); }
             var oBinding = this.byId("fieldTable").getBinding("items");
             if (oBinding) {
+                this._resetToFirstPage();
                 oBinding.filter([]);
                 oBinding.attachEventOnce("dataReceived", this._updateCount, this);
             }
@@ -301,13 +362,15 @@ _applyFilters: function () {
             this.onSelectionChange();
             if (bRefresh) {
                 var oBinding = oTable.getBinding("items");
-                if (oBinding) { oBinding.refresh(); }
+                if (oBinding) { oBinding.attachEventOnce("dataReceived", this._updateCount, this); oBinding.refresh(); }
             }
         },
 
         onSelectionChange: function () {
             var bHasSelect = this.byId("fieldTable").getSelectedItems().length > 0;
             this.byId("bulkDeleteBtn").setVisible(bHasSelect);
+            // Activate only makes sense when at least one selected field is
+            // still inactive.
             this.byId("bulkActivateBtn").setVisible(this._getInactive(this.byId("fieldTable").getSelectedItems()).length > 0);
             this.byId("bulkSeparator").setVisible(bHasSelect);
         },
@@ -340,7 +403,7 @@ _applyFilters: function () {
                 return oItem.getBindingContext().delete("$auto");
             });
             Promise.all(aPromises)
-                .then(function () { MessageToast.show("Deleted successfully."); that._clearSelection(); })
+                .then(function () { MessageToast.show("Deleted successfully."); that._clearSelection(true); })
                 .catch(function (oErr) { MessageBox.error("Delete failed: " + oErr.message); });
         },
 
@@ -436,56 +499,6 @@ _applyFilters: function () {
             this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: "NEW" });
         },
 
-        // ── Export ───────────────────────────────────────────────────────
-        // FIX: v4 getContexts() is synchronous — it returns a plain array,
-        // NOT a Promise. Calling .then() on an array throws immediately.
-        // Use requestContexts() which returns a genuine Promise.
-        onExport: function () {
-            var oBinding = this.byId("fieldTable").getBinding("items");
-            if (!oBinding) { return; }
-
-            var iLength = oBinding.getLength();
-            oBinding.requestContexts(0, iLength)
-                .then(function (aContexts) {
-                    var aData = aContexts.map(function (oCtx) {
-                        return {
-                            "Field Name"  : oCtx.getProperty("field_id"),
-                            "Description" : oCtx.getProperty("description"),
-                            "Data Type"   : oCtx.getProperty("data_type"),
-                            "Main Group"  : oCtx.getProperty("main_group/description"),
-                            "Sub Group"   : oCtx.getProperty("sub_group/description"),
-                            "Length"      : oCtx.getProperty("length") || "",
-                            "Display Type": oCtx.getProperty("display_type"),
-                            "Active"      : oCtx.getProperty("active") ? "Yes" : "No"
-                        };
-                    });
-                    this._downloadCSV(aData, "field-master.csv");
-                }.bind(this))
-                .catch(function (oErr) {
-                    MessageBox.error("Export failed: " + oErr.message);
-                });
-        },
-
-        _downloadCSV: function (aData, sFilename) {
-            if (!aData || !aData.length) { MessageToast.show("No data to export."); return; }
-            var aKeys = Object.keys(aData[0]);
-            var sCSV  = aKeys.join(",") + "\n" +
-                aData.map(function (oRow) {
-                    return aKeys.map(function (sKey) {
-                        var sVal = String(oRow[sKey] !== undefined ? oRow[sKey] : "");
-                        return '"' + sVal.replace(/"/g, '""') + '"';
-                    }).join(",");
-                }).join("\n");
-
-            var oBlob = new Blob([sCSV], { type: "text/csv;charset=utf-8;" });
-            var sUrl  = URL.createObjectURL(oBlob);
-            var oLink = document.createElement("a");
-            oLink.href     = sUrl;
-            oLink.download = sFilename;
-            oLink.click();
-            URL.revokeObjectURL(sUrl);
-        },
-
         // FIX: validateField used oModel.callFunction() which is OData v2 only.
         // In OData v4, bound/unbound actions are called via bindContext.
         // Adjust the action path to match your CAP service definition.
@@ -507,10 +520,6 @@ _applyFilters: function () {
                 .catch(function (oErr) {
                     MessageBox.error("Validation error: " + oErr.message);
                 });
-        },
-
-        onImport: function () {
-            MessageToast.show("Import — coming soon!");
         }
     });
 });

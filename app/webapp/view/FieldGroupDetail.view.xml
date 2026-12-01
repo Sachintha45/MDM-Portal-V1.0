@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.FieldGroupDetail"
     displayBlock="true">
@@ -64,21 +65,29 @@
                                     <VBox>
                                         <Label text="{i18n>lbl.masterDataType}" required="true"
                                                labelFor="selMasterDataType"/>
-                                        <Select id="selMasterDataType" width="100%"
-                                                change=".onFieldChange"
+                                        <mdm:SearchComboBox id="selMasterDataType" width="100%"
+                                                selectionChange=".onFieldChange"
                                                 items="{path: 'lookups>/masterDataTypes'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                                     </VBox>
 
                                     <!-- Group ID -->
                                     <VBox>
-                                        <Label text="{i18n>lbl.fieldGroupName}" required="true" labelFor="inGroupId"/>
+                                        <Label text="Field Group ID" labelFor="inGroupId"/>
                                         <Input id="inGroupId"
-                                               value="{group_id}"
+                                               value="{path: 'group_id', mode: 'OneWay'}"
+                                               placeholder="Generated on save"
+                                               editable="false"/>
+                                    </VBox>
+
+                                    <!-- Technical Name -->
+                                    <VBox>
+                                        <Label text="Technical Name" required="true" labelFor="inTechnicalName"/>
+                                        <Input id="inTechnicalName"
+                                               value="{technical_name}"
                                                placeholder="e.g. GRP_COCD"
-                                               editable="{view>/isNew}"
-                                               maxLength="20"
+                                               maxLength="100"
                                                liveChange=".onFieldChange"/>
                                     </VBox>
 
@@ -110,12 +119,11 @@
                                     <!-- Parent Group -->
                                     <VBox>
                                         <Label text="{i18n>filter.parentGroup}" labelFor="selParentGroup"/>
-                                        <Select id="selParentGroup" width="100%"
-                                                change=".onParentGroupChange"
-                                                forceSelection="false"
+                                        <mdm:SearchComboBox id="selParentGroup" width="100%"
+                                                selectionChange=".onParentGroupChange"
                                                 items="{path: 'lookups>/parentGroups'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                         
                                     </VBox>
 
@@ -165,8 +173,11 @@
                                    alternateRowColors="true"
                                    items="{subGroups>/items}">
                                 <columns>
-                                    <Column width="7rem">
-                                        <Label text="{i18n>lbl.fieldGroupName}" design="Bold"/>
+                                    <Column width="8rem">
+                                        <Label text="Field Group ID" design="Bold"/>
+                                    </Column>
+                                    <Column width="14rem">
+                                        <Label text="Technical Name" design="Bold"/>
                                     </Column>
                                     <Column>
                                         <Label text="{i18n>lbl.description}" design="Bold"/>
@@ -184,6 +195,7 @@
                                         <cells>
                                             <Link text="{subGroups>group_id}"
                                                   press=".onSubGroupLinkPress" wrapping="false"/>
+                                            <Text text="{subGroups>technical_name}" wrapping="false"/>
                                             <Text text="{subGroups>description}" wrapping="false"/>
                                             <Text text="{subGroups>sequence}" wrapping="false"/>
                                             <ObjectStatus
@@ -230,6 +242,9 @@
                                     <Column width="8rem">
                                         <Label text="{i18n>col.fieldId}" design="Bold"/>
                                     </Column>
+                                    <Column width="10rem">
+                                        <Label text="Technical Name" design="Bold"/>
+                                    </Column>
                                     <Column>
                                         <Label text="{i18n>lbl.description}" design="Bold"/>
                                     </Column>
@@ -249,6 +264,7 @@
                                         <cells>
                                             <Link text="{assignedFields>field_id}"
                                                   press=".onFieldLinkPress" wrapping="false"/>
+                                            <Text text="{assignedFields>technical_name}" wrapping="false"/>
                                             <Text text="{assignedFields>description}" wrapping="false"/>
                                             <Text text="{assignedFields>data_type}"   wrapping="false"/>
                                             <Text text="{assignedFields>display_type}" wrapping="false"/>

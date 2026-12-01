@@ -61,12 +61,17 @@ const ROLE_INSTANCE_SEGMENTS = ['company', 'sales', 'purchasing'];
 
 // Field → [segment, API property, value type].
 //
+// The keys are S/4 names, never portal IDs (BPF001 …): a field is looked up by
+// its technical_name, a grid column by its column_name. A field that has no
+// Field Master record is stored under its S/4 name, so that is used as it is.
+//
 // Looked up in this order (first hit wins):
-//   1. "<source_table>.<source_field>"  — needed where the same ABAP field
-//      name means something different per table (ZTERM, COUNTRY, WAERS …)
-//   2. "<source_field>"
-//   3. "<field_id>" / grid "<column_name>" — fallback for fields maintained
-//      in Field Master without a source table/field
+//   1. "<source_table>.<name>"  — needed where the same ABAP field name
+//      means something different per table (ZTERM, COUNTRY, WAERS …)
+//   2. "<name>"
+//   3. "<source_table>.<source_field>", then "<source_field>" — fallback for
+//      technical names that are not S/4 names themselves because they had to
+//      be made unique (ZTERM_KNVV, TEL_NUMBER_SZA11_0100, BANK_KEY …)
 //
 // Anything not listed here is NOT sent to S/4 — it is reported back as a
 // warning on the posting result instead of failing the whole request, so
@@ -239,15 +244,24 @@ const SEGMENT_KEY = {
     purchasing: 'PurchasingOrganization'
 };
 
+// S/4 name of a field; the ID itself when it has no Field Master record.
+function s4FieldName(sFieldId, mFieldMeta) {
+    return (mFieldMeta[sFieldId] && mFieldMeta[sFieldId].technical_name) || sFieldId;
+}
+
+// oMeta: the FieldMaster row, or the GridColumn row of a grid value.
+// oFieldValue: { field_field_id, column_name } of the value.
 function resolveTarget(oMeta, oFieldValue, sCategory) {
     const sTable = (oMeta && oMeta.source_table) || '';
     const sField = (oMeta && oMeta.source_field) || '';
-    const sOwnName = oFieldValue.column_name || oFieldValue.field_field_id;
+    const sName = oFieldValue.column_name ||
+        (oMeta && oMeta.technical_name) || oFieldValue.field_field_id;
 
     const aTarget =
+        (sTable && FIELD_MAP[`${sTable}.${sName}`]) ||
+        FIELD_MAP[sName] ||
         (sTable && sField && FIELD_MAP[`${sTable}.${sField}`]) ||
-        (sField && FIELD_MAP[sField]) ||
-        FIELD_MAP[sOwnName];
+        (sField && FIELD_MAP[sField]);
 
     if (!aTarget) { return null; }
 
@@ -271,13 +285,19 @@ function toFlag(sValue) {
     return ['X', 'TRUE', '1', 'YES', 'Y'].includes(String(sValue).toUpperCase());
 }
 
+// S/4 knows a role by its technical name (FLCU01), not the portal ID (BPR002).
+// A role that has no BPRole record is used as it is.
+function s4RoleName(sRoleId, mRoleMeta) {
+    return (mRoleMeta[sRoleId] && mRoleMeta[sRoleId].technical_name) || sRoleId || '';
+}
+
 // Customer or supplier side for one BP role. Standard FLCU*/FLVN* roles are
-// recognised by name; anything else uses BPRole.account_scope, falling back
+// recognised by their technical name; anything else uses BPRole.account_scope, falling back
 // to the CR's own account group type when the role is scoped BOTH.
 function sideOfRole(sRoleId, mRoleMeta, oAccountGroup) {
-    const sId = String(sRoleId || '').toUpperCase();
-    if (sId.startsWith('FLCU')) { return 'customer'; }
-    if (sId.startsWith('FLVN')) { return 'supplier'; }
+    const sName = s4RoleName(sRoleId, mRoleMeta).toUpperCase();
+    if (sName.startsWith('FLCU')) { return 'customer'; }
+    if (sName.startsWith('FLVN')) { return 'supplier'; }
 
     const sScope = mRoleMeta[sRoleId] && mRoleMeta[sRoleId].account_scope;
     if (sScope === 'VENDOR')   { return 'supplier'; }
@@ -341,6 +361,14 @@ function buildBusinessPartnerPayload(oInput) {
     if (!bUpdate && !cr.account_group_account_group_id) {
         throw new Error('The change request has no BP Account Group — it is needed as the Business Partner grouping.');
     }
+    // S/4 knows the grouping by its technical name (0001), not the portal ID (ACG001).
+    const sGrouping = oAccountGroup && oAccountGroup.technical_name;
+    if (!bUpdate && !sGrouping) {
+        throw new Error(
+            `BP Account Group "${cr.account_group_account_group_id}" does not exist or has no Technical Name — ` +
+            'it is needed as the Business Partner grouping.'
+        );
+    }
 
     // ── 1. Sort every captured value into its target segment row ─────────
     const mBuckets  = {};
@@ -357,7 +385,8 @@ function buildBusinessPartnerPayload(oInput) {
             ? mGridMeta[`${sFieldId}::${oFv.column_name}`]
             : mFieldMeta[sFieldId];
         const aTarget = resolveTarget(oMeta, oFv, sCategory);
-        const sLabel = oFv.column_name ? `${sFieldId}/${oFv.column_name}` : sFieldId;
+        const sFieldName = s4FieldName(sFieldId, mFieldMeta);
+        const sLabel = oFv.column_name ? `${sFieldName}/${oFv.column_name}` : sFieldName;
 
         if (!aTarget) {
             aUnmapped.push(sLabel);
@@ -417,13 +446,15 @@ function buildBusinessPartnerPayload(oInput) {
     // on create.
     const oPayload = bUpdate ? oHeader : Object.assign({
         BusinessPartnerCategory: sCategory,
-        BusinessPartnerGrouping: cr.account_group_account_group_id
+        BusinessPartnerGrouping: sGrouping
     }, oHeader);
 
     // ── 3. Roles ─────────────────────────────────────────────────────────
-    const aRoleIds = Array.from(new Set(aRoles.map((oRole) => oRole.role_role_id).filter(Boolean)));
-    if (aRoleIds.length) {
-        oPayload.to_BusinessPartnerRole = aRoleIds.map((sRoleId) => ({ BusinessPartnerRole: sRoleId }));
+    const aRoleNames = Array.from(new Set(
+        aRoles.map((oRole) => s4RoleName(oRole.role_role_id, mRoleMeta)).filter(Boolean)
+    ));
+    if (aRoleNames.length) {
+        oPayload.to_BusinessPartnerRole = aRoleNames.map((sRole) => ({ BusinessPartnerRole: sRole }));
     }
 
     // ── 4. Address + communication ───────────────────────────────────────
@@ -517,7 +548,7 @@ function buildBusinessPartnerPayload(oInput) {
     const mSide = { customer: { company: [], sales: [] }, supplier: { company: [], purchasing: [] } };
     ROLE_INSTANCE_SEGMENTS.forEach((sSegment) => {
         rowsOf(sSegment).forEach((oBucket) => {
-            const sWhere = `role ${oBucket.role_id || '(none)'} instance ${oBucket.instance_no}`;
+            const sWhere = `role ${s4RoleName(oBucket.role_id, mRoleMeta) || '(none)'} instance ${oBucket.instance_no}`;
             if (!oBucket.props[SEGMENT_KEY[sSegment]]) {
                 aWarnings.push(
                     `${oBucket.labels.join(', ')} (${sWhere}) not sent — no ${SEGMENT_KEY[sSegment]} captured for this ${sSegment} data.`
@@ -622,6 +653,21 @@ async function loadCrData(cr) {
         roleMeta: mRoleMeta,
         accountGroup: oAccountGroup
     };
+}
+
+// S/4 BP grouping (AccountGroup.technical_name) → portal account group ID.
+// A grouping that isn't maintained in the portal is returned unchanged.
+async function loadGroupingMapper() {
+    const aGroups = await SELECT.from('mdm.portal.AccountGroup').columns('account_group_id', 'technical_name');
+    const mIds = new Map(aGroups.map((g) => [g.technical_name, g.account_group_id]));
+    return (sGrouping) => mIds.get(sGrouping) || sGrouping || '';
+}
+
+// S/4 BP role (BPRole.technical_name) → portal role ID, unmapped ones unchanged.
+async function loadRoleMapper() {
+    const aRoles = await SELECT.from('mdm.portal.BPRole').columns('role_id', 'technical_name');
+    const mIds = new Map(aRoles.map((r) => [r.technical_name, r.role_id]));
+    return (sRole) => mIds.get(sRole) || sRole;
 }
 
 // Connected on demand rather than at startup so the app still starts (and
@@ -871,7 +917,39 @@ async function createBusinessPartner(cr) {
     }
 
     console.log(`[s4] CR ${cr.cr_id} — Business Partner ${oCreated.BusinessPartner} created in S/4HANA`);
-    return { bpNumber: oCreated.BusinessPartner, warnings, changes: ['Business Partner created'] };
+
+    // S/4 gives every new BP the general role 000000 by itself. Make sure
+    // the roles the request asked for (e.g. BUP001, FLCU01) are really on
+    // the BP — if the deep insert left any out, add them now.
+    //
+    // The BP already exists at this point, so nothing below may throw: a
+    // thrown error would mark the CR POSTING_FAILED, and re-posting a CREATE
+    // makes a duplicate BP. Problems are reported as warnings instead.
+    const aChanges = ['Business Partner created'];
+    const aWantedRoles = (payload.to_BusinessPartnerRole || []).map((r) => r.BusinessPartnerRole);
+    if (aWantedRoles.length) {
+        try {
+            const oBp = await readBusinessPartner(oCreated.BusinessPartner, 'to_BusinessPartnerRole');
+            const oHasRole = new Set(asArray(oBp.to_BusinessPartnerRole).map((r) => r.BusinessPartnerRole));
+            const sBpPath = keyPath('A_BusinessPartner', { BusinessPartner: oCreated.BusinessPartner });
+            const oRunner = createStepRunner(s4);
+            for (const sRole of aWantedRoles) {
+                if (oHasRole.has(sRole)) { continue; }
+                try {
+                    await oRunner.post(`Add role ${sRole}`, `${sBpPath}/to_BusinessPartnerRole`,
+                        { BusinessPartner: oCreated.BusinessPartner, BusinessPartnerRole: sRole });
+                    aChanges.push(`Role ${sRole} added`);
+                    console.log(`[s4] CR ${cr.cr_id} — role ${sRole} was missing on BP ${oCreated.BusinessPartner}, added`);
+                } catch (eRole) {
+                    warnings.push(`Role ${sRole} could not be added to the new Business Partner: ${eRole.message}`);
+                }
+            }
+        } catch (eRead) {
+            warnings.push(`The roles of the new Business Partner could not be checked: ${extractS4Error(eRead)}`);
+        }
+    }
+
+    return { bpNumber: oCreated.BusinessPartner, warnings, changes: aChanges };
 }
 
 /**
@@ -1233,6 +1311,7 @@ async function searchBusinessPartners(oCriteria) {
 
     const s4 = await connectS4();
     const aBps = asArray(await sendToS4(s4, { method: 'GET', path: sPath }));
+    const toAccountGroupId = await loadGroupingMapper();
 
     return aBps
         .map((oBp) => {
@@ -1241,7 +1320,7 @@ async function searchBusinessPartners(oCriteria) {
                 bp_number    : oBp.BusinessPartner,
                 name         : oBp.BusinessPartnerFullName || oBp.BusinessPartnerName || oBp.BusinessPartner,
                 category     : BP_CATEGORY_ID[oBp.BusinessPartnerCategory] || oBp.BusinessPartnerCategory || '',
-                account_group: oBp.BusinessPartnerGrouping || '',
+                account_group: toAccountGroupId(oBp.BusinessPartnerGrouping),
                 country      : oAddress.Country || '',
                 city         : oAddress.CityName || '',
                 status       : oBp.BusinessPartnerIsBlocked ? 'Blocked' : 'Active'
@@ -1318,6 +1397,9 @@ function fromS4Value(oRow, sProp, sType) {
  * The general data of an existing BP as Create BP form values — the
  * reverse of buildBusinessPartnerPayload, through the same FIELD_MAP.
  *
+ * S/4 properties are found by technical_name, but the result is keyed by
+ * field_id (BPF001 …) because that is what the form is keyed by.
+ *
  *   values: { <field_id>: value }               plain fields
  *   grids : { <field_id>: [{ <column>: value }] } grid fields, one row per
  *                                                 S/4 row of the segment
@@ -1328,9 +1410,9 @@ function fromS4Value(oRow, sProp, sType) {
  * them blank.
  */
 async function mapBusinessPartnerToFieldValues(oBp) {
-    const aFields = await SELECT.from('mdm.portal.FieldMaster')
-        .columns('field_id', 'source_table', 'source_field', 'grid')
-        .where({ active: true });
+    const aAllFields = await SELECT.from('mdm.portal.FieldMaster')
+        .columns('field_id', 'technical_name', 'source_table', 'source_field', 'grid', 'active');
+    const aFields = aAllFields.filter((oField) => oField.active);
     const aColumns = await SELECT.from('mdm.portal.GridColumn')
         .columns('field_field_id', 'column_name', 'source_table', 'source_field');
 
@@ -1341,13 +1423,15 @@ async function mapBusinessPartnerToFieldValues(oBp) {
         (SINGLE_ROW_SEGMENTS.includes(aTarget[0]) || GENERAL_ROWS[aTarget[0]] || aTarget[0] === 'kna1Tax');
 
     // Role fields without a Field Master record (e.g. NAME1, CITY) still
-    // resolve through their own id in FIELD_MAP when posted (resolveTarget's
-    // last fallback) — so they're pre-filled the same way.
-    const oKnown = new Set(aFields.map((oField) => oField.field_id));
+    // resolve through their own name in FIELD_MAP when posted — so they're
+    // pre-filled the same way. An inactive field uses its own record, so its
+    // source table still counts and the value lands under its field_id.
+    const oKnown = new Set(aFields.map((oField) => oField.technical_name));
+    const mFieldByName = new Map(aAllFields.map((oField) => [oField.technical_name, oField]));
     const aPlainFields = aFields.filter((oField) => !oField.grid).concat(
         Object.keys(FIELD_MAP)
             .filter((sKey) => !sKey.includes('.') && !oKnown.has(sKey))
-            .map((sKey) => ({ field_id: sKey }))
+            .map((sKey) => mFieldByName.get(sKey) || { field_id: sKey, technical_name: sKey })
     );
 
     const mValues = {};
@@ -1404,6 +1488,8 @@ async function mapBusinessPartnerToFieldValues(oBp) {
  */
 async function readBusinessPartnerSummary(sBpNumber) {
     const oBp = await readBusinessPartner(sBpNumber, BP_EXPAND_GENERAL);
+    const toAccountGroupId = await loadGroupingMapper();
+    const toRoleId = await loadRoleMapper();
 
     // NAME1/NAME2 mean different properties per category — same mapping
     // the payload builder uses, read in the other direction.
@@ -1417,13 +1503,13 @@ async function readBusinessPartnerSummary(sBpNumber) {
         name          : (aNameProps[0] && oBp[aNameProps[0]]) || oBp.BusinessPartnerFullName || oBp.BusinessPartner,
         name2         : (aNameProps[1] && oBp[aNameProps[1]]) || '',
         category      : BP_CATEGORY_ID[oBp.BusinessPartnerCategory] || oBp.BusinessPartnerCategory || '',
-        account_group : oBp.BusinessPartnerGrouping || '',
+        account_group : toAccountGroupId(oBp.BusinessPartnerGrouping),
         country       : oAddress.Country || '',
         city          : oAddress.CityName || '',
         street        : oAddress.StreetName || '',
         telephone     : oPhone.PhoneNumber || '',
         email         : oEmail.EmailAddress || '',
-        existing_roles: Array.from(new Set(asArray(oBp.to_BusinessPartnerRole).map((r) => r.BusinessPartnerRole))),
+        existing_roles: Array.from(new Set(asArray(oBp.to_BusinessPartnerRole).map((r) => toRoleId(r.BusinessPartnerRole)))),
         field_values  : JSON.stringify(await mapBusinessPartnerToFieldValues(oBp))
     };
 }
@@ -1469,7 +1555,8 @@ async function readBPRoleInstances(sBpNumber, sRoleId) {
     const oPartner = sSide === 'supplier' ? oBp.to_Supplier : oBp.to_Customer;
     if (!oPartner) { return []; }
 
-    // field_id → S/4 property, grouped by the segment it belongs to
+    // field_id → S/4 property (found by technical_name), grouped by the
+    // segment it belongs to; the results below stay keyed by field_id
     const mSegmentFields = {};
     aFieldIds.forEach((sFieldId) => {
         const aTarget = resolveTarget(mFieldMeta[sFieldId], { field_field_id: sFieldId }, oBp.BusinessPartnerCategory);

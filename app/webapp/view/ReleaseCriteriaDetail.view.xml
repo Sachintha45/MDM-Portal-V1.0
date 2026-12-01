@@ -3,6 +3,7 @@
     xmlns:mvc="sap.ui.core.mvc"
     xmlns="sap.m"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.ReleaseCriteriaDetail"
     displayBlock="true">
@@ -68,17 +69,17 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Applies To" required="true" labelFor="selAppliesTo"/>
-                                        <Select id="selAppliesTo" width="100%" change=".onFieldChange" forceSelection="false"
+                                        <mdm:SearchComboBox id="selAppliesTo" width="100%" selectionChange=".onFieldChange"
                                                 items="{path: '/MasterDataTypes', sorter: {path: 'sequence'}}">
                                             <core:Item key="{master_data_type_id}" text="{description}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                                     </VBox>
                                     <VBox>
                                         <Label text="Source Field" required="true" labelFor="selField"/>
-                                        <Select id="selField" width="100%" change=".onFieldChange" forceSelection="false"
+                                        <mdm:SearchComboBox id="selField" width="100%" selectionChange=".onFieldChange"
                                                 items="{path: '/FieldMasters', sorter: {path: 'field_id'}}">
-                                            <core:Item key="{field_id}" text="{field_id} — {description}"/>
-                                        </Select>
+                                            <core:Item key="{field_id}" text="{field_id} — {technical_name} — {description}"/>
+                                        </mdm:SearchComboBox>
 
                                     </VBox>
                                     <VBox>

@@ -7,16 +7,18 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
-    "sap/m/Button"
+    "sap/m/Button",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
-    JSONModel, MessageToast, MessageBox, ActionSheet, Button
-) {
+    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.BPRoles", {
 
         onInit: function () {
+            ListPaging.attach(this, "roleTable");
+
             var oUiModel = new JSONModel({
                 totalCount  : 0,
                 fieldCounts : {},
@@ -75,6 +77,7 @@ sap.ui.define([
         },
 
         _onRouteMatched: function () {
+            this.getOwnerComponent()._oReturnTo = null;   // a stale "back to field" must not outlive this list
             var oTable = this.byId("roleTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");
@@ -144,6 +147,7 @@ sap.ui.define([
                 aFilters.push(new Filter({
                     filters: [
                         new Filter({ path: "role_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ],
                     and: false
@@ -294,7 +298,8 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Role Name"          : oCtx.getProperty("role_id"),
+                        "BP Role ID"         : oCtx.getProperty("role_id"),
+                        "Technical Name"     : oCtx.getProperty("technical_name"),
                         "Description"        : oCtx.getProperty("description"),
                         "Master Data Type"   : this.formatScope(oCtx.getProperty("account_scope")),
                         "Initial BP Required": oCtx.getProperty("initial_bp_required") ? "Yes" : "No",

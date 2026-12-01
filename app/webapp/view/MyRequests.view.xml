@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     displayBlock="true">
 
     <f:DynamicPage id="myRequestsPage" fitContent="true"
@@ -30,8 +31,7 @@
                 <HBox alignItems="End" class="sapUiSmallMarginBeginEnd sapUiTinyMarginTopBottom" wrap="Wrap">
                     <VBox class="sapUiTinyMarginEnd">
                         <Label text="Status" labelFor="selStatus"/>
-                        <Select id="selStatus" width="12rem"
-                                forceSelection="false" change=".onFilterChange">
+                        <mdm:SearchComboBox id="selStatus" width="12rem" selectionChange=".onFilterChange">
                             <core:Item key="" text="All Statuses"/>
                             <core:Item key="DRAFT"       text="Draft"/>
                             <core:Item key="IN_APPROVAL" text="In Approval"/>
@@ -40,7 +40,7 @@
                             <core:Item key="POSTED"      text="Posted"/>
                             <core:Item key="POSTING_FAILED" text="Posting Failed"/>
                             <core:Item key="CANCELLED"   text="Cancelled"/>
-                        </Select>
+                        </mdm:SearchComboBox>
                     </VBox>
                     <VBox class="sapUiTinyMarginEnd">
                         <Label text="Type" labelFor="selType"/>
@@ -70,12 +70,12 @@
                        alternateRowColors="true"
                        sticky="ColumnHeaders"
                        class="sapMDMFormalTable"
-                       growing="true"
-                       growingThreshold="20"
                        fixedLayout="false"
                        busy="{view>/busy}"
                        items="{
                            path: '/ChangeRequests',
+                           startIndex: 0,
+                           length: 25,
                            sorter: { path: 'createdAt', descending: true },
                            parameters: {
                                $select: 'cr_id,request_type,scenario_code,bp_category_category_id,account_group_account_group_id,status,requester,priority,createdAt,submitted_at,posted_object_no,posting_error'
@@ -120,7 +120,7 @@
                                                ${status} === 'POSTING_FAILED' ? 'Error' : 'None'}"/>
                                     <!-- Why S/4HANA rejected the posting — full text in a dialog -->
                                     <Link text="View error"
-                                          visible="{= ${path: 'status', targetType: 'any'} === 'POSTING_FAILED' &amp;&amp; !!${path: 'posting_error', targetType: 'any'} }"
+                                          visible="{parts: ['status', 'posting_error'], formatter: '.formatPostingErrorVisible'}"
                                           tooltip="{posting_error}"
                                           press=".onPostingErrorPress"/>
                                 </VBox>
@@ -132,7 +132,7 @@
                                 <Button icon="{= ${status} === 'DRAFT' ? 'sap-icon://delete' : 'sap-icon://cancel'}"
                                         type="Transparent"
                                         tooltip="{= ${status} === 'DRAFT' ? 'Delete Draft' : 'Cancel Request'}"
-                                        visible="{= ['DRAFT', 'IN_APPROVAL', 'SENT_BACK'].indexOf(${path: 'status', targetType: 'any'}) >= 0 }"
+                                        visible="{= ${status} === 'DRAFT' || ${status} === 'IN_APPROVAL' || ${status} === 'SENT_BACK'}"
                                         press=".onDeleteRow"/>
                             </cells>
                         </ColumnListItem>

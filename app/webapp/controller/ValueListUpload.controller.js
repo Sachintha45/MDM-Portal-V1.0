@@ -13,6 +13,23 @@ sap.ui.define([
 
     return Controller.extend("mdm.portal.controller.ValueListUpload", Object.assign({}, ValueListEditHelper, {
 
+        // Value Lists: Value Tables and Value List Upload are two tabs of one section
+        onValueListTab: function (oEvent) {
+            var sKey = oEvent.getParameter("key");
+            var oRouter = this.getOwnerComponent().getRouter();
+            if (sKey && oRouter.getRoute(sKey)) { oRouter.navTo(sKey); }
+        },
+
+        // "Value Tables" button in the page header
+        onBackToValueTables: function () {
+            var oRouter = this.getOwnerComponent().getRouter();
+            if (this._sFromVT) {
+                oRouter.navTo("valueTableDetail", { valueTableId: encodeURIComponent(this._sFromVT) });
+            } else {
+                oRouter.navTo("valueTables");
+            }
+        },
+
         onInit: function () {
             this._oViewModel = new JSONModel({
                 busy: false,
@@ -29,8 +46,11 @@ sap.ui.define([
                 .getRoute("valueListUpload").attachPatternMatched(this._onRouteMatched, this);
         },
 
-        _onRouteMatched: function () {
-            this._loadSummary();
+        _onRouteMatched: function (oEvent) {
+            var q = oEvent && oEvent.getParameter("arguments")["?query"];
+            // remember which value table we came from so Back returns to it
+            this._sFromVT = q && q.vt ? String(q.vt) : "";
+            this._loadSummary(q && q.table ? String(q.table).toUpperCase() : undefined);
         },
 
         // ── Summary (one row per uploaded table) ─────────────────────
@@ -41,7 +61,7 @@ sap.ui.define([
             }).requestContexts(0, Infinity);
             // value tables whose Backend Table matches an uploaded table
             var pVT = oModel.bindList("/ValueTables", null, null, [], {
-                $select: "value_table_id,source_table"
+                $select: "value_table_id,technical_name,source_table"
             }).requestContexts(0, Infinity);
 
             this._oViewModel.setProperty("/busy", true);
@@ -50,7 +70,7 @@ sap.ui.define([
                 aRes[1].forEach(function (c) {
                     var t = (c.getProperty("source_table") || "").trim().toUpperCase();
                     if (!t) { return; }
-                    (mUsers[t] = mUsers[t] || []).push(c.getProperty("value_table_id"));
+                    (mUsers[t] = mUsers[t] || []).push(c.getProperty("value_table_id") + " (" + c.getProperty("technical_name") + ")");
                 });
                 var iRows = 0;
                 var aItems = aRes[0].map(function (c) {
@@ -172,11 +192,11 @@ sap.ui.define([
         onDownloadTemplate: function () {
             this._loadXlsx().then(function (X) {
                 var aoa = [
-                    ["Table", "Area", "Field Value 1", "Field Value 2", "Field Value 3", "Field Value 4", "Field Value 5"],
-                    ["TVSD", "BP", "A", "FT-Direct Cust (VAT)", "", "", ""],
-                    ["", "", "B", "FT-Direct C(Non VAT)", "", "", ""],
-                    ["TPRIO", "BP", "1", "Normal Priority", "", "", ""],
-                    ["", "", "2", "Medium Priority", "", "", ""]
+                    ["Table", "Area", "Input Field1", "Input Field2", "Input Field3", "OutputField1", "OutputField2"],
+                    ["TVSD", "BP", "A", "FT-Direct Cust (VAT)", "", "A", "FT-Direct Cust (VAT)"],
+                    ["", "", "B", "FT-Direct C(Non VAT)", "", "B", "FT-Direct C(Non VAT)"],
+                    ["TPRIO", "BP", "1", "Normal Priority", "", "1", "Normal Priority"],
+                    ["", "", "2", "Medium Priority", "", "2", "Medium Priority"]
                 ];
                 var ws = X.utils.aoa_to_sheet(aoa);
                 ws["!cols"] = [{ wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 34 }, { wch: 16 }, { wch: 16 }, { wch: 16 }];
@@ -227,11 +247,17 @@ sap.ui.define([
                     iHeader = r;
                     mCol.table = aNorm.indexOf("table");
                     mCol.area = aNorm.indexOf("area");
-                    for (var n = 1; n <= 5; n++) {
-                        var i = aNorm.indexOf("fieldvalue" + n);
-                        if (i < 0) { i = aNorm.indexOf("filledvalue" + n); }   // tolerate the typo in older sheets
-                        if (i >= 0) { mCol.fv[n - 1] = i; }
-                    }
+                    // Input Field1-3 -> column 1-3, OutputField1-2 -> column 4-5
+                    // (the older "Field Value 1-5" headings are still understood)
+                    var aNames = [["inputfield1", "fieldvalue1", "filledvalue1"], ["inputfield2", "fieldvalue2", "filledvalue2"],
+                                  ["inputfield3", "fieldvalue3", "filledvalue3"], ["outputfield1", "fieldvalue4", "filledvalue4"],
+                                  ["outputfield2", "fieldvalue5", "filledvalue5"]];
+                    aNames.forEach(function (aN, n) {
+                        for (var q = 0; q < aN.length; q++) {
+                            var i = aNorm.indexOf(aN[q]);
+                            if (i >= 0) { mCol.fv[n] = i; break; }
+                        }
+                    });
                 }
             }
 
@@ -267,7 +293,7 @@ sap.ui.define([
         _handleParsedRows: function (aRows, sFileName) {
             if (!aRows.length) {
                 MessageBox.warning("No data rows were found in \u201c" + sFileName + "\u201d.\n\n" +
-                    "Expected columns: Table, Area, Field Value 1 \u2013 5.");
+                    "Expected columns: Table, Area, Input Field1, Input Field2, Input Field3, OutputField1, OutputField2.");
                 return;
             }
             // Rows without any Table cannot be assigned to a value table.

@@ -3,6 +3,7 @@
     xmlns:mvc="sap.ui.core.mvc"
     xmlns="sap.m"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.CreateBp"
     displayBlock="true">
@@ -35,11 +36,11 @@
                 <HBox alignItems="End">
                     <VBox width="42%">
                         <Label text="BP Category" required="true" labelFor="selCategory"/>
-                        <Select id="selCategory" width="100%" forceSelection="false"
-                                selectedKey="{rt>/categoryId}" change=".onCategoryChange"
+                        <mdm:SearchComboBox id="selCategory" width="100%"
+                                selectedKey="{rt>/categoryId}" selectionChange=".onCategoryChange"
                                 items="{path: 'cat>/items'}">
                             <core:Item key="{cat>key}" text="{cat>text}"/>
-                        </Select>
+                        </mdm:SearchComboBox>
                     </VBox>
 
                     <VBox width="16%" alignItems="Center">

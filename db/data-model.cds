@@ -90,8 +90,14 @@ entity MasterDataType : managed {
         active              : Boolean               not null default true;
 }
 
+// IDs of FieldGroup, ValueTable, FieldMaster, BPRole and AccountGroup are generated on create
+// (prefix + running number, e.g. BPG001). technical_name holds the S/4HANA
+// reference. It is @mandatory rather than NOT NULL so the column can be added
+// to HANA tables that already contain rows.
+@assert.unique.technicalName: [technical_name]
 entity FieldGroup : managed {
-    key group_id            : String(100);
+    key group_id            : String(100);           // e.g. BPG001
+        technical_name      : String(100) @mandatory;
         parent_group_id     : Association to FieldGroup;
         master_data_type    : Association to MasterDataType not null;
         description         : String(100) not null;
@@ -100,15 +106,22 @@ entity FieldGroup : managed {
         active              : Boolean     not null default true;
 }
 
+// input_* and output_key_* name fields of the S/4HANA source table (key and
+// description); output_desc* are their labels. Uploaded rows (ValueListEntry)
+// are read by position, not through these names.
+@assert.unique.technicalName: [technical_name]
 entity ValueTable : managed {
-    key value_table_id  : String(100);
+    key value_table_id  : String(100);             // e.g. BT0001
+        technical_name  : String(100) @mandatory;  // S/4HANA name, e.g. TB003
         description     : String(100) not null;
         source_table    : String(60)  not null;
         input_1         : String(40);
         input_2         : String(40);
         input_3         : String(40);
-        output_key      : String(40)  not null;
-        output_desc     : String(40)  not null;
+        output_key_1    : String(40);    // key field, e.g. ROLE
+        output_desc1    : String(60);    // its label, e.g. BP Role
+        output_key_2    : String(40);    // description field, e.g. RLTITL
+        output_desc2    : String(60);    // its label, e.g. Role Description
         status          : ActiveStatus not null;
 }
 
@@ -138,8 +151,10 @@ entity ValidationRule : managed {
         error_message   : String(200) not null;
 }
 
+@assert.unique.technicalName: [technical_name]
 entity FieldMaster : managed {
-    key field_id        : String(40);
+    key field_id        : String(40);             // e.g. BPF001 – referenced by all other modules
+        technical_name  : String(40) @mandatory;  // S/4HANA field name, e.g. TITLE_MEDI
         description     : String(100)  not null;
         data_type       : DataType     not null;
         length          : Integer;
@@ -153,7 +168,27 @@ entity FieldMaster : managed {
         source_field    : String(40);
         active          : Boolean      not null default true;
         grid            : Boolean      not null default false;
-        grid_columns    : Composition of many GridColumn on grid_columns.field = $self;
+        grid_columns    : Composition of many GridColumn on grid_columns.field_field_id = $self.field_id;
+}
+
+// Values offered by a field whose display_type is DROPDOWN.
+entity FieldOption : managed {
+    key field_field_id : String(40) not null;   // FieldMaster.field_id
+    key option_key     : String(60);
+        option_text    : String(100) not null;
+        sequence       : Integer;
+}
+
+// Search Help wiring of a field whose display_type is SEARCH_HELP: every
+// input / output parameter of the chosen Value Table is assigned the
+// field that supplies / receives its value.
+entity FieldSearchHelpParam : managed {
+    key field_field_id : String(40) not null;   // FieldMaster.field_id
+    key direction      : String(3);             // IN | OUT
+    key param_name     : String(40);            // parameter of the Value Table
+        technical_name : String(40);            // S/4HANA name; defaults to the assigned field's technical_name
+        assigned_field : String(40);            // FieldMaster.field_id assigned to it
+        sequence       : Integer default 0;     // order within IN / OUT: 1st, 2nd, 3rd input; 1st = key, 2nd = description output
 }
 
 // Column definitions for a field whose display_type is maintained as a grid
@@ -161,7 +196,8 @@ entity FieldMaster : managed {
 // its own data_type/display_type/validation the same way FIELD_MASTER does
 // for a normal single-value field.
 entity GridColumn : managed {
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
     key column_name     : String(40);
         data_type       : DataType     not null;
         length          : Integer;
@@ -186,15 +222,18 @@ entity BPCategory : managed {
 
 entity BPCategoryField : managed {
     key category        : Association to BPCategory  not null;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         field_status    : FieldStatus not null;
         sequence        : Integer     not null;
         default_value   : String(200);
         multiple_values : Boolean     not null default false;
 }
 
+@assert.unique.technicalName: [technical_name]
 entity BPRole : managed {
-    key role_id             : String(10);
+    key role_id             : String(10);            // e.g. BPR001
+        technical_name      : String(10) @mandatory; // S/4HANA BP role, e.g. FLCU01
         description         : String(100) not null;
         master_data_type    : Association to MasterDataType not null;
         account_scope       : AccountScope not null default 'CUSTOMER';
@@ -208,7 +247,8 @@ entity BPRole : managed {
 
 entity BPRoleField : managed {
     key role            : Association to BPRole      not null;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         field_status    : FieldStatus not null;
         sequence        : Integer     not null;
         default_value   : String(200);
@@ -217,7 +257,8 @@ entity BPRoleField : managed {
 
 entity BPRolePrereqField : managed {
     key role            : Association to BPRole      not null;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         sequence        : Integer not null;
 }
 
@@ -227,8 +268,10 @@ entity BPRoleDependency : managed {
         auto_pull           : Boolean not null default true;
 }
 
+@assert.unique.technicalName: [technical_name]
 entity AccountGroup : managed {
-    key account_group_id    : String(10);
+    key account_group_id    : String(10);            // e.g. ACG001
+        technical_name      : String(10) @mandatory; // S/4HANA BP grouping, e.g. 0001
         description         : String(100)    not null;
         type                : AccountType    not null;
         number_range_id     : String(10)     not null;
@@ -240,7 +283,8 @@ entity AccountGroup : managed {
 
 entity AccountGroupField : managed {
     key account_group   : Association to AccountGroup  not null;
-    key field           : Association to FieldMaster   not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         field_status    : FieldStatus not null;
         sequence        : Integer     not null;
         default_value   : String(200);
@@ -322,7 +366,8 @@ entity StrategyCharacteristic : managed {
     key characteristic_id   : String(20);
     key master_data_type    : Association to MasterDataType not null;
         description         : String(100)     not null;
-        field               : Association to FieldMaster not null;
+        field_field_id      : String(40) not null;
+        field               : Association to FieldMaster on field.field_id = field_field_id;
         data_type           : StrategyDataType not null;
         active              : Boolean          not null default true;
         values              : Composition of many StrategyCharacteristicValue on values.characteristic = $self;
@@ -431,7 +476,8 @@ entity CRFieldValue : managed {
     key cr              : Association to CRHeader    not null;
     key role_id         : String(10);
     key instance_no     : Integer not null default 1;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
     // Grid-type fields only (FieldMaster.grid = true): column_name identifies
     // which GridColumn this value belongs to, and counter distinguishes rows
     // when the grid holds more than one row for the same field. Both are ''/0

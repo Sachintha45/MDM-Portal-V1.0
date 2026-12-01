@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mvc:View
+    xmlns:mvc="sap.ui.core.mvc"
+    xmlns="sap.m"
+    xmlns:f="sap.f"
+    controllerName="mdm.portal.controller.Placeholder"
+    displayBlock="true">
+
+    <f:DynamicPage fitContent="true" toggleHeaderOnTitleClick="false"
+                   class="sapUiSizeCondensed sapMDMFieldMasterPage">
+        <f:title>
+            <f:DynamicPageTitle>
+                <f:heading>
+                    <Title text="{view>/title}" level="H2" wrapping="false"/>
+                </f:heading>
+            </f:DynamicPageTitle>
+        </f:title>
+        <f:content>
+            <IllustratedMessage illustrationType="sapIllus-NoData"
+                                illustrationSize="Dialog"
+                                title="{view>/title}"
+                                description="Nothing here yet."/>
+        </f:content>
+    </f:DynamicPage>
+</mvc:View>

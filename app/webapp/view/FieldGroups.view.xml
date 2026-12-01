@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.FieldGroups"
     displayBlock="true">
@@ -100,11 +101,11 @@
                     <l:content>
                         <VBox>
                             <Label text="{i18n>col.parent}" labelFor="filterParent" design="Bold"/>
-                            <Select id="filterParent" width="100%"
-                                    change=".onFilterChange" forceSelection="false"
+                            <mdm:SearchComboBox id="filterParent" width="100%"
+                                    selectionChange=".onFilterChange"
                                     items="{path: 'filters>/parentGroups'}">
                                 <core:ListItem key="{filters>key}" text="{filters>text}"/>
-                            </Select>
+                            </mdm:SearchComboBox>
                         </VBox>
                     </l:content>
                     <l:content>
@@ -139,16 +140,15 @@
                     id="groupTable"
                     items="{
                         path: '/FieldGroups',
+                        startIndex: 0,
+                        length: 25,
                         parameters: {
                             $count: true,
                             $expand: 'master_data_type($select=master_data_type_id,description,object_class)',
-                            $select: 'group_id,description,icon,sequence,active,master_data_type_master_data_type_id,parent_group_id_group_id,master_data_type',
+                            $select: 'group_id,technical_name,description,icon,sequence,active,master_data_type_master_data_type_id,parent_group_id_group_id,master_data_type',
                             $orderby: 'sequence asc,group_id asc'
                         }
                     }"
-                    growing="true"
-                    growingThreshold="50"
-                    growingScrollToLoad="true"
                     noDataText="No field groups found"
                     mode="MultiSelect"
                     fixedLayout="true"
@@ -188,7 +188,10 @@
 
                     <columns>
                         <Column id="colGroupId"    width="8rem"  vAlign="Middle" importance="High">
-                            <Label text="{i18n>col.groupName}" design="Bold"/>
+                            <Label text="Field Group ID" design="Bold"/>
+                        </Column>
+                        <Column id="colTechnicalName" width="12rem" vAlign="Middle" importance="High">
+                            <Label text="Technical Name" design="Bold"/>
                         </Column>
                         <Column id="colDescription" width="auto" vAlign="Middle" importance="High">
                             <Label text="{i18n>col.description}" design="Bold"/>
@@ -222,6 +225,8 @@
                             <cells>
 
                                 <Link text="{group_id}" press=".onGroupLinkPress" wrapping="false"/>
+
+                                <Text text="{technical_name}" wrapping="false"/>
 
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
 

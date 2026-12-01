@@ -84,13 +84,14 @@
                 <Table id="catTable"
                     items="{
                         path: '/BPCategories',
+                        startIndex: 0,
+                        length: 25,
                         parameters: {
                             $count: true,
                             $select: 'category_id,description,icon,sequence,active',
                             $orderby: 'sequence asc,category_id asc'
                         }
                     }"
-                    growing="true" growingThreshold="50"
                     noDataText="No BP categories found"
                     fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"

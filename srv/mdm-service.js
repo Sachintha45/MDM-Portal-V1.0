@@ -1514,18 +1514,76 @@ class MDMPortalService extends cds.ApplicationService {
             try {
                 const o = Array.isArray(data) ? data[0] : data;
                 if (!o || !o.field_id) { return; }
-                const aRow = await cds.db.read('mdm.portal.FieldMaster').where({ field_id: o.field_id });
+                const aRow = await cds.db.read('mdm.portal.FieldMaster')
+                    .where({ field_id: o.field_id });
                 await logGroupAssignments(null, aRow && aRow[0], req.user?.id || 'system');
             } catch (e) { console.error('[audit] field-group assignment (create):', e.message); }
         });
         this.after('UPDATE', 'FieldMasters', async (data, req) => {
             try {
                 const o = Array.isArray(data) ? data[0] : data;
-                const sId = (o && o.field_id) || req._auditKey;
-                if (!sId) { return; }
-                const aRow = await cds.db.read('mdm.portal.FieldMaster').where({ field_id: sId });
+                const sFieldId = (o && o.field_id) || req._auditKey;
+                if (!sFieldId) { return; }
+                const aRow = await cds.db.read('mdm.portal.FieldMaster').where({ field_id: sFieldId });
                 await logGroupAssignments(req._auditBefore || null, aRow && aRow[0], req.user?.id || 'system');
             } catch (e) { console.error('[audit] field-group assignment (update):', e.message); }
+        });
+
+        // ── Field Master change log: record BP role assignments (Usage tab) ──
+        // Assigning a field to a BP role / removing / changing it is saved on the
+        // role-field link, not on the field itself, so it never reached the
+        // field's Change Log. Write a matching entry under the field.
+        const roleLinkKey = (req, o) => {
+            const p0 = req.params && req.params[0];
+            const src = (p0 && typeof p0 === 'object') ? p0 : {};
+            return {
+                role_role_id: (o && o.role_role_id) || src.role_role_id || (req.data && req.data.role_role_id),
+                field_field_id: (o && o.field_field_id) || src.field_field_id || (req.data && req.data.field_field_id)
+            };
+        };
+        const roleLinkRead = async (k) => {
+            if (!k.role_role_id || !k.field_field_id) { return null; }
+            const a = await cds.db.read('mdm.portal.BPRoleField').where(k);
+            return a && a[0] ? a[0] : null;
+        };
+        // keys carry the role, so an edit still says which role it was about
+        const roleLinkText = (r) => ({
+            [`${r.role_role_id} field_status`]: r.field_status,
+            [`${r.role_role_id} sequence`]: r.sequence
+        });
+        this.after('CREATE', 'BPRoleFields', async (data, req) => {
+            try {
+                const o = Array.isArray(data) ? data[0] : data;
+                const row = await roleLinkRead(roleLinkKey(req, o));
+                if (!row) { return; }
+                await this.createAuditLog('FieldMaster', row.field_field_id, 'UPDATE',
+                    req.user?.id || 'system', null, { role_assigned: row.role_role_id, field_status: row.field_status, sequence: row.sequence });
+            } catch (e) { console.error('[audit] role assignment (create):', e.message); }
+        });
+        this.before('UPDATE', 'BPRoleFields', async (req) => {
+            try { req._roleLinkBefore = await roleLinkRead(roleLinkKey(req)); } catch (e) { /* no before image */ }
+        });
+        this.after('UPDATE', 'BPRoleFields', async (data, req) => {
+            try {
+                const o = Array.isArray(data) ? data[0] : data;
+                const k = roleLinkKey(req, o);
+                const row = await roleLinkRead(k);
+                if (!row) { return; }
+                await this.createAuditLog('FieldMaster', row.field_field_id, 'UPDATE',
+                    req.user?.id || 'system',
+                    req._roleLinkBefore ? roleLinkText(req._roleLinkBefore) : null, roleLinkText(row));
+            } catch (e) { console.error('[audit] role assignment (update):', e.message); }
+        });
+        this.before('DELETE', 'BPRoleFields', async (req) => {
+            try { req._roleLinkBefore = await roleLinkRead(roleLinkKey(req)); } catch (e) { /* no before image */ }
+        });
+        this.after('DELETE', 'BPRoleFields', async (data, req) => {
+            try {
+                const b = req._roleLinkBefore;
+                if (!b) { return; }
+                await this.createAuditLog('FieldMaster', b.field_field_id, 'UPDATE',
+                    req.user?.id || 'system', { role_removed: b.role_role_id, field_status: b.field_status, sequence: b.sequence }, null);
+            } catch (e) { console.error('[audit] role assignment (delete):', e.message); }
         });
 
         // ── Block deleting a Validation Rule that is still linked to fields ──
@@ -1565,6 +1623,10 @@ class MDMPortalService extends cds.ApplicationService {
                     `Field "${sFieldId}" is assigned to BP role(s): ${aRoles.join(', ')}. ` +
                     `Please remove it from those roles first, then delete it.`);
             }
+
+            // dropdown values and search help wiring belong to the field
+            await DELETE.from('mdm.portal.FieldOption').where({ field_field_id: sFieldId });
+            await DELETE.from('mdm.portal.FieldSearchHelpParam').where({ field_field_id: sFieldId });
         });
 
         function auditKeyFields(cfg) {
@@ -2024,6 +2086,143 @@ class MDMPortalService extends cds.ApplicationService {
                 const sReason = integration.extractS4Error(err);
                 console.error(`[s4] GetBPRoleInstances ${bp_number}/${role_id} failed:`, sReason);
                 return req.error(502, `Reading role ${role_id} data of Business Partner ${bp_number} from S/4HANA failed: ${sReason}`);
+            }
+        });
+
+        // =====================================================================
+        //  GENERATED IDS — FieldMaster, FieldGroup, BPRole, AccountGroup, ValueTable
+        //  ID = prefix + running number of at least 3 digits (BPF001, BPG001,
+        //  ACG001), or 4 for value tables (BT0001). The next number is the highest stored one + 1, per prefix.
+        //  The prefix of a field / field group / role comes from its master data
+        //  type (Business Partner → BPF / BPG / BPR, Material → MTF / MTG / MTR,
+        //  other → first 2 letters + F / G / R). Without one it is FLD / FLG / ROL.
+        //  technical_name holds the S/4HANA reference and is unique.
+        // =====================================================================
+        const prefixFor = (sObjClass, sSuffix, sFallback) => {
+            const c = String(sObjClass || '').toUpperCase().replace(/[^A-Z]/g, '');
+            if (!c) { return sFallback; }
+            if (/^(BP|BUSINESSPARTNER)/.test(c)) { return 'BP' + sSuffix; }
+            if (/^MATERIAL/.test(c))             { return 'MT' + sSuffix; }
+            return c.slice(0, 2) + sSuffix;
+        };
+        const loadObjectClasses = async () => {
+            const aMdt = await SELECT.from('mdm.portal.MasterDataType')
+                .columns('master_data_type_id', 'object_class');
+            const mCls = {};
+            aMdt.forEach(m => { mCls[m.master_data_type_id] = m.object_class; });
+            return (sMdt) => mCls[sMdt] || sMdt;
+        };
+
+        const GENERATED_IDS = [
+            {
+                entity: 'FieldMasters', table: 'mdm.portal.FieldMaster', key: 'field_id', label: 'Field ID',
+                prefixes: async () => {
+                    const objectClass = await loadObjectClasses();
+                    const aGrp = await SELECT.from('mdm.portal.FieldGroup')
+                        .columns('group_id', 'master_data_type_master_data_type_id');
+                    const mGrp = {};
+                    aGrp.forEach(g => { mGrp[g.group_id] = g.master_data_type_master_data_type_id; });
+                    return (o) => prefixFor(objectClass(mGrp[o.main_group_group_id]), 'F', 'FLD');
+                }
+            },
+            {
+                entity: 'FieldGroups', table: 'mdm.portal.FieldGroup', key: 'group_id', label: 'Field Group ID',
+                prefixes: async () => {
+                    const objectClass = await loadObjectClasses();
+                    return (o) => prefixFor(objectClass(o.master_data_type_master_data_type_id), 'G', 'FLG');
+                }
+            },
+            {
+                entity: 'BPRoles', table: 'mdm.portal.BPRole', key: 'role_id', label: 'BP Role ID',
+                prefixes: async () => {
+                    const objectClass = await loadObjectClasses();
+                    return (o) => prefixFor(objectClass(o.master_data_type_master_data_type_id), 'R', 'ROL');
+                }
+            },
+            {
+                entity: 'AccountGroups', table: 'mdm.portal.AccountGroup', key: 'account_group_id', label: 'Account Group ID',
+                prefixes: async () => () => 'ACG'
+            },
+            {
+                entity: 'ValueTables', table: 'mdm.portal.ValueTable', key: 'value_table_id', label: 'Value Table ID',
+                digits: 4,
+                prefixes: async () => () => 'BT'
+            }
+        ];
+
+        GENERATED_IDS.forEach(({ entity, table, key, label, prefixes, digits = 3 }) => {
+            const oIdFormat = new RegExp(`^[A-Z]+\\d{${digits},}$`);
+            this.before('CREATE', entity, async (req) => {
+                const aData = Array.isArray(req.data) ? req.data : [req.data];
+                for (const o of aData) {
+                    if (typeof o.technical_name === 'string') { o.technical_name = o.technical_name.trim(); }
+                    if (o.technical_name) {
+                        const oDup = await SELECT.one.from(table).columns(key)
+                            .where({ technical_name: o.technical_name });
+                        if (oDup) {
+                            return req.reject(409, `Technical Name "${o.technical_name}" already exists (${label} ${oDup[key]}).`);
+                        }
+                    }
+                    // an ID supplied by the caller (e.g. a bulk upload) is kept,
+                    // as long as it follows the numbering format
+                    if (o[key]) {
+                        if (!oIdFormat.test(o[key])) {
+                            return req.reject(400, `${label} "${o[key]}" must be letters followed by at least ${digits} digits. Leave it empty to have it generated.`);
+                        }
+                        const oDupId = await SELECT.one.from(table).columns('technical_name').where({ [key]: o[key] });
+                        if (oDupId) {
+                            return req.reject(409, `${label} "${o[key]}" is already used by ${oDupId.technical_name}.`);
+                        }
+                    }
+                }
+                if (aData.every(o => o[key])) { return; }
+
+                const prefixOf = await prefixes();
+                const mCnt = {};
+                const count = (sId) => {
+                    const x = /^([A-Z]+)(\d+)$/.exec(sId || '');
+                    if (x) { mCnt[x[1]] = Math.max(mCnt[x[1]] || 0, parseInt(x[2], 10)); }
+                };
+                (await SELECT.from(table).columns(key)).forEach(r => count(r[key]));
+                aData.forEach(o => count(o[key]));
+                aData.filter(o => !o[key]).forEach(o => {
+                    const sPre = prefixOf(o);
+                    mCnt[sPre] = (mCnt[sPre] || 0) + 1;
+                    o[key] = sPre + String(mCnt[sPre]).padStart(digits, '0');
+                });
+            });
+
+            // technical_name can be changed later, but must stay unique
+            this.before('UPDATE', entity, async (req) => {
+                const o = req.data;
+                if (typeof o.technical_name !== 'string') { return; }
+                o.technical_name = o.technical_name.trim();
+                if (!o.technical_name) {
+                    return req.reject(400, 'Technical Name is required.');
+                }
+                const oDup = await SELECT.one.from(table).columns(key)
+                    .where({ technical_name: o.technical_name, [key]: { '!=': o[key] } });
+                if (oDup) {
+                    return req.reject(409, `Technical Name "${o.technical_name}" already exists (${label} ${oDup[key]}).`);
+                }
+            });
+        });
+
+        // FieldSearchHelpParam keeps a copy of the assigned field's name
+        this.after('UPDATE', 'FieldMasters', async (_, req) => {
+            const { field_id, technical_name } = req.data;
+            if (!field_id || !technical_name) { return; }
+            await UPDATE('mdm.portal.FieldSearchHelpParam').set({ technical_name })
+                .where({ assigned_field: field_id });
+        });
+
+        this.before('CREATE', 'FieldSearchHelpParams', async (req) => {
+            const aData = Array.isArray(req.data) ? req.data : [req.data];
+            for (const o of aData) {
+                if (o.technical_name) { continue; }
+                const oField = o.assigned_field && await SELECT.one.from('mdm.portal.FieldMaster')
+                    .columns('technical_name').where({ field_id: o.assigned_field });
+                o.technical_name = (oField && oField.technical_name) || o.param_name;
             }
         });
 

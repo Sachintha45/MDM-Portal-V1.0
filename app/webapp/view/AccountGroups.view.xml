@@ -88,13 +88,14 @@
                 <Table id="agTable"
                     items="{
                         path: '/AccountGroups',
+                        startIndex: 0,
+                        length: 25,
                         parameters: {
                             $count: true,
-                            $select: 'account_group_id,description,type,number_range_id,assignment_mode,one_time,active',
+                            $select: 'account_group_id,technical_name,description,type,number_range_id,assignment_mode,one_time,active',
                             $orderby: 'account_group_id asc'
                         }
                     }"
-                    growing="true" growingThreshold="50" growingScrollToLoad="true"
                     noDataText="No account groups found"
                     mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"
@@ -119,7 +120,9 @@
 
                     <columns>
                         <Column id="colId"       width="8rem"  vAlign="Middle" importance="High">
-                            <Label text="Account Group" design="Bold"/></Column>
+                            <Label text="Account Group ID" design="Bold"/></Column>
+                        <Column id="colTechnicalName" width="8rem" vAlign="Middle" importance="High">
+                            <Label text="Technical Name" design="Bold"/></Column>
                         <Column id="colDesc"     width="11rem" vAlign="Middle" importance="High">
                             <Label text="Description" design="Bold"/></Column>
                         <Column id="colType"     width="7rem"  vAlign="Middle" importance="Medium">
@@ -137,6 +140,7 @@
                         <ColumnListItem type="Active" press=".onRowPress">
                             <cells>
                                 <Link text="{account_group_id}" press=".onLinkPress" wrapping="false"/>
+                                <Text text="{technical_name}" wrapping="false"/>
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
                                 <ObjectStatus text="{path: 'type', formatter: '.formatType'}" state="None"/>
                                 <Text text="{path: 'assignment_mode', formatter: '.formatNumberRange'}" wrapping="false"/>

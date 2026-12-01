@@ -28,6 +28,7 @@
                        fixedLayout="true" alternateRowColors="true">
                     <columns>
                         <Column width="7rem"><Text text="Role ID"/></Column>
+                        <Column width="8rem"><Text text="Technical Name"/></Column>
                         <Column><Text text="Description"/></Column>
                         <Column width="9rem"><Text text="Master Data Type"/></Column>
                     </columns>
@@ -35,6 +36,7 @@
                         <ColumnListItem>
                             <cells>
                                 <Text text="{rdlg>role_id}" wrapping="false"/>
+                                <Text text="{rdlg>technical_name}" wrapping="false"/>
                                 <Text text="{rdlg>description}" wrapping="false"/>
                                 <Text text="{rdlg>mdt}" wrapping="false"/>
                             </cells>
