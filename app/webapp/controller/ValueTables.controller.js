@@ -5,117 +5,70 @@ sap.ui.define([
     "sap/ui/model/json/JSONModel",
     "sap/m/MessageToast",
     "sap/m/MessageBox",
-    "sap/m/ActionSheet",
-    "sap/m/Button",
     "mdm/portal/util/ColumnSettings",
     "mdm/portal/util/ListPaging",
-    "sap/ui/model/Sorter"
+    "mdm/portal/util/ValueTableIO",
+    "sap/ui/core/format/DateFormat"
 ], function (
     Controller, Filter, FilterOperator,
-    JSONModel, MessageToast, MessageBox, ActionSheet, Button,
-    ColumnSettings, ListPaging, Sorter) {
+    JSONModel, MessageToast, MessageBox,
+    ColumnSettings, ListPaging, ValueTableIO, DateFormat) {
     "use strict";
 
+    // Value Tables list (Screen Setup > Value Tables)
     return Controller.extend("mdm.portal.controller.ValueTables", {
 
-        // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
             ListPaging.attach(this, "valueTable");
+            this.getView().setModel(new JSONModel({ totalCount: 0 }), "ui");
 
-            var oUiModel = new JSONModel({
-                totalCount  : 0,
-                usedByCounts: {}    // { valueTableId: fieldCount }
-            });
-            this.getView().setModel(oUiModel, "ui");
-
-            // Pre-load how many fields use each value table
-            this._loadUsedByCounts();
-
-            var oRouter = this.getOwnerComponent().getRouter();
-            oRouter.getRoute("valueTables").attachPatternMatched(this._onRouteMatched, this);
+            this.getOwnerComponent().getRouter().getRoute("valueTables")
+                .attachPatternMatched(this._onRouteMatched, this);
 
             this._oColumnSettings = ColumnSettings(this, {
-                storageKey: "mdmportal.valueTables.columnVisibility.v2",
+                storageKey: "mdmportal.valueTables.columnVisibility.v6",
                 columns: [
-                    { id: "colTechnicalName", label: "Technical Name" },
                     { id: "colDescription", label: "Description" },
-                    { id: "colSourceTable", label: "Backend Table" },
-                    { id: "colInput1",      label: "Input 1" },
-                    { id: "colInput2",      label: "Input 2" },
-                    { id: "colInput3",      label: "Input 3" },
-                    { id: "colOutputKey1",  label: "Output Key 1" },
-                    { id: "colOutputDesc1", label: "Output Description 1", defaultHidden: true },
-                    { id: "colOutputKey2",  label: "Output Key 2" },
-                    { id: "colOutputDesc2", label: "Output Description 2", defaultHidden: true },
-                    { id: "colUsedBy",      label: "Used By" },
-                    { id: "colStatus",      label: "Status" }
+                    { id: "colBackend",     label: "Backend Table" },
+                    { id: "colSource",      label: "Source", defaultHidden: true },
+                    { id: "colSearchHelps", label: "Search Helps", defaultHidden: true },
+                    { id: "colLoaded",      label: "Last Upload" },
+                    { id: "colActive",      label: "Active" }
                 ]
             });
             this._oColumnSettings.init();
         },
 
-        onColumnSettings: function () {
-            this._oColumnSettings.open();
+        // Date and time of the last values upload; a dash when nothing was uploaded yet
+        fmtUpload: function (sTs) {
+            if (!sTs) { return "\u2014"; }
+            return DateFormat.getDateTimeInstance({ style: "medium" }).format(new Date(sTs));
         },
 
-        // ── Used-by counts (fields per value table) ──────────────────
-        _loadUsedByCounts: function () {
-            var oModel   = this.getOwnerComponent().getModel();
-            var oUiModel = this.getView().getModel("ui");
-            oModel.bindList("/FieldMasters", null, null, null, {
-                $select: "field_id,value_table_value_table_id"
-            }).requestContexts(0, Infinity).then(function (aCtx) {
-                var oCounts = {};
-                aCtx.forEach(function (c) {
-                    var sVt = c.getProperty("value_table_value_table_id");
-                    if (sVt) { oCounts[sVt] = (oCounts[sVt] || 0) + 1; }
-                });
-                oUiModel.setProperty("/usedByCounts", oCounts);
-            }).catch(function () {
-                // decorative — ignore errors
-            });
-        },
+        onColumnSettings: function () { this._oColumnSettings.open(); },
 
         _onRouteMatched: function () {
-            var oTable = this.byId("valueTable");
-            if (!oTable) { return; }
-            var oBinding = oTable.getBinding("items");
+            var oBinding = this.byId("valueTable") && this.byId("valueTable").getBinding("items");
             if (oBinding) {
                 oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
-                // Re-read so edits made on the detail page show on return
-                oBinding.refresh();
+                oBinding.refresh();   // show edits made on the detail page
             } else {
                 this.getView().attachEventOnce("afterRendering", function () {
                     var oB = this.byId("valueTable").getBinding("items");
-                    if (oB) {
-                        oB.attachEventOnce("dataReceived", this._onDataReceived, this);
-                    }
+                    if (oB) { oB.attachEventOnce("dataReceived", this._onDataReceived, this); }
                 }, this);
             }
         },
 
-        // ── Data received — counts ───────────────────────────────────
         _onDataReceived: function () {
             var oBinding = this.byId("valueTable").getBinding("items");
-            if (!oBinding) { return; }
-
-            var oHeaderCtx = oBinding.getHeaderContext && oBinding.getHeaderContext();
+            var oHeaderCtx = oBinding && oBinding.getHeaderContext && oBinding.getHeaderContext();
             if (oHeaderCtx) {
                 oHeaderCtx.requestProperty("$count").then(function (iTotal) {
                     this.byId("tableTitle").setText("Value Tables (" + (iTotal || 0) + ")");
                     this.getView().getModel("ui").setProperty("/totalCount", iTotal || 0);
                 }.bind(this));
             }
-            // Refresh used-by counts (a field's value-table link may have changed)
-            this._loadUsedByCounts();
-        },
-
-        // ── Formatter: "Used By" count text ──────────────────────────
-        formatUsedBy: function (sVtId, oCounts) {
-            if (!sVtId || !oCounts) { return "\u2014"; }
-            var iCount = oCounts[sVtId];
-            if (iCount === undefined || iCount === null) { return "\u2014"; }
-            return iCount + " field" + (iCount === 1 ? "" : "s");
         },
 
         // ── Filters ──────────────────────────────────────────────────
@@ -125,40 +78,32 @@ sap.ui.define([
 
         _applyFilters: function () {
             var sSearch = this.byId("filterSearch").getValue();
-            var sSource = this.byId("filterSourceTable").getValue();
-            var sStatus = this.byId("filterStatus").getSelectedKey();
-
+            var sSource = this.byId("filterSource").getSelectedKey();
+            var sBackend = this.byId("filterBackend").getValue();
+            var sActive = this.byId("filterActive").getSelectedKey();
             var aFilters = [];
-
             if (sSearch) {
                 aFilters.push(new Filter({
                     filters: [
                         new Filter({ path: "value_table_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
-                        new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
-                    ],
-                    and: false
+                    ], and: false
                 }));
             }
-            if (sSource) {
-                aFilters.push(new Filter({ path: "source_table", operator: FilterOperator.Contains, value1: sSource, caseSensitive: false }));
-            }
-            if (sStatus) {
-                aFilters.push(new Filter("status", FilterOperator.EQ, sStatus));
-            }
-
+            if (sSource) { aFilters.push(new Filter("source", FilterOperator.EQ, sSource)); }
+            if (sBackend) { aFilters.push(new Filter({ path: "backend_table", operator: FilterOperator.Contains, value1: sBackend, caseSensitive: false })); }
+            if (sActive) { aFilters.push(new Filter("is_active", FilterOperator.EQ, sActive === "true")); }
             var oBinding = this.byId("valueTable").getBinding("items");
             if (!oBinding) { return; }
-            oBinding.filter(
-                aFilters.length ? [new Filter({ filters: aFilters, and: true })] : []
-            );
+            oBinding.filter(aFilters.length ? [new Filter({ filters: aFilters, and: true })] : []);
             oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
         },
 
         onClearFilters: function () {
             this.byId("filterSearch").setValue("");
-            this.byId("filterSourceTable").setValue("");
-            this.byId("filterStatus").setSelectedKey("");
+            this.byId("filterSource").setSelectedKey("");
+            this.byId("filterBackend").setValue("");
+            this.byId("filterActive").setSelectedKey("");
             var oBinding = this.byId("valueTable").getBinding("items");
             if (oBinding) {
                 oBinding.filter([]);
@@ -166,175 +111,120 @@ sap.ui.define([
             }
         },
 
-        // ── Multi-select toolbar ─────────────────────────────────────
-        // Clear the checked rows after a bulk action and hide the bulk buttons.
-        _clearSelection: function (bRefresh) {
-            var oTable = this.byId("valueTable");
-            oTable.removeSelections(true);
-            this.onSelectionChange();
-            if (bRefresh) {
-                var oBinding = oTable.getBinding("items");
-                if (oBinding) { oBinding.refresh(); }
-            }
-        },
-
-        // Items that are still inactive (already-active rows are ignored by Activate).
-        _getInactive: function (aItems) {
-            return aItems.filter(function (oItem) {
-                var oCtx = oItem.getBindingContext();
-                if (!oCtx) { return false; }
-                var v = oCtx.getProperty("status");
-                var bActive = typeof v === "string"
-                    ? ["active", "true", "yes", "1", "x"].indexOf(v.trim().toLowerCase()) > -1
-                    : (v === true || v === 1);
-                return !bActive;
+        // ── Selection / bulk actions ─────────────────────────────────
+        // The list reads the read-only overview; changes go to the ValueTables entity.
+        _selectedIds: function () {
+            return this.byId("valueTable").getSelectedItems().map(function (o) {
+                return o.getBindingContext().getProperty("value_table_id");
             });
         },
 
         onSelectionChange: function () {
-            var bHas = this.byId("valueTable").getSelectedItems().length > 0;
-            this.byId("bulkActivateBtn").setVisible(this._getInactive(this.byId("valueTable").getSelectedItems()).length > 0);
-            this.byId("bulkDeleteBtn").setVisible(bHas);
-            this.byId("bulkSeparator").setVisible(bHas);
+            var aItems = this.byId("valueTable").getSelectedItems();
+            var bAny = aItems.length > 0;
+            var fn = function (b) { return aItems.some(function (o) { return o.getBindingContext().getProperty("is_active") === b; }); };
+            this.byId("bulkActivateBtn").setVisible(fn(false));
+            this.byId("bulkDeactivateBtn").setVisible(fn(true));
+            this.byId("bulkDeleteBtn").setVisible(bAny);
+            this.byId("bulkSeparator").setVisible(bAny);
         },
 
-        onBulkActivate: function () {
-            var that = this;
-            var aSelected = this.byId("valueTable").getSelectedItems();
-            if (!aSelected.length) { return; }
-            // leave out rows that are already active
-            aSelected = this._getInactive(aSelected);
-            if (!aSelected.length) { MessageToast.show("The selected value table(s) are already active."); return; }
-            MessageBox.confirm("Activate " + aSelected.length + " value table(s)?", {
-                title  : "Confirm Activation",
-                onClose: function (sAction) {
-                    if (sAction === MessageBox.Action.OK) {
-                        var aPromises = aSelected.map(function (oItem) {
-                            return oItem.getBindingContext().setProperty("status", "ACTIVE");
-                        });
-                        Promise.all(aPromises)
-                            .then(function () {
-                                return this.getOwnerComponent().getModel().submitBatch("$auto");
-                            }.bind(this))
-                            .then(function () { MessageToast.show("Activated successfully."); that._clearSelection(true); })
-                            .catch(function (e) { MessageBox.error("Activation failed: " + e.message); });
-                    }
-                }.bind(this)
-            });
+        _clearSelection: function () {
+            var oTable = this.byId("valueTable");
+            oTable.removeSelections(true);
+            this.onSelectionChange();
+            var oB = oTable.getBinding("items");
+            if (oB) { oB.refresh(); }
+        },
+
+        _patchEach: function (aIds, oData) {
+            var oModel = this.getOwnerComponent().getModel();
+            return Promise.all(aIds.map(function (sId) {
+                var oB = oModel.bindContext("/ValueTables('" + sId + "')", null, { $$updateGroupId: "$direct" });
+                return oB.requestObject().then(function () {
+                    var oCtx = oB.getBoundContext();
+                    return Promise.all(Object.keys(oData).map(function (k) { return oCtx.setProperty(k, oData[k]); }));
+                });
+            }));
+        },
+
+        onBulkActive: function () { this._setActive(true); },
+        onBulkInactive: function () { this._setActive(false); },
+
+        _setActive: function (bActive) {
+            var aIds = this._selectedIds();
+            if (!aIds.length) { return; }
+            var oModel = this.getOwnerComponent().getModel();
+            var fnRun = function () {
+                this._patchEach(aIds, { is_active: bActive })
+                    .then(function () { MessageToast.show(aIds.length + " value table(s) " + (bActive ? "activated." : "deactivated.")); this._clearSelection(); }.bind(this))
+                    .catch(function (e) { MessageBox.error("Failed: " + e.message); });
+            }.bind(this);
+            if (bActive) { fnRun(); return; }
+            // Warn when the value table is still used by search helps
+            var aF = aIds.map(function (s) { return new Filter("value_table_id", FilterOperator.EQ, s); });
+            oModel.bindList("/SearchHelpOverview", null, null, [new Filter({ filters: aF, and: false })], { $$groupId: "$direct" })
+                .requestContexts(0, 200).then(function (aCtx) {
+                    if (!aCtx.length) { fnRun(); return; }
+                    var aTxt = aCtx.map(function (c) { return c.getProperty("search_help_id") + " (" + c.getProperty("field_count") + " screen field(s))"; });
+                    MessageBox.warning("The selected value table(s) are still used by search help:\n\n" + aTxt.join("\n") + "\n\nDeactivate anyway?", {
+                        actions: ["Deactivate", MessageBox.Action.CANCEL],
+                        onClose: function (s) { if (s === "Deactivate") { fnRun(); } }
+                    });
+                }).catch(fnRun);
         },
 
         onBulkDelete: function () {
-            var that = this;
-            var aSelected = this.byId("valueTable").getSelectedItems();
-            if (!aSelected.length) { return; }
-            MessageBox.confirm("Delete " + aSelected.length + " value table(s)? This cannot be undone.", {
-                title  : "Confirm Deletion",
+            var aIds = this._selectedIds();
+            if (!aIds.length) { return; }
+            MessageBox.confirm("Delete " + aIds.length + " value table(s) with all their values? This cannot be undone.", {
+                title: "Confirm Deletion",
                 onClose: function (sAction) {
-                    if (sAction === MessageBox.Action.OK) {
-                        var aPromises = aSelected.map(function (oItem) {
-                            return oItem.getBindingContext().delete("$auto");
-                        });
-                        Promise.all(aPromises)
-                            .then(function () { MessageToast.show("Deleted successfully."); that._clearSelection(); })
-                            .catch(function (e) { MessageBox.error("Delete failed: " + e.message); });
-                    }
+                    if (sAction !== MessageBox.Action.OK) { return; }
+                    var oModel = this.getOwnerComponent().getModel();
+                    Promise.all(aIds.map(function (sId) {
+                        var oB = oModel.bindContext("/ValueTables('" + sId + "')", null, { $$updateGroupId: "$direct" });
+                        return oB.requestObject().then(function () { return oB.getBoundContext().delete("$direct"); });
+                    })).then(function () { MessageToast.show("Deleted successfully."); this._clearSelection(); }.bind(this))
+                        .catch(function (e) { MessageBox.error("Delete failed: " + e.message); this._clearSelection(); }.bind(this));
                 }.bind(this)
             });
         },
 
-        // ── Row context menu ─────────────────────────────────────────
-        onRowMenuPress: function (oEvent) {
-            var oButton = oEvent.getSource();
-            var oCtx    = oButton.getBindingContext();
-
-            if (!this._oActionSheet) {
-                this._oActionSheet = new ActionSheet({
-                    buttons: [
-                        new Button({ text: "Edit",       icon: "sap-icon://edit",    press: this._onMenuEdit.bind(this) }),
-                        new Button({ text: "Duplicate",  icon: "sap-icon://copy",    press: function () { MessageToast.show("Duplicate — coming soon"); } }),
-                        new Button({ text: "Deactivate", icon: "sap-icon://decline", press: this._onMenuDeactivate.bind(this) })
-                    ]
-                });
-                this.getView().addDependent(this._oActionSheet);
-            }
-            this._oMenuCtx = oCtx;
-            this._oActionSheet.openBy(oButton);
-        },
-
-        _onMenuEdit: function () {
-            var sId = this._oMenuCtx.getProperty("value_table_id");
-            this.getOwnerComponent().getRouter().navTo("valueTableDetail", {
-                valueTableId: encodeURIComponent(sId.toLowerCase())
-            });
-        },
-
-        _onMenuDeactivate: function () {
-            this._oMenuCtx.setProperty("status", "INACTIVE");
-            this.getOwnerComponent().getModel().submitBatch("$auto")
-                .then(function () { MessageToast.show("Value table deactivated."); })
-                .catch(function (e) { MessageBox.error("Failed: " + e.message); });
-        },
-
         // ── Navigation ───────────────────────────────────────────────
-        onLinkPress: function (oEvent) {
-            var sId = oEvent.getSource().getBindingContext().getProperty("value_table_id");
-            this.getOwnerComponent().getRouter().navTo("valueTableDetail", {
-                valueTableId: encodeURIComponent(sId.toLowerCase())
-            });
+        _open: function (sId) {
+            this.getOwnerComponent().getRouter().navTo("valueTableDetail", { valueTableId: encodeURIComponent(sId) });
+        },
+        onLinkPress: function (oEvent) { this._open(oEvent.getSource().getBindingContext().getProperty("value_table_id")); },
+        onRowPress: function (oEvent) { this._open(oEvent.getSource().getBindingContext().getProperty("value_table_id")); },
+        onAdd: function () { this.getOwnerComponent().getRouter().navTo("valueTableDetail", { valueTableId: "NEW" }); },
+
+        onDownloadTemplate: function () { ValueTableIO.downloadCombinedTemplate(); },
+        onDownload: function () {
+            this.getView().setBusy(true);
+            ValueTableIO.downloadCombined(this.getOwnerComponent().getModel())
+                .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
+                .then(function () { this.getView().setBusy(false); }.bind(this));
         },
 
-        onRowPress: function (oEvent) {
-            var sId = oEvent.getSource().getBindingContext().getProperty("value_table_id");
-            this.getOwnerComponent().getRouter().navTo("valueTableDetail", {
-                valueTableId: encodeURIComponent(sId.toLowerCase())
-            });
-        },
-
-        onAdd: function () {
-            this.getOwnerComponent().getRouter().navTo("valueTableDetail", { valueTableId: "NEW" });
-        },
-
-        // ── Export ───────────────────────────────────────────────────
-        onExport: function () {
-            var oBinding = this.byId("valueTable").getBinding("items");
-            if (!oBinding) { return; }
-            oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
-                var aData = aCtx.map(function (oCtx) {
-                    return {
-                        "Value Table ID" : oCtx.getProperty("value_table_id"),
-                        "Technical Name" : oCtx.getProperty("technical_name"),
-                        "Description" : oCtx.getProperty("description"),
-                        "Source Table": oCtx.getProperty("source_table"),
-                        "Input 1"     : oCtx.getProperty("input_1") || "",
-                        "Input 2"     : oCtx.getProperty("input_2") || "",
-                        "Input 3"     : oCtx.getProperty("input_3") || "",
-                        "Output Key 1" : oCtx.getProperty("output_key_1") || "",
-                        "Output Description 1": oCtx.getProperty("output_desc1") || "",
-                        "Output Key 2" : oCtx.getProperty("output_key_2") || "",
-                        "Output Description 2": oCtx.getProperty("output_desc2") || "",
-                        "Status"      : oCtx.getProperty("status")
-                    };
-                });
-                this._downloadCSV(aData, "value-tables.csv");
-            }.bind(this)).catch(function (e) {
-                MessageBox.error("Export failed: " + e.message);
-            });
-        },
-
-        _downloadCSV: function (aData, sFilename) {
-            if (!aData || !aData.length) { MessageToast.show("No data to export."); return; }
-            var aKeys = Object.keys(aData[0]);
-            var sCSV  = aKeys.join(",") + "\n" +
-                aData.map(function (r) {
-                    return aKeys.map(function (k) {
-                        return '"' + String(r[k] !== undefined ? r[k] : "").replace(/"/g, '""') + '"';
-                    }).join(",");
-                }).join("\n");
-            var oBlob = new Blob([sCSV], { type: "text/csv;charset=utf-8;" });
-            var sUrl  = URL.createObjectURL(oBlob);
-            var oLink = document.createElement("a");
-            oLink.href = sUrl; oLink.download = sFilename; oLink.click();
-            URL.revokeObjectURL(sUrl);
+        // ── Upload Value Tables (header level) ───
+        onUploadFile: function (oEvent) {
+            var oUploader = oEvent.getSource();
+            var oFile = (oEvent.getParameter("files") || [])[0];
+            if (!oFile) { return; }
+            ValueTableIO.parseCombinedFile(oFile).then(function (aRows) {
+                ValueTableIO.confirmCombinedUpload(aRows, function () {
+                    this.getView().setBusy(true);
+                    ValueTableIO.uploadCombined(this.getOwnerComponent().getModel(), aRows)
+                        .then(function (oRes) {
+                            ValueTableIO.showCombinedResult(oRes);
+                            var oB = this.byId("valueTable").getBinding("items");
+                            if (oB) { oB.refresh(); oB.attachEventOnce("dataReceived", this._onDataReceived, this); }
+                        }.bind(this))
+                        .catch(function (e) { MessageBox.error("Upload failed: " + (e.message || "Unknown error")); })
+                        .then(function () { this.getView().setBusy(false); oUploader.clear(); }.bind(this));
+                }.bind(this));
+            }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); });
         }
     });
 });

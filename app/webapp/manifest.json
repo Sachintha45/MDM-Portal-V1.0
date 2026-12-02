@@ -129,9 +129,14 @@
                     "target": "valueTableDetail"
                 },
                 {
-                    "name": "valueListUpload",
-                    "pattern": "valuelistupload:?query:",
-                    "target": "valueListUpload"
+                    "name": "searchHelps",
+                    "pattern": "searchhelps",
+                    "target": "searchHelps"
+                },
+                {
+                    "name": "searchHelpDetail",
+                    "pattern": "searchhelps/{searchHelpId}:?query:",
+                    "target": "searchHelpDetail"
                 },
                 {
                     "name": "validationRules",
@@ -313,8 +318,12 @@
                     "viewName": "ValueTableDetail",
                     "viewLevel": 2
                 },
-                "valueListUpload": {
-                    "viewName": "ValueListUpload",
+                "searchHelps": {
+                    "viewName": "SearchHelps",
+                    "viewLevel": 1
+                },
+                "searchHelpDetail": {
+                    "viewName": "SearchHelpDetail",
                     "viewLevel": 2
                 },
                 "validationRuleDetail": {

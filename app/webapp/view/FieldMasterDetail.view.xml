@@ -174,79 +174,48 @@
                             <layout:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <layout:content>
                                     <VBox id="vbValueTable">
-                                        <Label text="{i18n>lbl.valueTable}" labelFor="selValueTable"
+                                        <Label text="Search Help" labelFor="selValueTable"
                                                required="{= ${path:'display_type', targetType:'any'} === 'SEARCH_HELP' }"/>
                                         <mdm:SearchComboBox id="selValueTable"
-                                                selectedKey="{value_table_value_table_id}"
+                                                selectedKey="{search_help_search_help_id}"
                                                 selectionChange=".onValueTableChange"
                                                 width="100%"
-                                                items="{path: 'lookups>/valueTables'}">
+                                                items="{path: 'lookups>/searchHelps'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
                                         </mdm:SearchComboBox>
                                     </VBox>
                                     <VBox>
-                                        <Label text="Backend Table"/>
-                                        <HBox alignItems="Center" class="sapUiTinyMarginTop">
-                                            <Text id="vtSource" text="—"/>
-                                            <Text id="vtOutputKey" text="—" visible="false"/>
-                                            <Text id="vtOutputDesc" text="—" visible="false"/>
-                                        </HBox>
+                                        <Label text="Value Table"/>
+                                        <Text text="{shInfo>/valueTable}" class="sapUiTinyMarginTop"/>
+                                        <Label text="Backend Table" class="sapUiTinyMarginTop"/>
+                                        <Text text="{shInfo>/backendTable}"/>
                                     </VBox>
                                 </layout:content>
                             </layout:Grid>
 
                             <Toolbar class="sapUiMediumMarginTop" style="Clear">
-                                <Title text="Input Fields" level="H5" class="mdmShHeading"/>
+                                <Title text="Search Help Fields" level="H5" class="mdmShHeading"/>
                                 <ToolbarSpacer/>
-                                <Button text="Assign Input Field" icon="sap-icon://add" type="Emphasized"
-                                        enabled="{= ${dd>/shIn}.length &lt; 3 }" tooltip="Up to 3 input fields"
-                                        press=".onShAssignOpen" customData:dir="IN"/>
+                                <Text text="Import / Export mapping is maintained on the Search Help screen"/>
                             </Toolbar>
-                            <Table id="shInTable" items="{dd>/shIn}" fixedLayout="true"
-                                   noDataText="No input fields assigned yet. Choose Assign Input Field."
+                            <Table id="shFieldTable" items="{shInfo>/fields}" fixedLayout="true"
+                                   noDataText="Select a search help to see its fields."
                                    class="sapMDMFormalTable mdmCompactRows">
                                 <columns>
-                                    <Column width="8rem" vAlign="Middle"><Text text="Field ID"/></Column>
-                                    <Column width="14rem" vAlign="Middle"><Text text="Technical Name"/></Column>
+                                    <Column width="9rem" vAlign="Middle"><Text text="Technical Name"/></Column>
                                     <Column vAlign="Middle"><Text text="Description"/></Column>
-                                    <Column width="3rem"/>
+                                    <Column width="6rem" vAlign="Middle"><Text text="Import"/></Column>
+                                    <Column width="6rem" vAlign="Middle"><Text text="Export"/></Column>
+                                    <Column vAlign="Middle"><Text text="Ref screen field"/></Column>
                                 </columns>
                                 <items>
                                     <ColumnListItem vAlign="Middle">
                                         <cells>
-                                            <Text text="{dd>assigned}"/>
-                                            <Text text="{dd>tech}" class="mdmBoldText"/>
-                                            <Text text="{dd>desc}"/>
-                                            <Button icon="sap-icon://decline" type="Transparent" tooltip="Remove"
-                                                    press=".onShRemove" customData:dir="IN"/>
-                                        </cells>
-                                    </ColumnListItem>
-                                </items>
-                            </Table>
-                            <Toolbar class="sapUiMediumMarginTop" style="Clear">
-                                <Title text="Output Fields" level="H5" class="mdmShHeading"/>
-                                <ToolbarSpacer/>
-                                <Button text="Assign Output Field" icon="sap-icon://add" type="Emphasized"
-                                        enabled="{= ${dd>/shOut}.length &lt; 2 }" tooltip="Up to 2 output fields"
-                                        press=".onShAssignOpen" customData:dir="OUT"/>
-                            </Toolbar>
-                            <Table id="shOutTable" items="{dd>/shOut}" fixedLayout="true"
-                                   noDataText="No output fields assigned yet. Choose Assign Output Field."
-                                   class="sapMDMFormalTable mdmCompactRows">
-                                <columns>
-                                    <Column width="8rem" vAlign="Middle"><Text text="Field ID"/></Column>
-                                    <Column width="14rem" vAlign="Middle"><Text text="Technical Name"/></Column>
-                                    <Column vAlign="Middle"><Text text="Description"/></Column>
-                                    <Column width="3rem"/>
-                                </columns>
-                                <items>
-                                    <ColumnListItem vAlign="Middle">
-                                        <cells>
-                                            <Text text="{dd>assigned}"/>
-                                            <Text text="{dd>tech}" class="mdmBoldText"/>
-                                            <Text text="{dd>desc}"/>
-                                            <Button icon="sap-icon://decline" type="Transparent" tooltip="Remove"
-                                                    press=".onShRemove" customData:dir="OUT"/>
+                                            <Text text="{shInfo>technical_name}" class="mdmBoldText"/>
+                                            <Text text="{shInfo>description}"/>
+                                            <Text text="{shInfo>imp}"/>
+                                            <Text text="{shInfo>exp}"/>
+                                            <Text text="{shInfo>ref}"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
@@ -433,7 +402,7 @@
                                        path: 'grid_columns',
                                        sorter: {path: 'column_name'},
                                        parameters: {
-                                           $select: 'column_name,description,data_type,length,decimals,display_type,value_table_value_table_id,value_table_code,validation_validation_id,validation_code,source_table,source_field,active',
+                                           $select: 'column_name,description,data_type,length,decimals,display_type,search_help_search_help_id,search_help_code,validation_validation_id,validation_code,source_table,source_field,active',
                                            $count: true,
                                            $$updateGroupId: 'gridColumnsUpdate'
                                        }
@@ -455,7 +424,7 @@
                                             <Text text="{description}" wrapping="false" maxLines="1"/>
                                             <Text text="{data_type}" wrapping="false"/>
                                             <Text text="{display_type}" wrapping="false"/>
-                                            <Text text="{= ${value_table_code} ? ${value_table_code} : '—'}" wrapping="false"/>
+                                            <Text text="{= ${search_help_code} ? ${search_help_code} : '—'}" wrapping="false"/>
                                             <Text text="{= ${validation_code} ? ${validation_code} : '—'}" wrapping="false"/>
                                             <core:Icon src="{path: 'active', formatter: '.formatGridColActiveIcon'}"
                                                        color="{path: 'active', formatter: '.formatGridColActiveColor'}"/>
@@ -489,7 +458,7 @@
                                             <Text text="{pendCols>description}" wrapping="false" maxLines="1"/>
                                             <Text text="{pendCols>data_type}" wrapping="false"/>
                                             <Text text="{pendCols>display_type}" wrapping="false"/>
-                                            <Text text="{= ${pendCols>value_table_code} ? ${pendCols>value_table_code} : '—'}" wrapping="false"/>
+                                            <Text text="{= ${pendCols>search_help_code} ? ${pendCols>search_help_code} : '—'}" wrapping="false"/>
                                             <Text text="{= ${pendCols>validation_code} ? ${pendCols>validation_code} : '—'}" wrapping="false"/>
                                             <core:Icon src="{= ${pendCols>active} ? 'sap-icon://accept' : 'sap-icon://decline'}"
                                                        color="{= ${pendCols>active} ? 'Positive' : 'Negative'}"/>

@@ -2,7 +2,8 @@ sap.ui.define([
     "sap/ui/core/UIComponent",
     "sap/ui/model/odata/v4/ODataModel"
     ,"mdm/portal/util/TruncationTooltip"
-], function (UIComponent, ODataModel, TruncationTooltip) {
+    ,"mdm/portal/util/ColumnResizing"
+], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing) {
     "use strict";
 
     // Update groups used by each detail screen. A failed Save leaves the new
@@ -12,7 +13,7 @@ sap.ui.define([
     // still pending in that screen's groups.
     var DETAIL_GROUPS = {
         validationRuleDetail   : ["validationUpdate", "validationLinks"],
-        valueTableDetail       : ["valueTableUpdate"],
+        valueTableDetail       : ["valueTableUpdate", "entryEdit"],
         fieldMasterDetail      : ["fieldMasterUpdate", "fieldUsageAssign"],
         accountGroupDetail     : ["accountGroupUpdate", "accountGroupFieldsCreate"],
         bpCategoryDetail       : ["bpCategoryUpdate"],
@@ -28,6 +29,7 @@ sap.ui.define([
         init: function () {
             UIComponent.prototype.init.apply(this, arguments);
             TruncationTooltip.install();
+            ColumnResizing.install();
             var oRouter = this.getRouter();
             var sPrev = null;
             oRouter.attachRouteMatched(function (oEvent) {

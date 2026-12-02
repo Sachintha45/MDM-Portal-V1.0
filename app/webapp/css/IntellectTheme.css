@@ -932,3 +932,105 @@ html body .sapTntToolPage .sapMDMFormalTable td .sapMObjectStatusText,
 html body .sapTntToolPage .sapMDMFormalTable td .sapMLabel,
 html body .sapTntToolPage .sapMDMFormalTable td .sapMObjectIdentifierTitle,
 html body .sapTntToolPage .sapMDMFormalTable td bdi { font-size: 0.75rem !important; }
+/* Upload button next to Create: same height and a visible outline */
+.mdmUploadBtn .sapMBtn,
+.sapMBtn.mdmUploadBtn,
+.mdmUploadBtn .sapUiFupInputMask .sapMBtn {
+    border: 1px solid var(--sapButton_BorderColor, #0a6ed1);
+    border-radius: var(--sapButton_BorderCornerRadius, 0.5rem);
+    background: var(--sapButton_Background, #fff);
+    color: var(--sapButton_TextColor, #0a6ed1);
+    min-width: 2.25rem;
+    height: 2.25rem;
+}
+
+/* keep the upload button on the same line as its neighbours in a toolbar */
+.sapUiFup.mdmTbUpload { display: inline-flex; align-items: center; margin: 0; vertical-align: middle; }
+.sapUiFup.mdmTbUpload .sapUiFupInputMask { display: inline-flex; align-items: center; margin: 0; }
+.sapUiFup.mdmTbUpload .sapMBtn { margin: 0; }
+.sapUiFup.mdmUploadBtn.mdmTbUpload { position: relative; top: 1px; }
+/* page title actions: the uploader wrapper is taller than its button, which lifted the button above Create */
+/* Create / Upload end on the same right edge as the Go / Clear row and the table settings icon */
+.sapMTB.mdmTitleActions { margin-right: -1rem; }
+.sapUiFup.mdmUploadBtn:not(.mdmTbUpload) { height: 2.25rem; margin: 0; vertical-align: middle; }
+
+/* ── Resizable table columns (util/ColumnResizing.js) ── */
+/* a faint separator at the right edge of every header cell shows where the column can be dragged */
+.sapMListTbl th.sapMListTblCell {
+    background-image: linear-gradient(var(--sapList_BorderColor, #c4c6c9), var(--sapList_BorderColor, #c4c6c9));
+    background-repeat: no-repeat; background-position: right center; background-size: 1px 50%;
+}
+.sapMListTbl th.sapMListTblCell:last-of-type { background-image: none; }
+.sapMListTbl th.mdmColEdge, .sapMListTbl th.mdmColActive { cursor: col-resize; }
+.sapMListTbl th.mdmColEdge, .sapMListTbl th.mdmColActive {
+    background-image: linear-gradient(var(--sapContent_FocusColor, #0070f2), var(--sapContent_FocusColor, #0070f2));
+    background-size: 2px 100%;
+}
+body.mdmColResizing, body.mdmColResizing * { cursor: col-resize !important; user-select: none; }
+/* the width of a column header includes its padding, so a dragged width equals the visible width */
+.sapMListTbl th { box-sizing: border-box; }
+
+
+/* ── Value Tables / Search Helps list header: compact buttons, gap before Go / Clear ── */
+/* Create and Upload: same compact size as the Add button on the Field Master page */
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn,
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapUiFup .sapMBtn {
+    height: 1.75rem !important; min-height: 1.75rem !important; min-width: 0 !important; padding: 0 0.5rem !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    box-sizing: border-box !important;
+}
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner {
+    height: 1.625rem !important; min-height: 0 !important; line-height: 1.5rem !important; padding: 0 0.25rem !important;
+}
+/* only the Upload button's inner part is see-through (its frame is drawn by the outer element); Create keeps its blue fill */
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapUiFup .sapMBtn .sapMBtnInner { border: 0 !important; background: transparent !important; }
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtnContent,
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtnText { font-size: 0.8125rem !important; line-height: 1.5rem !important; }
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapUiFup.mdmUploadBtn:not(.mdmTbUpload) { height: 1.75rem !important; }
+/* the focus / hover frame stays inside the Upload button */
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapUiFup,
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapUiFupInputMask { outline: none !important; border: 0 !important; box-shadow: none !important; background: transparent !important; }
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapUiFup .sapMBtn:focus,
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapUiFup .sapMBtn:hover,
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapUiFup .sapMBtnFocusable:focus { outline-offset: -2px !important; }
+/* Go / Clear: compact too, and not touching the Active filter */
+html body .sapMDMFieldMasterPage .mdmFilterReserve { box-sizing: border-box !important; width: calc(100% - 1.25rem) !important; }
+html body .sapMDMFieldMasterPage .sapMTB.mdmFilterBtns .sapMBtn { height: 1.75rem !important; min-height: 1.75rem !important; min-width: 0 !important; padding: 0 0.5rem !important; }
+html body .sapMDMFieldMasterPage .sapMTB.mdmFilterBtns .sapMBtn .sapMBtnInner { height: 1.625rem !important; min-height: 0 !important; line-height: 1.5rem !important; padding: 0 0.25rem !important; }
+html body .sapMDMFieldMasterPage .sapMTB.mdmFilterBtns .sapMBtnContent { font-size: 0.8125rem !important; line-height: 1.5rem !important; }
+/* Clear needs less side padding so Go can move away from the Active filter */
+html body .sapMDMFieldMasterPage .sapMTB.mdmFilterBtns .sapMBtn:not(.sapMBtnEmphasized) { padding: 0 0.125rem !important; }
+html body .sapMDMFieldMasterPage .sapMTB.mdmFilterBtns .sapMBtn:not(.sapMBtnEmphasized) .sapMBtnInner { padding: 0 0.125rem !important; }
+
+/* list tables: the header band also covers the navigation arrow column (it stayed white when scrolled right) */
+.sapMDMFormalTable thead th.sapMListTblNavCol,
+.sapMDMFormalTable thead th.sapMListTblNavigatedCol { background-color: var(--sapList_HeaderBackground, #f4f6f9); }
+
+/* rows with a navigation arrow keep the compact height of the Field Master list (the arrow cell made them 50px) */
+html body .sapMDMFormalTable tr.sapMLIB td.sapMListTblNavCol { height: 1.75rem !important; max-height: 1.75rem !important; padding: 0 !important; line-height: 1.75rem !important; }
+html body .sapMDMFormalTable tr.sapMLIB td.sapMListTblNavCol .sapUiIcon { height: 1.75rem !important; line-height: 1.75rem !important; }
+
+/* the list tables fit their container: no sideways scrolling */
+.sapMDMFieldMasterPage .mdmListScroll { overflow-x: hidden !important; }
+.sapMDMFieldMasterPage .mdmListScroll > .sapMScrollContScroll { overflow-x: hidden !important; }
+
+/* Create / Upload: icon and text on one centred line, same baseline in both buttons */
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner {
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    gap: 0.25rem; padding: 0 0.5rem !important; box-sizing: border-box !important;
+}
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnIcon {
+    width: 1rem !important; height: auto !important; min-width: 1rem !important; margin: 0 !important; padding: 0 !important; justify-content: center !important;
+    line-height: 1 !important; font-size: 0.875rem !important; display: inline-flex !important; align-items: center !important;
+}
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnContent,
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnText { padding: 0 !important; line-height: 1 !important; }
+
+/* Create / Upload never clip their label: the button is as wide as its content */
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn {
+    width: max-content !important; min-width: max-content !important; max-width: none !important;
+    overflow: visible !important; white-space: nowrap !important; flex: 0 0 auto !important;
+}
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner { width: auto !important; overflow: visible !important; white-space: nowrap !important; }
+/* the standard focus frame stays; the button has enough side padding that it does not touch the icon or text */
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner { padding: 0 0.625rem !important; }

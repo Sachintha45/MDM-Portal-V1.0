@@ -1,0 +1,44 @@
+<core:FragmentDefinition
+    xmlns="sap.m"
+    xmlns:core="sap.ui.core"
+    xmlns:l="sap.ui.layout">
+
+    <Dialog id="dlgEntry" title="{entry>/title}" contentWidth="30rem" draggable="true" resizable="true">
+        <content>
+            <l:Grid defaultSpan="L12 M12 S12" vSpacing="0.5" class="sapUiSmallMargin">
+                <l:content>
+                    <VBox visible="{entry>/v1}">
+                        <Label text="{entry>/h1}" required="{entry>/r1}"/>
+                        <Input value="{entry>/field1}" maxLength="40" valueState="{entry>/s1}" liveChange=".onEntryInput"/>
+                    </VBox>
+                    <VBox visible="{entry>/v2}">
+                        <Label text="{entry>/h2}" required="{entry>/r2}"/>
+                        <Input value="{entry>/field2}" maxLength="40" valueState="{entry>/s2}" liveChange=".onEntryInput"/>
+                    </VBox>
+                    <VBox visible="{entry>/v3}">
+                        <Label text="{entry>/h3}" required="{entry>/r3}"/>
+                        <Input value="{entry>/field3}" maxLength="40" valueState="{entry>/s3}" liveChange=".onEntryInput"/>
+                    </VBox>
+                    <VBox visible="{entry>/v4}">
+                        <Label text="{entry>/h4}" required="{entry>/r4}"/>
+                        <Input value="{entry>/field4}" maxLength="40" valueState="{entry>/s4}" liveChange=".onEntryInput"/>
+                    </VBox>
+                    <VBox visible="{entry>/v5}">
+                        <Label text="{entry>/h5}" required="{entry>/r5}"/>
+                        <Input value="{entry>/field5}" maxLength="40" valueState="{entry>/s5}" liveChange=".onEntryInput"/>
+                    </VBox>
+                    <VBox>
+                        <Label text="Text (description shown to users)"/>
+                        <Input value="{entry>/text}" maxLength="120"/>
+                    </VBox>
+                    <VBox>
+                        <Label text="Active"/>
+                        <Switch state="{entry>/is_active}"/>
+                    </VBox>
+                </l:content>
+            </l:Grid>
+        </content>
+        <beginButton><Button text="Save" type="Emphasized" press=".onEntrySave"/></beginButton>
+        <endButton><Button text="Cancel" press=".onEntryCancel"/></endButton>
+    </Dialog>
+</core:FragmentDefinition>

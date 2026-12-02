@@ -160,7 +160,7 @@
                         parameters: {
                             $count: true,
                             $expand: 'main_group,sub_group',
-                           $select: 'field_id,technical_name,description,data_type,length,display_type,value_table_code,validation_code,active,grid,main_group_group_id,sub_group_group_id,main_group,sub_group'
+                           $select: 'field_id,technical_name,description,data_type,length,display_type,search_help_code,validation_code,active,grid,main_group_group_id,sub_group_group_id,main_group,sub_group'
                         }
                     }"
                     noDataText="{i18n>fieldMaster.noData}"
@@ -278,7 +278,7 @@
                                 <Text text="{= ${length} ? ${length} : '—'}"
                                       wrapping="false"/>
 
-                                <Text text="{= ${value_table_code} ? ${value_table_code} : '—'}"
+                                <Text text="{= ${search_help_code} ? ${search_help_code} : '—'}"
                                       wrapping="false"/>
 
                                 <!--

@@ -25,9 +25,10 @@ sap.ui.define([
         accountGroupDetail: "Master Data Settings \u203a Business Partner \u203a Account Groups",
         materialTypes: "Master Data Settings \u203a Material \u203a Material Types",
         industrySectors: "Master Data Settings \u203a Material \u203a Industry Sectors",
-        valueTables: "Screen Setup \u203a Value Lists",
-        valueTableDetail: "Screen Setup \u203a Value Lists",
-        valueListUpload: "Screen Setup \u203a Value Lists",
+        valueTables: "Screen Setup \u203a Value Tables",
+        valueTableDetail: "Screen Setup \u203a Value Tables",
+        searchHelps: "Screen Setup \u203a Search Helps",
+        searchHelpDetail: "Screen Setup \u203a Search Helps",
         fieldMaster: "Screen Setup \u203a Fields",
         fieldMasterDetail: "Screen Setup \u203a Fields",
         fieldGroups: "Screen Setup \u203a Sections",
@@ -207,6 +208,14 @@ sap.ui.define([
                 // put the highlight back on the page that is actually open.
                 var oSideNav = this.byId("sideNavigation"), sBack = this._sNavKey || "home";
                 setTimeout(function () { oSideNav.setSelectedKey(sBack); }, 0);
+                return;
+            }
+            // A menu group (Screen Setup, Master Data Settings, ...): a click anywhere on it
+            // folds it in or out, not only on the arrow. The page that is open stays highlighted.
+            if (!sKey && oItem.getItems && oItem.getItems().length && this.byId("sideNavigation").getExpanded()) {
+                if (oItem.getExpanded()) { oItem.collapse(); } else { oItem.expand(); }
+                var oSN = this.byId("sideNavigation"), sCur = this._sNavKey || "home";
+                setTimeout(function () { oSN.setSelectedKey(sCur); }, 0);
                 return;
             }
             this._sNavKey = sKey || this._sNavKey;
