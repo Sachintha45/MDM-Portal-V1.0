@@ -72,9 +72,9 @@ function transform(src) {
     const used = new Set(); const idMap = {}; const info = {};
     (src.valueTables || []).forEach(o => {
         const m = /^[A-Z]+0*(\d+)$/.exec(o.value_table_id || '');
-        let id = m ? 'VH' + pad3(parseInt(m[1], 10)) : '';
+        let id = m ? 'VT' + pad3(parseInt(m[1], 10)) : '';
         let n = m ? parseInt(m[1], 10) : 0;
-        while (!id || used.has(id)) { n += 1; id = 'VH' + pad3(n); }
+        while (!id || used.has(id)) { n += 1; id = 'VT' + pad3(n); }
         used.add(id); idMap[o.value_table_id] = id;
         const inputs = [o.input_1, o.input_2, o.input_3].map(x => up(x));
         const names = []; const inputIdx = [];

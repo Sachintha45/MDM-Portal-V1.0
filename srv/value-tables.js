@@ -24,10 +24,32 @@ const techNames = (vt) => FIELDS.map((f, i) => vt['field' + (i + 1) + '_tech_nam
 const techCount = (vt) => techNames(vt).filter(Boolean).length;
 const lim = [40, 40, 40, 40, 40];
 
+// One-time rename of value table IDs VH### -> VT### (value table, its values and the search helps that use it).
+async function renameLegacyIds() {
+    const db = cds.db;
+    if (!db) { return; }
+    const rows = await db.run(SELECT.from(T.VT).columns('value_table_id'));
+    const have = new Set(rows.map(r => r.value_table_id));
+    for (const { value_table_id: old } of rows) {
+        const m = /^VH(\d+)$/.exec(old);
+        if (!m) { continue; }
+        const id = 'VT' + m[1];
+        if (have.has(id)) { continue; }
+        await db.tx(async (tx) => {
+            await tx.run(UPDATE(T.VT).set({ value_table_id: id }).where({ value_table_id: old }));
+            await tx.run(UPDATE(T.VE).set({ value_table_value_table_id: id }).where({ value_table_value_table_id: old }));
+            await tx.run(UPDATE(T.SH).set({ value_table_value_table_id: id }).where({ value_table_value_table_id: old }));
+        });
+        have.add(id);
+    }
+}
+
 module.exports = function registerValueTables(srv) {
+    cds.once('served', () => renameLegacyIds().catch(e => console.error('[MDM] value table ID rename failed:', e.message)));
+
     const first = (a) => (Array.isArray(a) ? a : [a]);
 
-    // ── ID generation: VH001 / SH001 ────────────────────────────────────
+    // ── ID generation: VT001 / SH001 ────────────────────────────────────
     async function nextId(tx, table, key, prefix, extra) {
         const rows = await tx.run(SELECT.from(table).columns(key));
         let max = 0;
@@ -81,8 +103,13 @@ module.exports = function registerValueTables(srv) {
     const keyOf = (vt, e) => keyFields(vt).map(f => e[f] === null || e[f] === undefined ? '' : String(e[f])).join('\u0001');
     const keyText = (vt, e) => keyFields(vt).map(f => e[f]).join(' / ');
 
+    // IDs used to start with VH; an old ID in a file or a link still finds the value table
+    const vtAlias = (id) => (typeof id === 'string' ? id.replace(/^VH(\d+)$/i, 'VT$1') : id);
+
     async function loadVt(tx, id) {
-        return id ? tx.run(SELECT.one.from(T.VT).where({ value_table_id: id })) : null;
+        if (!id) { return null; }
+        return (await tx.run(SELECT.one.from(T.VT).where({ value_table_id: id })))
+            || (vtAlias(id) !== id ? tx.run(SELECT.one.from(T.VT).where({ value_table_id: vtAlias(id).toUpperCase() })) : null);
     }
 
     // ── ValueTables ────────────────────────────────────────────────────
@@ -96,7 +123,7 @@ module.exports = function registerValueTables(srv) {
             if (!/^[A-Z0-9_]{1,30}$/.test(o.value_table_id)) { return req.reject(400, 'Value Table ID may contain letters, digits and underscore only (max 30).'); }
             if (await loadVt(cds.tx(req), o.value_table_id)) { return req.reject(409, `Value Table ${o.value_table_id} already exists.`); }
         } else {
-            o.value_table_id = await nextId(cds.tx(req), T.VT, 'value_table_id', 'VH');
+            o.value_table_id = await nextId(cds.tx(req), T.VT, 'value_table_id', 'VT');
         }
         if (!o.source) { o.source = 'Manual'; }
         if (o.is_active === undefined) { o.is_active = true; }
@@ -272,7 +299,7 @@ module.exports = function registerValueTables(srv) {
                 await syncShNames(tx, p.id);
                 updated++;
             } else {
-                const id = p.id || await nextId(tx, T.VT, 'value_table_id', 'VH', taken);
+                const id = p.id || await nextId(tx, T.VT, 'value_table_id', 'VT', taken);
                 taken.push(id);
                 await tx.run(INSERT.into(T.VT).entries(Object.assign({}, p.o, { value_table_id: id, source: p.src || 'Manual', is_active: true, last_loaded_at: now })));
                 created++;
@@ -373,7 +400,7 @@ module.exports = function registerValueTables(srv) {
                 await syncShNames(tx, id);
                 updated++;
             } else {
-                id = await nextId(tx, T.VT, 'value_table_id', 'VH', taken);
+                id = await nextId(tx, T.VT, 'value_table_id', 'VT', taken);
                 taken.push(id);
                 await tx.run(INSERT.into(T.VT).entries(Object.assign({}, hdr, { value_table_id: id, source: 'Manual', is_active: true, last_loaded_at: now })));
                 existing.push(Object.assign({ value_table_id: id }, hdr));
@@ -579,7 +606,7 @@ module.exports = function registerValueTables(srv) {
             // the value table: by backend table (or its ID); several with the same backend table -> the one with the same description
             let vt = null;
             if (g.vtName) {
-                let hits = vts.filter(v => norm(v.backend_table) === norm(g.vtName) || norm(v.value_table_id) === norm(g.vtName));
+                let hits = vts.filter(v => norm(v.backend_table) === norm(g.vtName) || norm(v.value_table_id) === norm(vtAlias(g.vtName)) || norm(v.value_table_id) === norm(g.vtName));
                 if (hits.length > 1) {
                     const same = hits.filter(v => norm(v.description) === norm(g.description));
                     hits = same.length ? same : hits;

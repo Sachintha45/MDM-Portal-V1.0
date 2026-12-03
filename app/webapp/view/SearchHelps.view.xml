@@ -54,7 +54,7 @@
                     <l:content>
                         <VBox>
                             <Label text="Value Table" labelFor="filterVt" design="Bold"/>
-                            <ComboBox id="filterVt" width="100%" showClearIcon="true" showSecondaryValues="true"
+                            <ComboBox id="filterVt" width="100%" showClearIcon="true" showSecondaryValues="true" filterSecondaryValues="true"
                                       selectionChange=".onFilterChange" change=".onFilterChange"
                                       items="{path: '/ValueTables', sorter: {path: 'value_table_id'}, parameters: {$select: 'value_table_id,description'}}">
                                 <core:ListItem key="{value_table_id}" text="{value_table_id}" additionalText="{description}"/>
