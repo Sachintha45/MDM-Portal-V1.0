@@ -78,7 +78,6 @@ sap.ui.define([
 
         _applyFilters: function () {
             var sSearch = this.byId("filterSearch").getValue();
-            var sSource = this.byId("filterSource").getSelectedKey();
             var sBackend = this.byId("filterBackend").getValue();
             var sActive = this.byId("filterActive").getSelectedKey();
             var aFilters = [];
@@ -90,7 +89,6 @@ sap.ui.define([
                     ], and: false
                 }));
             }
-            if (sSource) { aFilters.push(new Filter("source", FilterOperator.EQ, sSource)); }
             if (sBackend) { aFilters.push(new Filter({ path: "backend_table", operator: FilterOperator.Contains, value1: sBackend, caseSensitive: false })); }
             if (sActive) { aFilters.push(new Filter("is_active", FilterOperator.EQ, sActive === "true")); }
             var oBinding = this.byId("valueTable").getBinding("items");
@@ -101,7 +99,6 @@ sap.ui.define([
 
         onClearFilters: function () {
             this.byId("filterSearch").setValue("");
-            this.byId("filterSource").setSelectedKey("");
             this.byId("filterBackend").setValue("");
             this.byId("filterActive").setSelectedKey("");
             var oBinding = this.byId("valueTable").getBinding("items");
@@ -157,7 +154,12 @@ sap.ui.define([
             var oModel = this.getOwnerComponent().getModel();
             var fnRun = function () {
                 this._patchEach(aIds, { is_active: bActive })
-                    .then(function () { MessageToast.show(aIds.length + " value table(s) " + (bActive ? "activated." : "deactivated.")); this._clearSelection(); }.bind(this))
+                    .then(function () { MessageToast.show(aIds.length + " value table(s) " + (bActive ? "activated." : "deactivated."));
+                        this._clearSelection();
+                        // the list shows the overview, so reload it to show the new status
+                        var oB = this.byId("valueTable").getBinding("items");
+                        if (oB) { oB.refresh(); }
+                    }.bind(this))
                     .catch(function (e) { MessageBox.error("Failed: " + e.message); });
             }.bind(this);
             if (bActive) { fnRun(); return; }
@@ -215,7 +217,10 @@ sap.ui.define([
             ValueTableIO.parseCombinedFile(oFile).then(function (aRows) {
                 ValueTableIO.confirmCombinedUpload(aRows, function () {
                     this.getView().setBusy(true);
-                    ValueTableIO.uploadCombined(this.getOwnerComponent().getModel(), aRows)
+                    ValueTableIO.uploadCombined(this.getOwnerComponent().getModel(), aRows, function (iDone, iAll) {
+                        this.getView().setBusyIndicatorDelay(0);
+                        console.info("[MDM] value table upload " + iDone + " / " + iAll);
+                    }.bind(this))
                         .then(function (oRes) {
                             ValueTableIO.showCombinedResult(oRes);
                             var oB = this.byId("valueTable").getBinding("items");

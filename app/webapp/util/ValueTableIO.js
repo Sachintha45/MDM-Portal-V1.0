@@ -224,20 +224,48 @@ sap.ui.define([
             });
         },
 
-        uploadCombined: function (oModel, aRows) {
-            var oOp = oModel.bindContext("/UploadValueTableCombined(...)");
-            oOp.setParameter("rows", aRows.map(function (r) {
-                return { backend_table: r.backend_table, description: r.description,
-                         name1: r.name1, name2: r.name2, name3: r.name3, name4: r.name4, name5: r.name5,
-                         desc1: r.desc1, desc2: r.desc2, desc3: r.desc3, desc4: r.desc4, desc5: r.desc5,
-                         field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5,
-                         text: r.text, is_active: r.is_active };
-            }));
-            return oOp.execute("$direct").then(function () {
-                var oRes = oOp.getBoundContext().getObject();
-                var aMap = aRows.map(function (r) { return r._sheetRow; });
-                (oRes.errors || []).forEach(function (e) { e.sheetRow = aMap[e.row - 1] || e.row; });
-                return oRes;
+        // Large files are sent in chunks (a request has a size limit). Entries are merged,
+        // so a value table that continues in the next chunk is simply updated again.
+        uploadCombined: function (oModel, aRows, fnProgress) {
+            var CHUNK = 1500;
+            var tab = function (r) { return (r.backend_table + "|" + r.description).toLowerCase(); };
+            var mAll = {}; aRows.forEach(function (r) { mAll[tab(r)] = true; });
+            var oTot = { success: true, tablesCreated: 0, tablesUpdated: 0, tablesSkipped: 0, entriesCreated: 0, entriesUpdated: 0, errors: [] };
+            var mBad = {};
+            var send = function (iFrom) {
+                if (iFrom >= aRows.length) { return Promise.resolve(); }
+                var aPart = aRows.slice(iFrom, iFrom + CHUNK);
+                if (fnProgress) { fnProgress(Math.min(iFrom + CHUNK, aRows.length), aRows.length); }
+                var oOp = oModel.bindContext("/UploadValueTableCombined(...)");
+                oOp.setParameter("rows", aPart.map(function (r) {
+                    return { backend_table: r.backend_table, description: r.description,
+                             name1: r.name1, name2: r.name2, name3: r.name3, name4: r.name4, name5: r.name5,
+                             desc1: r.desc1, desc2: r.desc2, desc3: r.desc3, desc4: r.desc4, desc5: r.desc5,
+                             field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5,
+                             text: r.text, is_active: r.is_active };
+                }));
+                return oOp.execute("$direct").then(function () {
+                    var o = oOp.getBoundContext().getObject();
+                    oTot.tablesCreated += o.tablesCreated || 0;
+                    oTot.entriesCreated += o.entriesCreated || 0;
+                    oTot.entriesUpdated += o.entriesUpdated || 0;
+                    (o.errors || []).forEach(function (e) {
+                        var r = aPart[e.row - 1];
+                        if (r) { mBad[tab(r)] = true; }
+                        oTot.errors.push({ row: iFrom + e.row, sheetRow: r ? r._sheetRow : iFrom + e.row, message: e.message });
+                    });
+                    return send(iFrom + CHUNK);
+                });
+            };
+            return send(0).then(function () {
+                var iAll = Object.keys(mAll).length;
+                oTot.tablesSkipped = Object.keys(mBad).length;
+                oTot.tablesUpdated = Math.max(0, iAll - oTot.tablesCreated - oTot.tablesSkipped);
+                oTot.success = !oTot.errors.length;
+                oTot.message = oTot.tablesCreated + " value table(s) created, " + oTot.tablesUpdated + " updated" +
+                    (oTot.tablesSkipped ? ", " + oTot.tablesSkipped + " skipped because of errors" : "") + "; " +
+                    oTot.entriesCreated + " value(s) created, " + oTot.entriesUpdated + " updated.";
+                return oTot;
             });
         },
 

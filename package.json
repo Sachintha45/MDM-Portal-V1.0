@@ -26,6 +26,9 @@
     "@sap/cds-dk": "latest"
   },
   "cds": {
+    "server": {
+      "body_parser": { "limit": "10mb" }
+    },
     "requires": {
       "db": {
         "kind": "sqlite",

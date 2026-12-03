@@ -60,8 +60,21 @@ sap.ui.define([
             }
         },
 
+        // Tab counts are shown before the tabs are opened
+        _loadEntryCount: function (sId) {
+            var oList = this.getOwnerComponent().getModel().bindList("/ValueTableEntries", null, null,
+                [new Filter("value_table_value_table_id", FilterOperator.EQ, sId)], { $count: true, $$groupId: "$direct" });
+            oList.requestContexts(0, 1).then(function () {
+                return oList.getHeaderContext().requestProperty("$count");
+            }).then(function (n) {
+                if (this._sId === sId) { this._oViewModel.setProperty("/entryCount", String(n || 0)); }
+            }.bind(this)).catch(function () { /* decorative */ });
+        },
+
         _bindValueTable: function (sId) {
             this._sId = sId;
+            this._loadEntryCount(sId);
+            this._loadUsage();
             this._oViewModel.setProperty("/isNew", false);
             this._oViewModel.setProperty("/busy", true);
             this.getView().bindObject({

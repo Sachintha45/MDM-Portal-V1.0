@@ -143,8 +143,8 @@
                                 <Text text="{value_table_id}" wrapping="false" tooltip="{value_table_description}"/>
                                 <Text text="{field_count}" wrapping="false"/>
                                 <Text text="{max_results}" wrapping="false"/>
-                                <ObjectStatus text="{= ${is_active} ? 'Active' : 'Inactive'}"
-                                              state="{= ${is_active} ? 'Success' : 'Error'}"/>
+                                <ObjectStatus text="{= ${path:'is_active',targetType:'any'} ? 'Active' : 'Inactive'}"
+                                              state="{= ${path:'is_active',targetType:'any'} ? 'Success' : 'Error'}"/>
                             </cells>
                         </ColumnListItem>
                     </items>

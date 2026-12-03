@@ -54,16 +54,6 @@
                     </l:content>
                     <l:content>
                         <VBox>
-                            <Label text="Source" labelFor="filterSource" design="Bold"/>
-                            <Select id="filterSource" width="100%" change=".onFilterChange" forceSelection="false">
-                                <core:Item key="" text="All"/>
-                                <core:Item key="SAP" text="SAP"/>
-                                <core:Item key="Manual" text="Manual"/>
-                            </Select>
-                        </VBox>
-                    </l:content>
-                    <l:content>
-                        <VBox>
                             <Label text="Backend Table" labelFor="filterBackend" design="Bold"/>
                             <Input id="filterBackend" placeholder="e.g. T001" showClearIcon="true"
                                    width="100%" liveChange=".onFilterLiveChange"/>
@@ -159,8 +149,8 @@
                                 <Text text="{search_help_count}" wrapping="false"/>
                                 <Text text="{path: 'last_loaded_at', formatter: '.fmtUpload'}" wrapping="false"/>
                                 <ObjectStatus
-                                    text="{= ${is_active} ? 'Active' : 'Inactive'}"
-                                    state="{= ${is_active} ? 'Success' : 'Error'}"/>
+                                    text="{= ${path:'is_active',targetType:'any'} ? 'Active' : 'Inactive'}"
+                                    state="{= ${path:'is_active',targetType:'any'} ? 'Success' : 'Error'}"/>
                             </cells>
                         </ColumnListItem>
                     </items>

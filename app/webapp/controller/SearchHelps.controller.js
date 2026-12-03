@@ -146,7 +146,7 @@ sap.ui.define([
                 Promise.all(aIds.map(function (sId) {
                     var oB = oModel.bindContext("/SearchHelps('" + sId + "')", null, { $$updateGroupId: "$direct" });
                     return oB.requestObject().then(function () { return oB.getBoundContext().setProperty("is_active", bActive); });
-                })).then(function () { MessageToast.show(aIds.length + " search help(s) " + (bActive ? "activated." : "deactivated.")); this._clearSelection(); }.bind(this))
+                })).then(function () { MessageToast.show(aIds.length + " search help(s) " + (bActive ? "activated." : "deactivated.")); this._clearSelection(); var oLB = this.byId("searchHelpTable") && this.byId("searchHelpTable").getBinding("items"); if (oLB) { oLB.refresh(); } }.bind(this))
                     .catch(function (e) { MessageBox.error("Failed: " + e.message); });
             }.bind(this);
             if (bActive) { fnRun(); return; }

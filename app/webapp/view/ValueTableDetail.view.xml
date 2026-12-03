@@ -49,7 +49,7 @@
                                                placeholder="Generated on save" editable="false"/>
                                     </VBox>
                                     <VBox>
-                                        <Label text="Description" required="true" labelFor="inDescription"/>
+                                        <Label text="Description" labelFor="inDescription"/>
                                         <Input id="inDescription" value="{description}" placeholder="e.g. Sales areas"
                                                maxLength="100" editable="{view>/editMode}" liveChange=".onFieldChange"/>
                                     </VBox>
@@ -57,14 +57,6 @@
                                         <Label text="Backend Table" labelFor="inBackend"/>
                                         <Input id="inBackend" value="{backend_table}" placeholder="e.g. TVTA + TVKO"
                                                maxLength="60" editable="{= ${view>/editMode} &amp;&amp; !${view>/isSap} }" liveChange=".onFieldChange"/>
-                                    </VBox>
-                                    <VBox>
-                                        <Label text="Source" labelFor="selSource"/>
-                                        <Select id="selSource" selectedKey="{path: 'source', mode: 'OneWay'}" width="100%"
-                                                enabled="{= ${view>/editMode} &amp;&amp; ${view>/isNew} }" change=".onSourceChange">
-                                            <core:Item key="Manual" text="Manual (maintained in the portal)"/>
-                                            <core:Item key="SAP" text="SAP (loaded from SAP)"/>
-                                        </Select>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
@@ -163,8 +155,8 @@
                                                 <Text text="{field4}" wrapping="false"/>
                                                 <Text text="{field5}" wrapping="false"/>
                                                 <Text text="{text}" wrapping="false"/>
-                                                <ObjectStatus text="{= ${is_active} ? 'Active' : 'Inactive'}"
-                                                              state="{= ${is_active} ? 'Success' : 'Error'}"/>
+                                                <ObjectStatus text="{= ${path:'is_active',targetType:'any'} ? 'Active' : 'Inactive'}"
+                                                              state="{= ${path:'is_active',targetType:'any'} ? 'Success' : 'Error'}"/>
                                                 <Button icon="sap-icon://delete" type="Transparent" tooltip="Delete value"
                                                         visible="{= !${view>/isSap} }" press=".onDeleteEntry"/>
                                             </cells>
