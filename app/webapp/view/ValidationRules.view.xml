@@ -27,7 +27,7 @@
                     <Title text="Validation Rules" level="H3" wrapping="false"/>
                 </f:snappedHeading>
                 <f:actions>
-                    <OverflowToolbar style="Clear">
+                    <OverflowToolbar style="Clear" class="mdmTitleActions">
                         <Button id="exportBtn" text="Export" icon="sap-icon://download"
                                 type="Transparent" press=".onExport">
                             <layoutData><OverflowToolbarLayoutData priority="Low" overflowText="Export"/></layoutData>
@@ -64,11 +64,6 @@
                         </VBox>
                     </l:content>
                 </l:Grid>
-                    <Toolbar style="Clear" class="sapUiSmallMarginTop">
-                        <ToolbarSpacer/>
-                        <Button text="Clear" type="Transparent" press=".onClearFilters"/>
-                        <Button text="Go" type="Emphasized" press=".onGo"/>
-                    </Toolbar>
                 </VBox>
             </f:DynamicPageHeader>
         </f:header>
@@ -83,7 +78,7 @@
                     items="{
                         path: '/ValidationRules',
                         startIndex: 0,
-                        length: 25,
+                        length: 10,
                         parameters: {
                             $count: true,
                             $select: 'validation_id,description,function_name,input_param_1,input_param_2,input_param_3,trigger_on,error_message',
@@ -91,7 +86,7 @@
                         }
                     }"
                     noDataText="No validation rules found"
-                    mode="MultiSelect" fixedLayout="false" alternateRowColors="true"
+                    mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"
                     selectionChange=".onSelectionChange"
                     class="sapMDMFormalTable">
@@ -116,20 +111,12 @@
                     </headerToolbar>
 
                     <columns>
-                        <Column id="colId"        width="16%"  vAlign="Middle" importance="High">
+                        <Column id="colId"        width="30%"  vAlign="Middle" importance="High">
                             <Label text="Validation Name" design="Bold"/></Column>
-                        <Column id="colFunction"  width="18%" vAlign="Middle" importance="High">
+                        <Column id="colFunction"  width="40%" vAlign="Middle" importance="High">
                             <Label text="Function Name" design="Bold"/></Column>
-                        <Column id="colP1"        width="11%"  vAlign="Middle" importance="Low" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
-                            <Label text="Input Param 1" design="Bold"/></Column>
-                        <Column id="colP2"        width="11%"  vAlign="Middle" importance="Low" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
-                            <Label text="Input Param 2" design="Bold"/></Column>
-                        <Column id="colP3"        width="11%"  vAlign="Middle" importance="Low" minScreenWidth="Desktop" demandPopin="true" popinDisplay="Inline">
-                            <Label text="Input Param 3" design="Bold"/></Column>
-                        <Column id="colTrigger"   width="13%"  vAlign="Middle" hAlign="Center" importance="Medium">
+                        <Column id="colTrigger"   width="22%"  vAlign="Middle" hAlign="Center" importance="Medium">
                             <Label text="Trigger" design="Bold"/></Column>
-                        <Column id="colLinked"    width="11%"  vAlign="Middle" hAlign="Center" importance="Medium">
-                            <Label text="Linked Fields" design="Bold" wrapping="true"/></Column>
                         <Column id="colActions"   width="3rem"  vAlign="Middle" hAlign="End" importance="High"/>
                     </columns>
 
@@ -138,14 +125,8 @@
                             <cells>
                                 <Link text="{validation_id}" press=".onLinkPress" wrapping="false"/>
                                 <ObjectIdentifier text="{function_name}"/>
-                                <Text text="{= ${input_param_1} ? ${input_param_1} : '\u2014'}" wrapping="false"/>
-                                <Text text="{= ${input_param_2} ? ${input_param_2} : '\u2014'}" wrapping="false"/>
-                                <Text text="{= ${input_param_3} ? ${input_param_3} : '\u2014'}" wrapping="false"/>
                                 <ObjectStatus
                                     text="{path: 'trigger_on', formatter: '.formatTrigger'}"
-                                    state="None"/>
-                                <ObjectStatus
-                                    text="{parts: [{path: 'validation_id'}, {path: 'ui>/linkedCounts'}], formatter: '.formatLinked'}"
                                     state="None"/>
                                 <Button icon="sap-icon://overflow" type="Transparent"
                                         tooltip="More actions" press=".onRowMenuPress"/>

@@ -36,11 +36,7 @@ sap.ui.define([
                 storageKey: "mdmportal.validationRules.columnVisibility",
                 columns: [
                     { id: "colFunction", label: "Function Name" },
-                    { id: "colP1",       label: "Input Param 1" },
-                    { id: "colP2",       label: "Input Param 2" },
-                    { id: "colP3",       label: "Input Param 3" },
-                    { id: "colTrigger",  label: "Trigger" },
-                    { id: "colLinked",   label: "Linked Fields" }
+                    { id: "colTrigger",  label: "Trigger" }
                 ]
             });
             this._oColumnSettings.init();

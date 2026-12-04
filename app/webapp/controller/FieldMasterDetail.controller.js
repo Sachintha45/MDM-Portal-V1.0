@@ -48,14 +48,16 @@ sap.ui.define(
       onInit: function () {
         // Role assignments added on the Usage tab, written when the field is saved
         this.getView().setModel(new JSONModel({ items: [], saved: [], rows: [] }), "pend");
+        this.getView().setModel(new JSONModel({ items: [] }), "history");
         // Grid columns added to a field that is not saved yet - written with the field
         this.getView().setModel(new JSONModel({ items: [] }), "pendCols");
         // Dropdown values and Search Help wiring being edited on the detail page
-        this.getView().setModel(new JSONModel({ options: [], shIn: [], shOut: [], techNames: [] }), "dd");
-        this._loadTechNames();
+        this.getView().setModel(new JSONModel({ options: [] }), "dd");
+        this.getView().setModel(new JSONModel({ fields: [], valueTable: "", backendTable: "", maxResults: "" }), "shInfo");
         this._oViewModel = new JSONModel({
           busy: false,
           isNew: false,
+          editMode: false,
           isDirty: false,
           selectedTab: "general",
         });
@@ -83,6 +85,7 @@ sap.ui.define(
           dataTypes: [],
           mainGroups: [],
         });
+        oLookupsModel.setSizeLimit(10000);   // the default of 100 hides search helps beyond the 100th
         this.getView().setModel(oLookupsModel, "lookups");
 
         oModel
@@ -109,30 +112,27 @@ sap.ui.define(
               aCtx.map(function (c) {
                 return {
                   key: c.getProperty("code"),
-                  text:
-                    c.getProperty("code") +
-                    " — " +
-                    c.getProperty("description"),
+                  text: c.getProperty("code"),
                 };
               }),
             );
           });
 
         oModel
-          .bindList("/ValueTables", null, [new Sorter("value_table_id")])
+          .bindList("/SearchHelpOverview", null, [new Sorter("search_help_id")])
           .requestContexts(0, 5000)
           .then(function (aCtx) {
-            var aItems = [{ key: "", text: "— None —" }];
+            var aItems = [{ key: "", text: "\u2014 None \u2014" }];
             aCtx.forEach(function (c) {
               aItems.push({
-                key: c.getProperty("value_table_id"),
+                key: c.getProperty("search_help_id"),
                 text:
-                  c.getProperty("value_table_id") +
-                  " (" + c.getProperty("technical_name") + ") — " +
-                  c.getProperty("description"),
+                  c.getProperty("search_help_id") +
+                  " \u2014 " + c.getProperty("description") +
+                  " (" + c.getProperty("value_table_id") + ")",
               });
             });
-            oLookupsModel.setProperty("/valueTables", aItems);
+            oLookupsModel.setProperty("/searchHelps", aItems);
           });
 
         oModel
@@ -144,10 +144,7 @@ sap.ui.define(
               aItems.push({
                 key: c.getProperty("validation_id"),
                 fn: c.getProperty("function_name"),
-                text:
-                  c.getProperty("validation_id") +
-                  " — " +
-                  c.getProperty("function_name"),
+                text: c.getProperty("validation_id"),
               });
             });
             oLookupsModel.setProperty("/validationRulesAll", aItems);
@@ -183,6 +180,7 @@ sap.ui.define(
       _onRouteMatched: function (oEvent) {
         var sRaw     = decodeURIComponent(oEvent.getParameter("arguments").fieldId);
         var sFieldId = sRaw === "NEW" ? "NEW" : sRaw.toUpperCase();
+        this._oRouteArgs = oEvent.getParameter("arguments");
         // Coming back from a screen opened out of the Usage tab (a BP role): the
         // field is still bound with whatever was being edited - keep it as it is.
         var bBack = this._bOpenedFromUsage;
@@ -194,8 +192,9 @@ sap.ui.define(
         if (bBack && sFieldId !== "NEW" && this.getView().getBindingContext()) {
           return;
         }
-        // Reset dirty flag on every navigation
+        // Reset dirty flag on every navigation; an existing field opens read-only
         this._oViewModel.setProperty("/isDirty", false);
+        this._oViewModel.setProperty("/editMode", false);
         this.getView().getModel("pend").setProperty("/items", []);
         this.getView().getModel("pendCols").setProperty("/items", []);
         this._oViewModel.setProperty("/gridColumnCount", "");
@@ -256,12 +255,12 @@ sap.ui.define(
               "field_id", "technical_name", "description", "data_type", "length", "decimals",
               "display_type", "active", "grid", "source_table", "source_field",
               "main_group_group_id", "sub_group_group_id",
-              "value_table_value_table_id", "validation_validation_id"
+              "search_help_search_help_id", "validation_validation_id"
             ].join(","),
             $expand: [
               "main_group($select=group_id,description)",
               "sub_group($select=group_id,description)",
-              "value_table($select=value_table_id,technical_name,source_table,output_key_1,output_key_2,description)",
+              "search_help($select=search_help_id,description)",
               "validation($select=validation_id,function_name,description,input_param_1,input_param_2,input_param_3,error_message)",
             ].join(","),
             $$updateGroupId: "fieldMasterUpdate", // holds changes until submitBatch
@@ -276,7 +275,7 @@ sap.ui.define(
               oCtx.requestObject().then(function (oData) {
                 if (oData) {
                   this._showFieldValueTable(oData);
-                  this._loadDataEntry(oData.field_id, oData.value_table_value_table_id);
+                  this._loadDataEntry(oData.field_id);
                   // the Usage tab may already be the open tab, so it is not selected
                   // by the user and would otherwise stay empty
                   this._loadUsage();
@@ -294,7 +293,7 @@ sap.ui.define(
               oCtx.requestObject().then(
                 function (oData) {
                   this._updateHeader(oData);
-                  this._updateValueTablePreview(oData.value_table);
+                  this._updateValueTablePreview(oData.search_help_search_help_id);
                   this._updateValidationPreview(oData.validation);
                   this._loadSubGroups(oData.main_group_group_id);
                 }.bind(this),
@@ -308,6 +307,7 @@ sap.ui.define(
 
       _createNewField: function () {
         this._oViewModel.setProperty("/isNew", true);
+        this._oViewModel.setProperty("/editMode", true);
         this._oViewModel.setProperty("/busy", true);
 
         var oModel = this.getView().getModel();
@@ -406,6 +406,8 @@ sap.ui.define(
             (oData.description ? " — " + oData.description : "")
           : "New Field";
         oTitle.setText(sTitle);
+        var oCrumb = this.byId("pageBreadcrumb");
+        if (oCrumb) { oCrumb.setCurrentLocationText(oData.field_id || "New Field"); }
 
         var oStatus = this.byId("attrStatus");
         if (oStatus) { oStatus.setText(oData.active ? "Active" : "Inactive"); }
@@ -429,6 +431,15 @@ sap.ui.define(
       },
 
       // ── Dirty flag ───────────────────────────────────────────────
+
+      // Length / Decimals take digits only (no e, +, - or decimal point)
+      onDigitsChange: function (oEvent) {
+        var oIn = oEvent.getSource();
+        var sVal = oIn.getValue();
+        var sClean = sVal.replace(/\D/g, "");
+        if (sClean !== sVal) { oIn.setValue(sClean); }
+        this.onFieldChange();
+      },
 
       onFieldChange: function () {
         this._oViewModel.setProperty("/isDirty", true);
@@ -461,11 +472,11 @@ sap.ui.define(
       // every sync which value table the field has and refresh when it changed.
       _refreshVtPreview: function () {
         var oCtx = this.getView().getBindingContext();
-        var sId = oCtx && oCtx.getProperty("value_table_value_table_id");
+        var sId = oCtx && oCtx.getProperty("search_help_search_help_id");
         if (sId === this._sVtShown) { return; }
         if (sId === undefined) { return; }            // data not there yet
         this._sVtShown = sId;
-        this._updateValueTablePreview(sId ? { value_table_id: sId } : null);
+        this._updateValueTablePreview(sId || null);
       },
 
       // Which data types each validation function makes sense for. A rule not
@@ -519,9 +530,7 @@ sap.ui.define(
       _clearValueHelp: function () {
         var oSel = this.byId("selValueTable");
         if (oSel) { oSel.setSelectedKey(""); }
-        ["vtSource", "vtOutputKey", "vtOutputDesc"].forEach(function (id) {
-          var o = this.byId(id); if (o) { o.setText("\u2014"); }
-        }.bind(this));
+        this._updateValueTablePreview(null);
         this._sVtShown = null;
         this._syncValueHelp();
         // same for the Validation tab: the rule, trigger and preview of the
@@ -557,13 +566,11 @@ sap.ui.define(
         if (sType !== "SEARCH_HELP") {
           // drop any previously chosen value table so a stale link is not saved
           var oCtx = this.getView().getBindingContext();
-          if (oCtx && oCtx.getProperty("value_table_value_table_id")) {
-            oCtx.setProperty("value_table_value_table_id", null);
+          if (oCtx && oCtx.getProperty("search_help_search_help_id")) {
+            oCtx.setProperty("search_help_search_help_id", null);
           }
           this.byId("selValueTable").setSelectedKey("");
-          ["vtSource", "vtOutputKey", "vtOutputDesc"].forEach(function (id) {
-            var o = this.byId(id); if (o) { o.setText("\u2014"); }
-          }.bind(this));
+          this._updateValueTablePreview(null);
         }
         this._syncValueHelp();
         // the extra tab belongs to the chosen display type; leave a tab that just vanished
@@ -580,31 +587,13 @@ sap.ui.define(
 
       // ── Dropdown values / Search Help wiring ─────────────────────
 
-      _loadTechNames: function () {
-        this.getOwnerComponent().getModel()
-          .bindList("/FieldMasters", null, [new Sorter("field_id")], [], { $select: "field_id,technical_name,description" })
-          .requestContexts(0, 10000)
-          .then(function (aCtx) {
-            var a = [{ key: "", text: "\u2014 None \u2014" }];
-            aCtx.forEach(function (c) {
-              var sId = c.getProperty("field_id"), sD = c.getProperty("description"), sT = c.getProperty("technical_name") || "";
-              a.push({ key: sId, tech: sT, desc: sD || "", text: sId + (sT ? " \u2014 " + sT : "") + (sD ? " \u2014 " + sD : "") });
-            });
-            this.getView().getModel("dd").setProperty("/techNames", a);
-            this._enrichSh();
-          }.bind(this)).catch(function () {});
-      },
-
       _resetDataEntry: function () {
         this._sDataEntryToken = null;
-        this._mSavedSh = {};
-        var oDd = this.getView().getModel("dd");
-        oDd.setProperty("/options", []);
-        oDd.setProperty("/shIn", []);
-        oDd.setProperty("/shOut", []);
+        this.getView().getModel("dd").setProperty("/options", []);
+        this._updateValueTablePreview(null);
       },
 
-      _loadDataEntry: function (sFieldId, sValueTable) {
+      _loadDataEntry: function (sFieldId) {
         if (!sFieldId || this._oViewModel.getProperty("/isNew")) { return; }
         // a rebind of the same, already loaded field must not drop unsaved edits
         if (this._sDataEntryToken === sFieldId) { return; }
@@ -612,132 +601,13 @@ sap.ui.define(
         var oModel = this.getView().getModel();
         var oDd = this.getView().getModel("dd");
         var aFilter = [new Filter("field_field_id", FilterOperator.EQ, sFieldId)];
-        Promise.all([
-          oModel.bindList("/FieldOptions", null, [new Sorter("sequence")], aFilter, { $$groupId: "$direct" }).requestContexts(0, 2000),
-          oModel.bindList("/FieldSearchHelpParams", null, [new Sorter("sequence")], aFilter, { $$groupId: "$direct" }).requestContexts(0, 200)
-        ]).then(function (r) {
-          if (this._sDataEntryToken !== sFieldId) { return; }
-          oDd.setProperty("/options", r[0].map(function (c, i) {
-            return { seq: i + 1, key: c.getProperty("option_key"), text: c.getProperty("option_text"), keyState: "None" };
-          }));
-          this._mSavedSh = {};
-          r[1].forEach(function (c) {
-            var sAs = c.getProperty("assigned_field");
-            if (sAs) { this._mSavedSh[c.getProperty("direction") + "|" + sAs] = sAs; }
-          }.bind(this));
-          this._sShVt = sValueTable || "";
-          this._applySavedSh();
-        }.bind(this)).catch(function () {});
-      },
-
-      // Saved search help assignments -> the two tables.
-      _applySavedSh: function () {
-        var oDd = this.getView().getModel("dd");
-        var aIn = [], aOut = [];
-        Object.keys(this._mSavedSh || {}).forEach(function (k) {
-          var i = k.indexOf("|");
-          var o = { assigned: this._mSavedSh[k], tech: "", desc: "" };
-          (k.slice(0, i) === "IN" ? aIn : aOut).push(o);
-        }.bind(this));
-        oDd.setProperty("/shIn", aIn);
-        oDd.setProperty("/shOut", aOut);
-        this._enrichSh();
-      },
-
-      // Fills in Technical Name and Description of every assigned field.
-      _enrichSh: function () {
-        var oDd = this.getView().getModel("dd");
-        var mInfo = {};
-        (oDd.getProperty("/techNames") || []).forEach(function (o) { if (o.key) { mInfo[o.key] = o; } });
-        ["/shIn", "/shOut"].forEach(function (sPath) {
-          (oDd.getProperty(sPath) || []).forEach(function (r) {
-            var o = mInfo[r.assigned];
-            if (o) { r.tech = o.tech; r.desc = o.desc; }
-          });
-          oDd.setProperty(sPath, oDd.getProperty(sPath));
-        });
-      },
-
-      // Another Value Table means another backend table: its assignments no longer apply.
-      _clearShIfTableChanged: function (sKey) {
-        if ((this._sShVt || "") === (sKey || "")) { return; }
-        this._sShVt = sKey || "";
-        var oDd = this.getView().getModel("dd");
-        oDd.setProperty("/shIn", []);
-        oDd.setProperty("/shOut", []);
-      },
-
-      onShRemove: function (oEvent) {
-        var oSrc = oEvent.getSource();
-        var sDir = oSrc.data("dir");
-        var iIdx = parseInt(oSrc.getBindingContext("dd").getPath().split("/").pop(), 10);
-        var oDd = this.getView().getModel("dd");
-        var sPath = sDir === "IN" ? "/shIn" : "/shOut";
-        var a = oDd.getProperty(sPath);
-        a.splice(iIdx, 1);
-        oDd.setProperty(sPath, a);
-        this.onFieldChange();
-      },
-
-      // "Assign Input Field" / "Assign Output Field": pick the backend field and
-      // the field that supplies / receives its value.
-      onShAssignOpen: function (oEvent) {
-        var sDir = oEvent.getSource().data("dir");
-        var iMax = sDir === "IN" ? 3 : 2;
-        if ((this.getView().getModel("dd").getProperty(sDir === "IN" ? "/shIn" : "/shOut") || []).length >= iMax) {
-          MessageToast.show("A maximum of " + iMax + (sDir === "IN" ? " input" : " output") + " fields can be assigned.");
-          return;
-        }
-        if (!this.byId("selValueTable").getSelectedKey()) {
-          MessageBox.error("Select a Value Table first.");
-          return;
-        }
-        if (!this._oShDlg) {
-          var oTech = new SearchComboBox({ width: "100%", placeholder: "Search by Field ID, Technical Name or Description" });
-          this._oShDlg = new Dialog({
-            contentWidth: "30rem",
-            content: new SimpleForm({
-              editable: true, layout: "ResponsiveGridLayout",
-              content: [ new Label({ text: "Field", required: true }), oTech ]
-            }),
-            beginButton: new Button({ text: "Assign", type: "Emphasized", press: this._onShAssignConfirm.bind(this) }),
-            endButton: new Button({ text: "Cancel", press: function () { this._oShDlg.close(); }.bind(this) })
-          });
-          this._oShDlg._c = { tech: oTech };
-          this.getView().addDependent(this._oShDlg);
-        }
-        var c = this._oShDlg._c;
-        this._oShDlg._dir = sDir;
-        this._oShDlg.setTitle(sDir === "IN" ? "Assign Input Field" : "Assign Output Field");
-        c.tech.removeAllItems(); c.tech.setSelectedKey(""); c.tech.setValueState("None");
-        (this.getView().getModel("dd").getProperty("/techNames") || []).forEach(function (o) {
-          if (o.key) { c.tech.addItem(new Item({ key: o.key, text: o.text })); }
-        });
-        this._oShDlg.open();
-      },
-
-      _onShAssignConfirm: function () {
-        var c = this._oShDlg._c;
-        var sTech = c.tech.getSelectedKey();
-        c.tech.setValueState(sTech ? "None" : "Error");
-        if (!sTech) { return; }
-        var oDd = this.getView().getModel("dd");
-        var sPath = this._oShDlg._dir === "IN" ? "/shIn" : "/shOut";
-        var a = oDd.getProperty(sPath);
-        var iMax = this._oShDlg._dir === "IN" ? 3 : 2;
-        if (a.length >= iMax) {
-          MessageToast.show("A maximum of " + iMax + " fields can be assigned.");
-          return;
-        }
-        if (a.some(function (o) { return o.assigned === sTech; })) {
-          MessageToast.show(sTech + " is already assigned.");
-          return;
-        }
-        a.push({ assigned: sTech, tech: "", desc: "" });
-        oDd.setProperty(sPath, a);
-        this._enrichSh();
-        this._oShDlg.close();
-        this.onFieldChange();
+        oModel.bindList("/FieldOptions", null, [new Sorter("sequence")], aFilter, { $$groupId: "$direct" }).requestContexts(0, 2000)
+          .then(function (aCtx) {
+            if (this._sDataEntryToken !== sFieldId) { return; }
+            oDd.setProperty("/options", aCtx.map(function (c, i) {
+              return { seq: i + 1, key: c.getProperty("option_key"), text: c.getProperty("option_text"), keyState: "None" };
+            }));
+          }.bind(this)).catch(function () {});
       },
 
       _renumberOptions: function () {
@@ -763,8 +633,6 @@ sap.ui.define(
         this._renumberOptions();
         this.onFieldChange();
       },
-      onShAssign: function () { this.onFieldChange(); },
-
       // Returns an error text, or "" when the dropdown values are fine.
       _checkDropdownOptions: function () {
         var a = this.getView().getModel("dd").getProperty("/options");
@@ -789,37 +657,25 @@ sap.ui.define(
         var bGrid = this.byId("swGrid").getState();
         var sType = this.byId("selDisplayType").getSelectedKey();
         var aOpts = (!bGrid && sType === "DROPDOWN") ? oDd.getProperty("/options") : [];
-        var aMap = [];
-        if (!bGrid && sType === "SEARCH_HELP") {
-          (oDd.getProperty("/shIn") || []).forEach(function (o) { aMap.push({ direction: "IN", param: o.tech || o.assigned, tech: o.tech, assigned: o.assigned, seq: aMap.filter(function (m) { return m.direction === "IN"; }).length + 1 }); });
-          (oDd.getProperty("/shOut") || []).forEach(function (o) { aMap.push({ direction: "OUT", param: o.tech || o.assigned, tech: o.tech, assigned: o.assigned, seq: aMap.filter(function (m) { return m.direction === "OUT"; }).length + 1 }); });
-        }
         var aFilter = [new Filter("field_field_id", FilterOperator.EQ, sFieldId)];
         var sGrp = "fieldDataEntry";
-        return Promise.all([
-          oModel.bindList("/FieldOptions", null, [], aFilter, { $$groupId: "$direct" }).requestContexts(0, 2000),
-          oModel.bindList("/FieldSearchHelpParams", null, [], aFilter, { $$groupId: "$direct" }).requestContexts(0, 200)
-        ]).then(function (r) {
-          var aOld = r[0].concat(r[1]);
-          if (!aOld.length && !aOpts.length && !aMap.length) { return; }
-          var aDone = aOld.map(function (c) { return c.delete(sGrp); });
-          var oLO = oModel.bindList("/FieldOptions", null, [], [], { $$updateGroupId: sGrp });
-          aOpts.forEach(function (o, i) {
-            aDone.push(oLO.create({ field_field_id: sFieldId, option_key: o.key.trim(), option_text: o.text.trim(), sequence: i + 1 }).created());
+        return oModel.bindList("/FieldOptions", null, [], aFilter, { $$groupId: "$direct" }).requestContexts(0, 2000)
+          .then(function (aOld) {
+            if (!aOld.length && !aOpts.length) { return; }
+            var aDone = aOld.map(function (c) { return c.delete(sGrp); });
+            var oLO = oModel.bindList("/FieldOptions", null, [], [], { $$updateGroupId: sGrp });
+            aOpts.forEach(function (o, i) {
+              aDone.push(oLO.create({ field_field_id: sFieldId, option_key: o.key.trim(), option_text: o.text.trim(), sequence: i + 1 }).created());
+            });
+            return Promise.all([oModel.submitBatch(sGrp)].concat(aDone));
+          }).then(function () {
+            this._sDataEntryToken = null;           // re-read what was stored
+            this._loadDataEntry(sFieldId);
+          }.bind(this)).catch(function (e) {
+            try { oModel.resetChanges("fieldDataEntry"); } catch (x) { /* nothing pending */ }
+            MessageBox.error("The field was saved, but its dropdown values could not be saved: " +
+              ((e && e.message) || "Unknown error") + "\nOpen the field and save again.");
           });
-          var oLP = oModel.bindList("/FieldSearchHelpParams", null, [], [], { $$updateGroupId: sGrp });
-          aMap.forEach(function (o) {
-            aDone.push(oLP.create({ field_field_id: sFieldId, direction: o.direction, param_name: o.param, technical_name: o.tech || null, assigned_field: o.assigned || null, sequence: o.seq }).created());
-          });
-          return Promise.all([oModel.submitBatch(sGrp)].concat(aDone));
-        }).then(function () {
-          this._sDataEntryToken = null;           // re-read what was stored
-          this._loadDataEntry(sFieldId, this.byId("selValueTable").getSelectedKey());
-        }.bind(this)).catch(function (e) {
-          try { oModel.resetChanges("fieldDataEntry"); } catch (x) { /* nothing pending */ }
-          MessageBox.error("The field was saved, but its dropdown values / search help could not be saved: " +
-            ((e && e.message) || "Unknown error") + "\nOpen the field and save again.");
-        });
       },
 
       onDataTypeChange: function () {
@@ -951,22 +807,20 @@ sap.ui.define(
         var sKey = oEvent.getSource().getSelectedKey();
         this._oViewModel.setProperty("/isDirty", true); // mark dirty
         this._sVtShown = sKey || null;
-        this._updateValueTablePreview(sKey ? { value_table_id: sKey } : null);
-        this._clearShIfTableChanged(sKey);
+        this._updateValueTablePreview(sKey || null);
       },
 
-      // Make sure the Value Table select holds the field's table (adding it to
-      // the list if the lookup did not contain it) and refresh the details box.
+      // Make sure the Search Help select holds the field's search help (adding it
+      // to the list if the lookup did not contain it) and refresh the details.
       _showFieldValueTable: function (oData) {
-        var sId = oData.value_table_value_table_id ||
-                  (oData.value_table && oData.value_table.value_table_id) || "";
+        var sId = oData.search_help_search_help_id ||
+                  (oData.search_help && oData.search_help.search_help_id) || "";
         if (sId) {
           var oLookups = this.getView().getModel("lookups");
-          var aItems = oLookups.getProperty("/valueTables") || [];
+          var aItems = oLookups.getProperty("/searchHelps") || [];
           if (!aItems.some(function (i) { return i.key === sId; })) {
-            var sDesc = (oData.value_table && oData.value_table.description) || "";
-            var sTech = (oData.value_table && oData.value_table.technical_name) || "";
-            oLookups.setProperty("/valueTables", aItems.concat([{ key: sId, text: sId + (sTech ? " (" + sTech + ")" : "") + (sDesc ? " \u2014 " + sDesc : "") }]));
+            var sDesc = (oData.search_help && oData.search_help.description) || "";
+            oLookups.setProperty("/searchHelps", aItems.concat([{ key: sId, text: sId + (sDesc ? " \u2014 " + sDesc : "") }]));
           }
           var oSel = this.byId("selValueTable");
           if (oSel && oSel.getSelectedKey() !== sId && !this._oViewModel.getProperty("/isDirty")) {
@@ -974,33 +828,39 @@ sap.ui.define(
           }
         }
         this._sVtShown = sId || null;
-        this._updateValueTablePreview(sId ? { value_table_id: sId } : null);
+        this._updateValueTablePreview(sId || null);
       },
 
-      _updateValueTablePreview: function (oVT) {
-        if (!oVT || !oVT.value_table_id) {
-          this.byId("vtSource").setText("—");
-          this.byId("vtOutputKey").setText("—");
-          this.byId("vtOutputDesc").setText("—");
+      // Read-only details of the chosen search help: value table + its fields.
+      _updateValueTablePreview: function (sShId) {
+        var oInfo = this.getView().getModel("shInfo");
+        if (!sShId) {
+          oInfo.setData({ fields: [], valueTable: "\u2014", backendTable: "\u2014", maxResults: "\u2014" });
           return;
         }
-        if (oVT.source_table) {
-          this.byId("vtSource").setText(oVT.source_table);
-          this.byId("vtOutputKey").setText(oVT.output_key_1 || "—");
-          this.byId("vtOutputDesc").setText(oVT.output_key_2 || "—");
-        } else {
-          this.getView()
-            .getModel()
-            .bindContext("/ValueTables('" + oVT.value_table_id + "')")
-            .requestObject()
-            .then(
-              function (oData) {
-                this.byId("vtSource").setText(oData.source_table || "—");
-                this.byId("vtOutputKey").setText(oData.output_key_1 || "—");
-                this.byId("vtOutputDesc").setText(oData.output_key_2 || "—");
-              }.bind(this),
-            );
-        }
+        this._sShShown = sShId;
+        var oModel = this.getView().getModel();
+        Promise.all([
+          oModel.bindContext("/SearchHelps('" + sShId + "')", null, { $$groupId: "$direct", $expand: "value_table($select=value_table_id,description,backend_table)" }).requestObject(),
+          oModel.bindList("/SearchHelpFields", null, [new Sorter("position")],
+            [new Filter("search_help_search_help_id", FilterOperator.EQ, sShId)], { $$groupId: "$direct", $expand: "ref_field($select=field_id,technical_name,description)" }).requestContexts(0, 10)
+        ]).then(function (r) {
+          if (this._sShShown !== sShId) { return; }
+          var o = r[0] || {}, vt = o.value_table || {};
+          oInfo.setData({
+            valueTable: vt.value_table_id ? vt.value_table_id + (vt.description ? " \u2014 " + vt.description : "") : "\u2014",
+            backendTable: vt.backend_table || "\u2014",
+            maxResults: String(o.max_results || "\u2014"),
+            fields: r[1].map(function (c) { return c.getObject(); }).filter(function (f) { return f.technical_name; }).map(function (f) {
+              var rf = f.ref_field;
+              return {
+                position: f.position, technical_name: f.technical_name, description: f.description || "",
+                imp: f.is_import ? "Yes" : "No", exp: f.is_export ? "Yes" : "No",
+                ref: rf ? (rf.technical_name || rf.field_id) + (rf.description ? " \u2014 " + rf.description : "") : "\u2014"
+              };
+            })
+          });
+        }.bind(this)).catch(function () {});
       },
 
       // ── Tab 4: Validation ────────────────────────────────────────
@@ -1079,10 +939,6 @@ sap.ui.define(
         });
         var aRows = aSaved.concat(aPending);
         oPend.setProperty("/rows", aRows);
-        var oTxt = this.byId("usageCount");
-        if (oTxt) {
-          oTxt.setText(aRows.length + " role assignment" + (aRows.length !== 1 ? "s" : ""));
-        }
       },
 
       // Opens the "Assign to BP Role" dialog. Works for new and existing fields:
@@ -1308,7 +1164,7 @@ sap.ui.define(
         var sDisplayType = this.byId("selDisplayType").getSelectedKey();
         var sValueTable  = this.byId("selValueTable").getSelectedKey();
         if (!bGrid && sDisplayType === "SEARCH_HELP" && !sValueTable) {
-          MessageBox.error("A Value Table is required when Display Type is Search Help. Select one on the Search Help tab before saving.");
+          MessageBox.error("A Search Help is required when Display Type is Search Help. Select one on the Search Help tab before saving.");
           this.byId("detailTabs").setSelectedKey("valuehelp");
           return;
         }
@@ -1383,8 +1239,7 @@ sap.ui.define(
                   this._oViewModel.setProperty("/busy", false);
                   this._oViewModel.setProperty("/isDirty", false);
                   MessageToast.show("Field saved successfully.");
-                  this._loadTechNames();   // names offered on the Search Help tab
-                  // the audit row is written by the server during this save —
+                                    // the audit row is written by the server during this save —
                   // re-read the log so the second, third… change shows up
                   this._loadChangeLog();
 
@@ -1396,6 +1251,7 @@ sap.ui.define(
                     // once we're there.
                     setTimeout(this.onNavBack.bind(this), 300);
                   } else {
+                    this._oViewModel.setProperty("/editMode", false);
                     var oCtx2 = this.getView().getBindingContext();
                     if (oCtx2) {
                       oCtx2.requestObject().then(
@@ -1446,11 +1302,16 @@ sap.ui.define(
 
       // ── Cancel ───────────────────────────────────────────────────
 
+      onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
+
       onCancel: function () {
         var fnGoBack = function () {
           this.getView().getModel().resetChanges("fieldMasterUpdate");
           this._oViewModel.setProperty("/isDirty", false);
-          this.onNavBack();
+          if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
+          // existing field: discard the changes and go back to the read-only view
+          var oArgs = this._oRouteArgs;
+          this._onRouteMatched({ getParameter: function () { return oArgs; } });
         }.bind(this);
 
         if (this._oViewModel.getProperty("/isDirty")) {
@@ -1502,7 +1363,7 @@ sap.ui.define(
               source_field: oData.source_field,
               main_group_group_id: oData.main_group_group_id,
               sub_group_group_id: oData.sub_group_group_id,
-              value_table_value_table_id: oData.value_table_value_table_id,
+              search_help_search_help_id: oData.search_help_search_help_id,
               validation_validation_id: oData.validation_validation_id,
             });
             // Keep a reference so the transient list binding is not garbage-collected.
@@ -1520,6 +1381,7 @@ sap.ui.define(
 
             // Reset state flags
             this._oViewModel.setProperty("/isNew", true);
+            this._oViewModel.setProperty("/editMode", true);
             this._oViewModel.setProperty("/isDirty", true);
 
             // Update header to show copy mode
@@ -1536,7 +1398,7 @@ sap.ui.define(
             this._loadSubGroups(oData.main_group_group_id);
 
             // Update previews
-            this._updateValueTablePreview(oData.value_table);
+            this._updateValueTablePreview(oData.search_help_search_help_id);
             this._updateValidationPreview(oData.validation);
 
             // Switch to General tab so user sees Field ID input first
@@ -1595,33 +1457,20 @@ sap.ui.define(
         }.bind(this)).catch(function () {});
       },
 
+      // Change History tab: created / last changed, taken from the record itself
       _loadChangeLog: function () {
         var oCtx = this.getView().getBindingContext();
         if (!oCtx) { return; }
-        // A new, unsaved field has no id yet: filter on a key nothing matches, so
-        // the log is empty instead of still showing the previous field's rows.
-        var sFieldId = oCtx.getProperty("field_id") || "__NEW__";
-
-        // Populate managed-field strip
-        var oVm = this._oViewModel;
-        oVm.setProperty("/clCreatedAt",  this._fmtDate(oCtx.getProperty("createdAt")));
-        oVm.setProperty("/clCreatedBy",  oCtx.getProperty("createdBy")  || "—");
-        oVm.setProperty("/clModifiedAt", this._fmtDate(oCtx.getProperty("modifiedAt")));
-        oVm.setProperty("/clModifiedBy", oCtx.getProperty("modifiedBy") || "—");
-
-        var oTable = this.byId("logTable");
-        var oBinding = oTable && oTable.getBinding("items");
-        if (!oBinding) { return; }
-        // Newest change first, and always re-read from the server: with an
-        // unchanged filter the list binding would otherwise keep serving the
-        // rows it loaded the first time, so later changes never appeared.
-        oBinding.sort(new Sorter("acted_at", true));
-        oBinding.filter([
-          new Filter("entity_name", FilterOperator.EQ, "FieldMaster"),
-          new Filter("entity_key",  FilterOperator.EQ, sFieldId),
-        ]);
-        if (oBinding.isSuspended && oBinding.isSuspended()) { oBinding.resume(); }
-        else { oBinding.refresh(); }
+        var oHist = this.getView().getModel("history");
+        var fmt = function (v) { return v ? oDateFmt.format(new Date(v)) : "—"; };
+        var oB = oCtx.getModel().bindContext(oCtx.getPath(), null, { $select: "createdAt,createdBy,modifiedAt,modifiedBy" });
+        oB.requestObject().then(function (o) {
+          o = o || {};
+          var aHist = [];
+          if (o.createdAt) { aHist.push({ event: "Created", by: o.createdBy || "—", on: fmt(o.createdAt) }); }
+          if (o.modifiedAt && o.modifiedAt !== o.createdAt) { aHist.push({ event: "Last changed", by: o.modifiedBy || "—", on: fmt(o.modifiedAt) }); }
+          oHist.setProperty("/items", aHist);
+        });
       },
 
       // ── Change Log cell text: show only what actually changed ──────
@@ -1729,6 +1578,7 @@ sap.ui.define(
       // ── Grid columns of a field that is not saved yet ──────────────
       // Kept in the "pendCols" model and written together with the field.
       onPendingColumnRowPress: function (oEvent) {
+        if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
         this._openGridColumnDialog(oEvent.getSource().getBindingContext("pendCols"));
       },
 
@@ -1736,7 +1586,7 @@ sap.ui.define(
         var oM = this.getView().getModel("pendCols");
         var aItems = oM.getProperty("/items").slice();
         var oRow = Object.assign({}, oPayload, {
-          value_table_code: oPayload.value_table_value_table_id || "",
+          search_help_code: oPayload.search_help_search_help_id || "",
           validation_code: oPayload.validation_validation_id || ""
         });
         if (sEditingName) {
@@ -1775,7 +1625,7 @@ sap.ui.define(
             length: o.length,
             decimals: o.decimals,
             display_type: o.display_type,
-            value_table_value_table_id: o.value_table_value_table_id,
+            search_help_search_help_id: o.search_help_search_help_id,
             validation_validation_id: o.validation_validation_id,
             source_table: o.source_table,
             source_field: o.source_field,
@@ -1793,6 +1643,7 @@ sap.ui.define(
       },
 
       onGridColumnRowPress: function (oEvent) {
+        if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
         this._openGridColumnDialog(oEvent.getSource().getBindingContext());
       },
 
@@ -1818,13 +1669,13 @@ sap.ui.define(
             selectionChange: function () { this._onGridDataTypeChange(true); }.bind(this)
           });
           var oLengthLabel   = new Label({ text: "Length" });
-          var oLengthInput   = new Input({ type: "Number", placeholder: "Max length" });
+          var oLengthInput   = new Input({ placeholder: "Max length", liveChange: function (oEv) { var o = oEv.getSource(), v = o.getValue(), c = v.replace(/\D/g, ""); if (c !== v) { o.setValue(c); } } });
           var oDecimalsLabel = new Label({ text: "Decimals" });
-          var oDecimalsInput = new Input({ type: "Number", placeholder: "Decimal places" });
-          var oValueTableLabel = new Label({ text: "Value Table" });
+          var oDecimalsInput = new Input({ placeholder: "Decimal places", liveChange: function (oEv) { var o = oEv.getSource(), v = o.getValue(), c = v.replace(/\D/g, ""); if (c !== v) { o.setValue(c); } } });
+          var oValueTableLabel = new Label({ text: "Search Help" });
           var oValueTable    = new SearchComboBox({
             width: "100%",
-            items: { path: "lookups>/valueTables", template: new Item({ key: "{lookups>key}", text: "{lookups>text}" }) }
+            items: { path: "lookups>/searchHelps", template: new Item({ key: "{lookups>key}", text: "{lookups>text}" }) }
           });
           var oDisplayType  = new SearchComboBox({
             width: "100%",
@@ -1961,7 +1812,7 @@ sap.ui.define(
                   length: iLen,
                   decimals: sType === "DECIMAL" ? iDec : null,
                   display_type: sDisplay,
-                  value_table_value_table_id: oValueTable.getSelectedKey() || null,
+                  search_help_search_help_id: oValueTable.getSelectedKey() || null,
                   validation_validation_id: oValidation.getSelectedKey() || null,
                   source_table: oSourceTable.getValue().trim() || null,
                   source_field: oSourceField.getValue().trim() || null,
@@ -2016,7 +1867,7 @@ sap.ui.define(
           oD._oLengthInput.setValue(oExistingCtx.getProperty("length") || "");
           oD._oDecimalsInput.setValue(oExistingCtx.getProperty("decimals") || "");
           oD._oDisplayType.setSelectedKey(oExistingCtx.getProperty("display_type"));
-          oD._oValueTable.setSelectedKey(oExistingCtx.getProperty("value_table_value_table_id") || "");
+          oD._oValueTable.setSelectedKey(oExistingCtx.getProperty("search_help_search_help_id") || "");
           oD._oValidation.setSelectedKey(oExistingCtx.getProperty("validation_validation_id") || "");
           oD._oSourceTable.setValue(oExistingCtx.getProperty("source_table") || "");
           oD._oSourceField.setValue(oExistingCtx.getProperty("source_field") || "");

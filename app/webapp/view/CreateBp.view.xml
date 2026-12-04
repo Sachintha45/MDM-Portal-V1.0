@@ -77,7 +77,7 @@
                 <VBox id="rolesBlock" visible="{rt>/started}" class="sapUiSmallMarginTop">
                     <Label text="BP Roles" required="true" labelFor="inRolesDisplay"
                            class="sapUiTinyMarginBottom"/>
-                    <MultiInput id="inRolesDisplay" width="100%"
+                    <MultiInput id="inRolesDisplay" width="100%" class="mdmRolesInput"
                                 placeholder="Click to select BP roles..."
                                 editable="true"
                                 showValueHelp="true"

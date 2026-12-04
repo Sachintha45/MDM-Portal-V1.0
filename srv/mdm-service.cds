@@ -27,52 +27,194 @@ service MDMPortalService {
     entity FieldGroups       as projection on portal.FieldGroup;
     entity FieldMasters as projection on portal.FieldMaster {
         *,
-        value_table.value_table_id as value_table_code   : String,
-        value_table.source_table   as value_table_source  : String,
+        search_help.search_help_id as search_help_code   : String,
+        search_help.value_table.value_table_id as value_table_code   : String,
+        search_help.value_table.backend_table  as value_table_source : String,
         validation.validation_id   as validation_code  : String,
         grid_columns : redirected to GridColumns
     };
     entity GridColumns as projection on portal.GridColumn {
         *,
-        value_table.value_table_id as value_table_code   : String,
-        value_table.source_table   as value_table_source  : String,
+        search_help.search_help_id as search_help_code   : String,
+        search_help.value_table.value_table_id as value_table_code   : String,
+        search_help.value_table.backend_table  as value_table_source : String,
         validation.validation_id   as validation_code  : String
     };
     entity FieldOptions as projection on portal.FieldOption;
-    entity FieldSearchHelpParams as projection on portal.FieldSearchHelpParam;
-    entity ValueTables as projection on portal.ValueTable;
-    entity ValueListEntries as projection on portal.ValueListEntry;
+    // ── Value Tables and Search Helps ───────────────────────────────────────
+    @cds.redirection.target
+    entity ValueTables       as projection on portal.ValueTable;
+    entity ValueTableEntries as projection on portal.ValueTableEntry;
+    @cds.redirection.target
+    entity SearchHelps       as projection on portal.SearchHelp;
+    entity SearchHelpFields  as projection on portal.SearchHelpField;
 
-    // One row per uploaded table, with its row count (Value List Upload page).
+    // List pages: one row per value table / search help with its counters.
     @readonly
-    entity ValueListSummary as select from portal.ValueListEntry {
-        key table_name,
-        count(*) as row_count : Integer,
-        max(modifiedAt) as last_upload : Timestamp
-    } group by table_name;
+    entity ValueTableOverview as select from portal.ValueTable as v {
+        key v.value_table_id,
+        v.description, v.backend_table, v.source, v.is_active, v.last_loaded_at,
+        v.field1_tech_name, v.field2_tech_name, v.field3_tech_name, v.field4_tech_name, v.field5_tech_name,
+        (select count(*) from portal.ValueTableEntry as e where e.value_table.value_table_id = v.value_table_id) as entry_count : Integer,
+        (select count(*) from portal.SearchHelp as s where s.value_table.value_table_id = v.value_table_id) as search_help_count : Integer
+    };
 
-    // Bulk upload of value-list rows (rows may belong to several tables).
-    //   REPLACE : for every table present in `rows`, delete its rows, insert the new ones
-    //   APPEND  : keep existing rows, add `rows` after them (per table)
-    //   CLEAR   : delete all rows of the tables listed in `tables`
-    action UploadValueList(
-        mode   : String(10),
-        tables : array of String(60),
-        rows   : array of {
-            table_name    : String(60);
-            area          : String(60);
-            field_value_1 : String(200);
-            field_value_2 : String(200);
-            field_value_3 : String(200);
-            field_value_4 : String(200);
-            field_value_5 : String(200);
+    @readonly
+    entity SearchHelpOverview as select from portal.SearchHelp as h {
+        key h.search_help_id,
+        h.description, h.max_results, h.is_active,
+        h.value_table.value_table_id as value_table_id : String,
+        h.value_table.description    as value_table_description : String,
+        (select count(*) from portal.FieldMaster as f where f.search_help.search_help_id = h.search_help_id) as field_count : Integer
+    };
+
+    // Adds (ID empty) or changes one value of a value table; the key and length rules are checked.
+    action SaveValueTableEntry(
+        ID          : UUID,
+        value_table : String(30),
+        field1      : String(100),
+        field2      : String(100),
+        field3      : String(100),
+        field4      : String(100),
+        field5      : String(100),
+        text        : String(300),
+        is_active   : Boolean
+    ) returns { ID: UUID; };
+
+    // Excel upload of value table headers: ID, Description, Backend table, Field1-5 (technical names), Source.
+    // A new ID creates a value table (active), an existing ID updates it. Last load time is set to the upload time.
+    // Every row is checked first; if one is wrong nothing is saved and the row-level errors are returned.
+    action UploadValueTableHeaders(
+        rows : array of {
+            value_table_id : String(30);
+            description    : String(100);
+            backend_table  : String(100);
+            field1         : String(30);
+            field2         : String(30);
+            field3         : String(30);
+            field4         : String(30);
+            field5         : String(30);
+            source         : String(10);
+        }
+    ) returns {
+        success : Boolean;
+        message : String;
+        created : Integer;
+        updated : Integer;
+        errors  : array of { row : Integer; message : String; };
+    };
+
+    // One file holds header and values together: Backend table, Description, Field1-5 technical names,
+    // Field1-5 values, Text, Active. The rows are grouped by Backend table + Description:
+    // the group becomes (or updates) a value table, its rows become the entries.
+    // A group with any error is skipped as a whole; the other groups are saved.
+    action UploadValueTableCombined(
+        rows : array of {
+            backend_table : String(100);
+            description   : String(100);
+            name1         : String(30);
+            name2         : String(30);
+            name3         : String(30);
+            name4         : String(30);
+            name5         : String(30);
+            desc1         : String(40);
+            desc2         : String(40);
+            desc3         : String(40);
+            desc4         : String(40);
+            desc5         : String(40);
+            field1        : String(100);
+            field2        : String(100);
+            field3        : String(100);
+            field4        : String(100);
+            field5        : String(100);
+            text          : String(300);
+            is_active     : Boolean;
+        },
+        // Full refresh: keys ("backend|description", lower case) of tables whose existing entries are deleted first
+        refreshTables : array of String(200)
+    ) returns {
+        success         : Boolean;
+        message         : String;
+        tablesCreated   : Integer;
+        tablesUpdated   : Integer;
+        tablesSkipped   : Integer;
+        entriesCreated  : Integer;
+        entriesUpdated  : Integer;
+        errors          : array of { row : Integer; message : String; };
+    };
+
+    // Excel / file upload of values. Rows carry `value_table` (the ID) plus Field1..4, Text, Active.
+    //   UPDATE : a row with an existing key updates that entry, a new key creates one
+    //   FULL   : like UPDATE, and entries of the touched tables that are not in the file are deactivated
+    // Every row is checked first; if any row breaks the key or length rules nothing is saved and the
+    // row-level errors are returned.
+    action UploadValueTableEntries(
+        mode : String(10),
+        field_names : array of String(30),
+        rows : array of {
+            value_table : String(30);
+            field1      : String(100);
+            field2      : String(100);
+            field3      : String(100);
+            field4      : String(100);
+            field5      : String(100);
+            text        : String(300);
+            is_active   : Boolean;
         }
     ) returns {
         success  : Boolean;
         message  : String;
-        inserted : Integer;
-        tables   : Integer;
+        created  : Integer;
+        updated  : Integer;
+        deactivated : Integer;
+        errors   : array of { row: Integer; message: String; };
     };
+
+    // Saves a search help with its four field rows in one transaction.
+    // An empty search_help_id creates a new one (SH001...). Every rule of the design (at least one export,
+    // reference field for import / export, description for used fields) is checked together.
+    action SaveSearchHelp(
+        search_help_id : String(30),
+        description    : String(100),
+        value_table    : String(30),
+        max_results    : Integer,
+        is_active      : Boolean,
+        fields         : array of {
+            position    : Integer;
+            description : String(40);
+            is_import   : Boolean;
+            is_export   : Boolean;
+            ref_field   : String(40);
+        }
+    ) returns { search_help_id: String; };
+
+    // One file holds the search help and its fields together: Value table (backend table), Description,
+    // Field, Technical name, Field description, Import, Export, Ref screen field, Active.
+    // Rows are grouped by Value table + Description; the group becomes (or updates) a search help.
+    // A group with any error is skipped as a whole; the other groups are saved.
+    action UploadSearchHelps(
+        rows : array of {
+            value_table       : String(100);
+            description       : String(100);
+            position          : Integer;
+            technical_name    : String(30);
+            field_description : String(40);
+            is_import         : Boolean;
+            is_export         : Boolean;
+            ref_field         : String(100);
+            is_active         : Boolean;
+        },
+        // Full: search helps of the touched reference data tables that are not in the file are deleted
+        fullRefresh : Boolean
+    ) returns {
+        success        : Boolean;
+        message        : String;
+        helpsCreated   : Integer;
+        helpsUpdated   : Integer;
+        helpsSkipped   : Integer;
+        errors         : array of { row : Integer; message : String; };
+    };
+
     entity ValidationRules as projection on portal.ValidationRule;
 
     // =========================================================================

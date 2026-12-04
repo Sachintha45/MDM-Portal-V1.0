@@ -28,12 +28,13 @@ sap.ui.define([
     "sap/ui/core/Icon",
     "sap/ui/layout/form/SimpleForm",
     "sap/ui/core/Fragment",
-    "sap/m/Dialog"
+    "sap/m/Dialog",
+    "sap/ui/core/ListItem"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
     MessageToast, MessageBox, IconTabFilter, IconTabBar, Input, ComboBox, CheckBox, DatePicker,
     Label, Panel, VBox, HBox, Text, Table, Column, ColumnListItem, Button, SegmentedButton, SegmentedButtonItem,
-    FileUploader, Item, CoreIcon, SimpleForm, Fragment, Dialog
+    FileUploader, Item, CoreIcon, SimpleForm, Fragment, Dialog, ListItem
 ) {
     "use strict";
 
@@ -1227,9 +1228,9 @@ sap.ui.define([
 
             Promise.all([
                 oModel.bindList("/BPRoleFields", null, [new Sorter("sequence")], [oFilter], {
-                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,source_table,value_table_code,value_table_source,main_group_group_id,sub_group_group_id,grid;" +
+                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,source_table,search_help_code,value_table_code,value_table_source,main_group_group_id,sub_group_group_id,grid;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)," +
-                             "grid_columns($select=column_name,description,data_type,display_type,length,source_table,value_table_code,value_table_source;" +
+                             "grid_columns($select=column_name,description,data_type,display_type,length,source_table,search_help_code,value_table_code,value_table_source;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)))",
                     $select: "role_role_id,field_field_id,field_status,sequence,read_only,default_value"
                 }).requestContexts(0, Infinity),
@@ -1265,6 +1266,7 @@ sap.ui.define([
                         // resolution and _resolveGridColumnEntitySet's
                         // mirror of this for grid columns.
                         valueTableSource: c.getProperty("field/value_table_source") || "",
+                        searchHelp : c.getProperty("field/search_help_code") || "",
                         mainGroup  : sMain,
                         subGroup   : sSub,
                         status     : c.getProperty("field_status"),
@@ -1291,6 +1293,7 @@ sap.ui.define([
                                 length      : gc.length,
                                 source_table: gc.source_table || "",
                                 value_table_code: gc.value_table_code || "",
+                                search_help_code: gc.search_help_code || "",
                                 // See valueTableSource above — same fallback,
                                 // scoped to this one grid column.
                                 value_table_source: gc.value_table_source || "",
@@ -2190,10 +2193,10 @@ sap.ui.define([
                     || SOURCE_TO_LOOKUP["RF02D_" + sTech]
                     || SOURCE_TO_LOOKUP[sSource];
 
-                // No built-in reference list for this table: if the field is
-                // linked to a user-created Value Table, serve its rows from the
-                // Value List Upload data ("UPLOAD:<table>" pseudo entity set).
-                if (!sEntitySet && f.valueTableSource) { sEntitySet = "UPLOAD:" + f.valueTableSource; }
+                // No built-in reference list for this table: if the field has a
+                // Search Help, serve its rows from the Value Table entries
+                // ("SH:<search help id>" pseudo entity set).
+                if (!sEntitySet && f.searchHelp) { sEntitySet = "SH:" + f.searchHelp; }
 
                 // Store entity set per field_id so _arePrereqsComplete can validate
                 if (sEntitySet) {
@@ -2203,15 +2206,24 @@ sap.ui.define([
 
                 // ── DROPDOWN: render as ComboBox (inline list) ────────
                 if (f.display === "DROPDOWN") {
+                    // No source table / search help: use the values typed on the
+                    // field's own Dropdown Values tab ("FO:<field id>").
+                    if (!sEntitySet) {
+                        sEntitySet = "FO:" + f.field_id;
+                        this._mFieldEntitySet = this._mFieldEntitySet || {};
+                        this._mFieldEntitySet[f.field_id] = sEntitySet;
+                    }
                     var oCombo = new ComboBox({
                         selectedKey: sPath, editable: bEditable, width: "100%",
-                        placeholder: sEntitySet ? "Select\u2026" : "No value list configured"
+                        showSecondaryValues: true,
+                        placeholder: "Select\u2026"
                     });
                     if (sEntitySet) {
                         this._loadValueList(sEntitySet).then(function (aVals) {
                             aVals.forEach(function (v) {
-                                oCombo.addItem(new Item({ key: v.code, text: v.text }));
+                                oCombo.addItem(v.desc ? new ListItem({ key: v.code, text: v.text, additionalText: v.desc }) : new Item({ key: v.code, text: v.text }));
                             });
+                            if (!aVals.length) { oCombo.setPlaceholder("No value list configured"); }
                         }).catch(function () {});
                     }
                     if (f.status === "REQUIRED") {
@@ -2759,10 +2771,8 @@ sap.ui.define([
         // set, same as a normal field's own resolution in _fieldControl.
         _resolveGridColumnEntitySet: function (gc) {
             var sKey = gc.source_table || gc.value_table_source;
-            if (!sKey) { return null; }
-            return SOURCE_TO_LOOKUP[sKey + "_" + gc.column_name]
-                || SOURCE_TO_LOOKUP[sKey]
-                || (gc.value_table_source ? "UPLOAD:" + gc.value_table_source : null);
+            return (sKey && (SOURCE_TO_LOOKUP[sKey + "_" + gc.column_name] || SOURCE_TO_LOOKUP[sKey]))
+                || (gc.search_help_code ? "SH:" + gc.search_help_code : null);
         },
 
         // Same data_type/display_type branching as _gridCellControl, but
@@ -2999,7 +3009,7 @@ sap.ui.define([
                 this._oFieldVHModel = new JSONModel({ items: [], allItems: [], busy: false, title: "", showDesc: true, keyLabel: "Key", descLabel: "Description" });
             }
             this._oFieldVHModel.setProperty("/title", f.description || f.field_id);
-            this._loadFieldVHColumns(f);
+            this._loadFieldVHColumns(f, sEntitySet);
             this._oFieldVHModel.setProperty("/busy", !!sEntitySet);
             this._oFieldVHModel.setProperty("/items", []);
 
@@ -3025,24 +3035,68 @@ sap.ui.define([
             }
         },
 
-        // The columns of the dialog follow the output fields assigned to the field on the
-        // Search Help tab of the Field Configuration: one output field -> one column,
-        // two -> key and description. No assignment keeps the default Key / Description.
-        _loadFieldVHColumns: function (f) {
+        // Search Help definition + its value table rows, cached per search help id.
+        // Returns Promise<{ fields:[{pos,tech,desc,imp,exp,ref}], rows:[{f:[f1..f4], text}], keyPos, max }>.
+        _loadShData: function (sShId, bFresh) {
+            this._mShData = this._mShData || {};
+            if (this._mShData[sShId] && !bFresh) { return this._mShData[sShId]; }
+            var oModel = this.getOwnerComponent().getModel();
+            var p = oModel.bindContext("/SearchHelps('" + sShId + "')", null, { $$groupId: "$direct" }).requestObject().then(function (oSh) {
+                if (!oSh) { return { fields: [], rows: [], keyPos: 1, max: 500 }; }
+                var sVt = oSh.value_table_value_table_id;
+                return Promise.all([
+                    oModel.bindList("/SearchHelpFields", null, [new Sorter("position")],
+                        [new Filter("search_help_search_help_id", FilterOperator.EQ, sShId)], { $$groupId: "$direct" }).requestContexts(0, 10),
+                    oModel.bindList("/ValueTableEntries", null, [new Sorter("field1")],
+                        [new Filter("value_table_value_table_id", FilterOperator.EQ, sVt), new Filter("is_active", FilterOperator.EQ, true)],
+                        { $$groupId: "$direct" }).requestContexts(0, 5000)
+                ]).then(function (r) {
+                    var aF = r[0].map(function (c) {
+                        return { pos: c.getProperty("position"), tech: c.getProperty("technical_name") || "", desc: c.getProperty("description") || "",
+                                 imp: !!c.getProperty("is_import"), exp: !!c.getProperty("is_export"), ref: c.getProperty("ref_field_field_id") || "" };
+                    }).filter(function (f) { return f.tech; });
+                    var oKey = aF.filter(function (f) { return f.exp; })[0] || aF[0];
+                    return {
+                        fields: aF,
+                        keyPos: oKey ? oKey.pos : 1,
+                        max: oSh.max_results || 500,
+                        rows: r[1].map(function (c) {
+                            return { f: [c.getProperty("field1") || "", c.getProperty("field2") || "", c.getProperty("field3") || "", c.getProperty("field4") || "", c.getProperty("field5") || ""],
+                                     text: c.getProperty("text") || "" };
+                        })
+                    };
+                });
+            });
+            this._mShData[sShId] = p;
+            return p;
+        },
+
+        // Import fields narrow the list: the current screen value of each import field's
+        // reference field must match the value table column. Returns [{pos, value, label}].
+        _shImportFilters: function (oData, f) {
+            var oForm = this.getView().getModel("form");
+            var aOut = [];
+            oData.fields.forEach(function (sf) {
+                if (!sf.imp || !sf.ref || !f || !f.role) { return; }
+                var v = oForm.getProperty("/values/" + f.role + "/" + sf.ref);
+                if (v === undefined || v === null || String(v).trim() === "") { return; }
+                aOut.push({ pos: sf.pos, value: String(v).trim(), label: sf.desc || sf.tech });
+            });
+            return aOut;
+        },
+
+        // Columns of the dialog: key = first export field, description = the other named
+        // fields of the row followed by the entry text.
+        _loadFieldVHColumns: function (f, sEntitySet) {
             var oM = this._oFieldVHModel;
             oM.setProperty("/showDesc", true);
             oM.setProperty("/keyLabel", "Key");
             oM.setProperty("/descLabel", "Description");
-            if (!f || !f.field_id) { return; }
-            var sId = f.field_id;
-            this.getOwnerComponent().getModel().bindList("/FieldSearchHelpParams", null, [new Sorter("sequence")], [
-                new Filter("field_field_id", FilterOperator.EQ, sId),
-                new Filter("direction", FilterOperator.EQ, "OUT")
-            ], { $$groupId: "$direct" }).requestContexts(0, 10).then(function (aCtx) {
-                if (this._oFieldVHMeta !== f || !aCtx.length) { return; }
-                oM.setProperty("/showDesc", aCtx.length > 1);
-                oM.setProperty("/keyLabel", aCtx[0].getProperty("technical_name") || aCtx[0].getProperty("assigned_field") || "Key");
-                if (aCtx.length > 1) { oM.setProperty("/descLabel", aCtx[1].getProperty("technical_name") || aCtx[1].getProperty("assigned_field") || "Description"); }
+            if (String(sEntitySet || "").indexOf("SH:") !== 0) { return; }
+            this._loadShData(sEntitySet.slice(3)).then(function (d) {
+                if (this._oFieldVHMeta !== f) { return; }
+                var oKey = d.fields.filter(function (x) { return x.pos === d.keyPos; })[0];
+                if (oKey) { oM.setProperty("/keyLabel", oKey.desc || oKey.tech); }
             }.bind(this)).catch(function () { /* keep the defaults */ });
         },
 
@@ -3052,19 +3106,37 @@ sap.ui.define([
                 this._oFieldVHModel.setProperty("/items", []);
                 return;
             }
-            this._loadValueList(sEntitySet).then(function (aVals) {
+            var f = this._oFieldVHMeta;
+            var pItems;
+            if (String(sEntitySet).indexOf("SH:") === 0) {
+                pItems = this._loadShData(sEntitySet.slice(3), true).then(function (d) {
+                    var aFil = this._shImportFilters(d, f);
+                    var sTitle = (f && (f.description || f.field_id)) || "";
+                    this._oFieldVHModel.setProperty("/title", sTitle + (aFil.length ? "  (" + aFil.map(function (x) { return x.label + " = " + x.value; }).join(", ") + ")" : ""));
+                    var aOut = [], mSeen = {};
+                    d.rows.forEach(function (r) {
+                        if (aOut.length >= d.max) { return; }
+                        if (!aFil.every(function (x) { return String(r.f[x.pos - 1]).toLowerCase() === x.value.toLowerCase(); })) { return; }
+                        var sCode = r.f[d.keyPos - 1];
+                        if (!sCode) { return; }
+                        // other named fields of the row are shown ahead of the text
+                        var aExtra = d.fields.filter(function (x) { return x.pos !== d.keyPos; }).map(function (x) { return r.f[x.pos - 1]; }).filter(Boolean);
+                        var sKeyId = r.f.join("|");
+                        if (mSeen[sKeyId]) { return; }
+                        mSeen[sKeyId] = true;
+                        aOut.push({ code: String(sCode), text: aExtra.concat(r.text ? [r.text] : []).join(" \u00B7 "), row: r });
+                    });
+                    this._oFieldVHShData = d;
+                    return aOut;
+                }.bind(this));
+            } else {
+                this._oFieldVHShData = null;
+                pItems = this._loadValueList(sEntitySet);
+            }
+            pItems.then(function (aVals) {
                 // _loadValueList caches and returns the SAME array object on
                 // every call for a given entity set (see _mValueListCache).
-                // Assigning that identical reference to both /allItems and
-                // /items here means a dialog reopened later for an
-                // already-loaded entity set hands the Table a reference it
-                // may have already seen, with nothing new to diff against —
-                // the same JSONModel staleness class of bug already worked
-                // around elsewhere in this file (see the fresh-clone note in
-                // _renderTabsForActiveRole). onFieldVHSearch never hits this
-                // because .filter() always builds a new array; a plain
-                // .slice() copy here gives /items that same guarantee on
-                // every load, not just after a search.
+                // A plain .slice() copy gives /items a fresh reference on every load.
                 this._oFieldVHModel.setProperty("/allItems", aVals);
                 this._oFieldVHModel.setProperty("/items", aVals.slice());
                 this._oFieldVHModel.setProperty("/busy", false);
@@ -3079,7 +3151,7 @@ sap.ui.define([
             this._oFieldVHModel.setProperty("/items", sQuery
                 ? aAllItems.filter(function (o) {
                     return o.code.toLowerCase().includes(sQuery) ||
-                           o.text.toLowerCase().includes(sQuery);
+                           (o.text || "").toLowerCase().includes(sQuery);
                   })
                 : aAllItems);
         },
@@ -3094,9 +3166,18 @@ sap.ui.define([
             } else {
                 var f = this._oFieldVHMeta;
                 if (!f) { return; }
-                // Write selected key into form model, namespaced by the field's role
-                this.getView().getModel("form")
-                    .setProperty("/values/" + f.role + "/" + f.field_id, oItem.code);
+                var oForm = this.getView().getModel("form");
+                var d = this._oFieldVHShData;
+                var aExp = d && oItem.row ? d.fields.filter(function (x) { return x.exp && x.ref; }) : [];
+                if (aExp.length) {
+                    // Search Help export: every export field writes its value to its reference screen field
+                    aExp.forEach(function (x) {
+                        oForm.setProperty("/values/" + f.role + "/" + x.ref, oItem.row.f[x.pos - 1]);
+                    });
+                } else {
+                    // Write selected key into form model, namespaced by the field's role
+                    oForm.setProperty("/values/" + f.role + "/" + f.field_id, oItem.code);
+                }
             }
             this._oFieldVHDialog.close();
             setTimeout(this._checkAndGateTabs.bind(this), 0);
@@ -3115,42 +3196,39 @@ sap.ui.define([
 
             var oModel = this.getOwnerComponent().getModel();
 
-            // "UPLOAD:<table>" = rows uploaded via the Value List Upload page.
-            // Key/description columns come from the Value Table's Output Columns
-            // (OutputField1 / OutputField2 of the sheet), falling back to the first two columns for older uploads.
-            if (String(sEntitySet).indexOf("UPLOAD:") === 0) {
-                var sTable = sEntitySet.slice(7).toUpperCase();
-                var pUp = oModel.bindList("/ValueTables", null, null, [
-                    new Filter("source_table", FilterOperator.EQ, sTable)
-                ]).requestContexts(0, 1).then(function (aVt) {
-                    // Uploaded rows only have the columns field_value_1..5. A value
-                    // table whose Output Key / Description is something else (for
-                    // example "code" from a database-table value table) would ask
-                    // for a property that does not exist, so fall back to 1 / 2.
-                    // Sheet columns: OutputField1 = key (field_value_4), OutputField2 = description (field_value_5).
-                    var sKeyCol  = "field_value_4";
-                    var sDescCol = "field_value_5";
-                    return oModel.bindList("/ValueListEntries", null, [new Sorter("line_no")], [
-                        new Filter("table_name", FilterOperator.EQ, sTable)
-                    ]).requestContexts(0, 1000).then(function (aCtx) {
-                        var aVals = [];
-                        // sheets uploaded with the older layout have no OutputField columns:
-                        // fall back to the first two columns (key, description)
-                        if (!aCtx.some(function (c) { return c.getProperty(sKeyCol); })) {
-                            sKeyCol = "field_value_1"; sDescCol = "field_value_2";
-                        }
-                        aCtx.forEach(function (c) {
-                            var sCode = c.getProperty(sKeyCol);
-                            if (sCode === null || sCode === undefined || sCode === "") { return; }
-                            var sDesc = c.getProperty(sDescCol);
-                            aVals.push({ code: String(sCode), text: String(sCode) + (sDesc ? " \u2014 " + sDesc : "") });
+            // "SH:<id>" = the entries of the Search Help's Value Table. The key is the
+            // first export field (field 1 when none); the list serves dropdowns and
+            // typed-value validation, the help dialog builds its own rows (_loadFieldVHItems).
+            if (String(sEntitySet).indexOf("SH:") === 0) {
+                var pSh = this._loadShData(sEntitySet.slice(3)).then(function (d) {
+                    var aVals = [], mSeen = {};
+                    d.rows.forEach(function (r) {
+                        var sCode = r.f[d.keyPos - 1];
+                        if (!sCode || mSeen[sCode]) { return; }
+                        mSeen[sCode] = true;
+                        aVals.push({ code: String(sCode), text: String(sCode) + (r.text ? " \u2014 " + r.text : "") });
+                    });
+                    this._mValueListCache[sEntitySet] = aVals;
+                    return aVals;
+                }.bind(this));
+                this._mValueCache[sEntitySet] = pSh;
+                return pSh;
+            }
+
+            // "FO:<field id>" = the values typed on the field's Dropdown Values tab
+            if (String(sEntitySet).indexOf("FO:") === 0) {
+                var pFo = oModel.bindList("/FieldOptions", null, [new Sorter("sequence")],
+                    [new Filter("field_field_id", FilterOperator.EQ, sEntitySet.slice(3))])
+                    .requestContexts(0, 2000).then(function (aCtx) {
+                        var aVals = aCtx.map(function (c) {
+                            var sKey = c.getProperty("option_key");
+                            return { code: sKey, text: sKey, desc: c.getProperty("option_text") || "" };
                         });
                         this._mValueListCache[sEntitySet] = aVals;
                         return aVals;
                     }.bind(this));
-                }.bind(this));
-                this._mValueCache[sEntitySet] = pUp;
-                return pUp;
+                this._mValueCache[sEntitySet] = pFo;
+                return pFo;
             }
 
             var p = oModel.bindList("/" + sEntitySet, null, [new Sorter("code")], [

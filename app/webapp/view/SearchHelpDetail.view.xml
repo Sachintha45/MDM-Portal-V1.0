@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mvc:View
+    xmlns:mvc="sap.ui.core.mvc"
+    xmlns="sap.m"
+    xmlns:core="sap.ui.core"
+    xmlns:l="sap.ui.layout"
+    xmlns:u="sap.ui.unified"
+    controllerName="mdm.portal.controller.SearchHelpDetail"
+    displayBlock="true">
+
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+
+        <content>
+            <VBox>
+                <Bar class="sapMPageHeader">
+                    <contentLeft>
+                        <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
+                        <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
+                            <Link text="Screen Setup" press=".onNavBack"/>
+                            <Link text="Search Helps"  press=".onNavBack"/>
+                        </Breadcrumbs>
+                    </contentLeft>
+                </Bar>
+            </VBox>
+
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
+                <HBox alignItems="Center">
+                    <core:Icon src="sap-icon://table-view" size="2rem" visible="false" color="Accent8" class="sapUiSmallMarginEnd"/>
+                    <Title id="pageTitle" text="{view>/title}" level="H2" wrapping="false"/>
+                </HBox>
+            </VBox>
+
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true" class="sapUiResponsiveContentPadding mdmDetailTabs">
+                <items>
+
+                    <!-- TAB 1 - General, fields, test -->
+                    <IconTabFilter text="General" key="general">
+                        <VBox class="sapUiMediumMarginBeginEnd">
+                            <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="General Information" level="H4"/></Toolbar></headerToolbar><content>
+                            <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
+                                <l:content>
+                                    <VBox>
+                                        <Label text="Search Help ID" labelFor="inId"/>
+                                        <Input id="inId" value="{sh>/search_help_id}" placeholder="Generated on save" editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Description" labelFor="inDescription"/>
+                                        <Input id="inDescription" value="{sh>/description}" placeholder="e.g. Division by sales area"
+                                               maxLength="100" editable="{view>/editMode}" liveChange=".onChanged"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Reference Data Table" required="true" labelFor="selVt"/>
+                                        <Input id="inVt" width="100%" editable="false" visible="{= !${view>/editMode} }"
+                                               value="{path: 'sh>/value_table', formatter: '.vtText'}"/>
+                                        <ComboBox id="selVt" selectedKey="{sh>/value_table}" width="100%"
+                                                  showSecondaryValues="true" visible="{view>/editMode}" filterSecondaryValues="true"
+                                                  placeholder="Select the value table to read"
+                                                  selectionChange=".onValueTableChange"
+                                                  items="{path: 'vt>/items'}">
+                                            <core:ListItem key="{vt>value_table_id}" text="{vt>value_table_id}" additionalText="{vt>description}"/>
+                                        </ComboBox>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Active" labelFor="swActive"/>
+                                        <Switch id="swActive" state="{sh>/is_active}" enabled="{view>/isNew}" change=".onChanged"/>
+                                    </VBox>
+                                </l:content>
+                            </l:Grid>
+                            </content></Panel>
+
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"
+                                     tooltip="Import: the current value of the reference screen field narrows the list. Export: the selected value is written back to the reference screen field.">
+                                <Title text="Search Help Fields" level="H4"/>
+                                <ToolbarSpacer/>
+                            </Toolbar></headerToolbar><content>
+                            <MessageStrip type="Warning" showIcon="true" class="sapUiTinyMarginBottom"
+                                          visible="{= !${view>/isNew} &amp;&amp; ${sh>/fields}.length === 0 }"
+                                          text="This value table has no technical names yet. Upload the value table values first."/>
+                            <Table id="fieldsTable" items="{sh>/fields}" fixedLayout="Strict" class="sapMDMFormalTable" alternateRowColors="true"
+                                   noDataText="No fields yet. Choose Upload to load the search help fields of the selected value table.">
+                                <columns>
+                                    <Column width="11rem"><Label text="Technical Name" design="Bold"/></Column>
+                                    <Column><Label text="Description" design="Bold"/></Column>
+                                    <Column width="6rem"><Label text="Import" design="Bold"/></Column>
+                                    <Column width="6rem"><Label text="Export" design="Bold"/></Column>
+                                    <Column width="16rem"><Label text="Ref screen field" design="Bold"/></Column>
+                                </columns>
+                                <items>
+                                    <ColumnListItem vAlign="Middle">
+                                        <cells>
+                                            <Text text="{sh>technical_name}" wrapping="false" class="mdmBoldText"/>
+                                            <Text text="{sh>description}" wrapping="false"/>
+                                            <CheckBox selected="{sh>is_import}" editable="{view>/editMode}" select=".onChanged"/>
+                                            <CheckBox selected="{sh>is_export}" editable="{view>/editMode}" select=".onChanged"/>
+                                            <Text text="{path: 'sh>ref_field', formatter: '.refText'}" wrapping="false"/>
+                                        </cells>
+                                    </ColumnListItem>
+                                </items>
+                            </Table>
+
+                            
+                        </content></Panel>
+</VBox>
+                    </IconTabFilter>
+
+                    <!-- TAB 2 - Usage -->
+                    <IconTabFilter id="tabUsage" text="Usage" key="usage" count="{view>/usageCount}">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Usage" level="H4"/></Toolbar></headerToolbar><content>
+                        <Table id="usageTable" class="sapMDMFormalTable" noDataText="Not used by any screen field yet."
+                               fixedLayout="true" alternateRowColors="true" items="{usage>/items}">
+                            <columns>
+                                <Column width="10rem"><Label text="Field ID" design="Bold"/></Column>
+                                <Column><Label text="Description" design="Bold"/></Column>
+                                <Column width="9rem"><Label text="Used as" design="Bold"/></Column>
+                                <Column width="9rem"><Label text="Display Type" design="Bold"/></Column>
+                            </columns>
+                            <items>
+                                <ColumnListItem type="Inactive">
+                                    <cells>
+                                        <Text text="{usage>field_id}" wrapping="false"/>
+                                        <Text text="{usage>description}" wrapping="false"/>
+                                        <Text text="{usage>kind}" wrapping="false"/>
+                                        <Text text="{usage>display_type}" wrapping="false"/>
+                                    </cells>
+                                </ColumnListItem>
+                            </items>
+                        </Table>
+                    </content></Panel>
+</IconTabFilter>
+
+                </items>
+            </IconTabBar>
+        </content>
+
+        <footer>
+            <OverflowToolbar>
+                <ToolbarSpacer/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
+                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
+            </OverflowToolbar>
+        </footer>
+
+    </Page>
+</mvc:View>

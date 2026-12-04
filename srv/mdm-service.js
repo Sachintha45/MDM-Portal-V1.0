@@ -118,121 +118,8 @@ class MDMPortalService extends cds.ApplicationService {
             return { success: true, message: `${aRows.length} attachment(s) saved.`, saved: aRows.length };
         });
 
-        // =====================================================================
-        //  UploadValueList — general value-list upload (Table, Area, Field
-        //  Value 1-5). One file may hold rows of many tables. Runs in the
-        //  request's transaction, so a failed insert never leaves a table
-        //  half-replaced.
-        // =====================================================================
-        this.on('UploadValueList', async (req) => {
-            const { rows = [], tables = [] } = req.data;
-            const sMode = String(req.data.mode || 'REPLACE').toUpperCase();
-            if (!['REPLACE', 'APPEND', 'CLEAR'].includes(sMode)) {
-                return req.error(400, `Unknown mode "${sMode}" — use REPLACE, APPEND or CLEAR`);
-            }
-            const ENTRY = 'mdm.portal.ValueListEntry';
-            const actor = req.user?.id || 'system';
-            const dNow = new Date().toISOString();
-            const clip = (v, n) => (v === null || v === undefined) ? null : String(v).trim().slice(0, n);
-            const tbl = (v) => (clip(v, 60) || '').toUpperCase();
-
-            if (sMode === 'CLEAR') {
-                const aT = [...new Set(tables.map(tbl).filter(Boolean))];
-                if (!aT.length) { return req.error(400, 'No table given to clear'); }
-                await DELETE.from(ENTRY).where({ table_name: { in: aT } });
-                return { success: true, message: `Data of ${aT.join(', ')} removed.`, inserted: 0, tables: aT.length };
-            }
-
-            // Group the incoming rows per table.
-            const mByTable = {};
-            for (let i = 0; i < rows.length; i++) {
-                const t = tbl(rows[i].table_name);
-                if (!t) { return req.error(400, `Row ${i + 1} has no Table value`); }
-                (mByTable[t] = mByTable[t] || []).push(rows[i]);
-            }
-            const aTables = Object.keys(mByTable);
-            if (!aTables.length) { return req.error(400, 'The upload contains no rows'); }
-
-            // Area = Master Data Type. Accept its id (BUSINESS PARTNER), its
-            // object class (BP) or its description, in any letter case, and
-            // store the canonical master_data_type_id. Blank area is allowed
-            // (row applies to every master data type); anything unknown is
-            // rejected so typos can't create orphan values.
-            const aMdt = await SELECT.from('mdm.portal.MasterDataType')
-                .columns('master_data_type_id', 'object_class', 'description', 'sequence');
-            const mMdt = {};
-            // Several master data types can share one object class (e.g. BP is
-            // used by BUSINESS PARTNER and CUSTOMER). Fill the map from the
-            // weakest key to the strongest so an exact id / description always
-            // wins, and for a shared object class the lowest sequence wins.
-            const aBySeq = aMdt.slice().sort((a, b) => ((b.sequence || 0) - (a.sequence || 0)) ||
-                String(b.master_data_type_id).localeCompare(String(a.master_data_type_id)));
-            [m => m.object_class, m => m.description, m => m.master_data_type_id].forEach(fnKey => {
-                aBySeq.forEach(m => {
-                    const k = fnKey(m);
-                    if (k) { mMdt[String(k).trim().toUpperCase()] = m.master_data_type_id; }
-                });
-            });
-            // Business-partner sub types used in the upload file are not master
-            // data types of their own: Customer / Vendor (and Supplier) mean the
-            // Business Partner master data type. Applied last so it always wins.
-            const oBp = aBySeq.filter(m => m.object_class === 'BP').pop();   // lowest sequence, then id
-            if (oBp) {
-                ['CUSTOMER', 'VENDOR', 'SUPPLIER'].forEach(k => { mMdt[k] = oBp.master_data_type_id; });
-            }
-            const aBadArea = new Set();
-            rows.forEach(r => {
-                const a = clip(r.area, 60);
-                if (!a) { r.area = null; return; }
-                const hit = mMdt[a.toUpperCase()];
-                if (hit) { r.area = hit; } else { aBadArea.add(a); }
-            });
-            if (aBadArea.size) {
-                return req.error(400, `Unknown Area (master data type): ${[...aBadArea].join(', ')}. ` +
-                    `Valid values: BP, Customer, Vendor (all = Business Partner), Material`);
-            }
-
-            if (sMode === 'REPLACE') {
-                await DELETE.from(ENTRY).where({ table_name: { in: aTables } });
-            }
-            const mStart = {};
-            if (sMode === 'APPEND') {
-                const aMax = await SELECT.from(ENTRY).columns('table_name', 'max(line_no) as m')
-                    .where({ table_name: { in: aTables } }).groupBy('table_name');
-                aMax.forEach(r => { mStart[r.table_name] = r.m || 0; });
-            }
-
-            const aOut = [];
-            aTables.forEach((t) => {
-                let n = mStart[t] || 0;
-                mByTable[t].forEach((r) => {
-                    const o = {
-                        table_name: t,
-                        line_no: 0,
-                        area: clip(r.area, 60),
-                        field_value_1: clip(r.field_value_1, 200),
-                        field_value_2: clip(r.field_value_2, 200),
-                        field_value_3: clip(r.field_value_3, 200),
-                        field_value_4: clip(r.field_value_4, 200),
-                        field_value_5: clip(r.field_value_5, 200),
-                        createdAt: dNow, createdBy: actor, modifiedAt: dNow, modifiedBy: actor
-                    };
-                    if ([o.field_value_1, o.field_value_2, o.field_value_3, o.field_value_4, o.field_value_5].some(v => v)) {
-                        o.line_no = ++n;
-                        aOut.push(o);
-                    }
-                });
-            });
-
-            // Insert in chunks to stay below the DB driver's bound-variable limit.
-            const CHUNK = 200;
-            for (let i = 0; i < aOut.length; i += CHUNK) {
-                await INSERT.into(ENTRY).entries(aOut.slice(i, i + CHUNK));
-            }
-            console.log(`[UploadValueList] ${sMode} ${aOut.length} row(s) for ${aTables.join(', ')}`);
-            return { success: true, message: `${aOut.length} row(s) saved for ${aTables.length} table(s).`,
-                     inserted: aOut.length, tables: aTables.length };
-        });
+        // Value Tables and Search Helps (validations, upload, save search help)
+        require('./value-tables')(this);
 
         this.on('DeleteChangeRequest', async (req) => {
             const { cr_id, reason } = req.data;
@@ -1624,9 +1511,8 @@ class MDMPortalService extends cds.ApplicationService {
                     `Please remove it from those roles first, then delete it.`);
             }
 
-            // dropdown values and search help wiring belong to the field
+            // dropdown values belong to the field
             await DELETE.from('mdm.portal.FieldOption').where({ field_field_id: sFieldId });
-            await DELETE.from('mdm.portal.FieldSearchHelpParam').where({ field_field_id: sFieldId });
         });
 
         function auditKeyFields(cfg) {
@@ -2090,9 +1976,9 @@ class MDMPortalService extends cds.ApplicationService {
         });
 
         // =====================================================================
-        //  GENERATED IDS — FieldMaster, FieldGroup, BPRole, AccountGroup, ValueTable
+        //  GENERATED IDS — FieldMaster, FieldGroup, BPRole, AccountGroup
         //  ID = prefix + running number of at least 3 digits (BPF001, BPG001,
-        //  ACG001), or 4 for value tables (BT0001). The next number is the highest stored one + 1, per prefix.
+        //  ACG001), The next number is the highest stored one + 1, per prefix.
         //  The prefix of a field / field group / role comes from its master data
         //  type (Business Partner → BPF / BPG / BPR, Material → MTF / MTG / MTR,
         //  other → first 2 letters + F / G / R). Without one it is FLD / FLG / ROL.
@@ -2142,11 +2028,6 @@ class MDMPortalService extends cds.ApplicationService {
             {
                 entity: 'AccountGroups', table: 'mdm.portal.AccountGroup', key: 'account_group_id', label: 'Account Group ID',
                 prefixes: async () => () => 'ACG'
-            },
-            {
-                entity: 'ValueTables', table: 'mdm.portal.ValueTable', key: 'value_table_id', label: 'Value Table ID',
-                digits: 4,
-                prefixes: async () => () => 'BT'
             }
         ];
 
@@ -2206,24 +2087,6 @@ class MDMPortalService extends cds.ApplicationService {
                     return req.reject(409, `Technical Name "${o.technical_name}" already exists (${label} ${oDup[key]}).`);
                 }
             });
-        });
-
-        // FieldSearchHelpParam keeps a copy of the assigned field's name
-        this.after('UPDATE', 'FieldMasters', async (_, req) => {
-            const { field_id, technical_name } = req.data;
-            if (!field_id || !technical_name) { return; }
-            await UPDATE('mdm.portal.FieldSearchHelpParam').set({ technical_name })
-                .where({ assigned_field: field_id });
-        });
-
-        this.before('CREATE', 'FieldSearchHelpParams', async (req) => {
-            const aData = Array.isArray(req.data) ? req.data : [req.data];
-            for (const o of aData) {
-                if (o.technical_name) { continue; }
-                const oField = o.assigned_field && await SELECT.one.from('mdm.portal.FieldMaster')
-                    .columns('technical_name').where({ field_id: o.assigned_field });
-                o.technical_name = (oField && oField.technical_name) || o.param_name;
-            }
         });
 
         await super.init();

@@ -31,7 +31,7 @@ sap.ui.define([
                 totalFields    : 0,
                 page           : 1,
                 pages          : 1,
-                pageSize       : "25",
+                pageSize       : "10",
                 pageRange      : "",
                 activeFields   : 0,
                 inactiveFields : 0
@@ -46,15 +46,16 @@ sap.ui.define([
             oRouter.getRoute("fieldMaster").attachPatternMatched(this._onRouteMatched, this);
 
             this._oColumnSettings = ColumnSettings(this, {
-                storageKey: "mdmportal.fieldMaster.columnVisibility.v4",
+                storageKey: "mdmportal.fieldMaster.columnVisibility.v5",
                 columns: [
                     { id: "colFieldCode",   label: "Field ID" },
                     { id: "colDescription", label: "Description" },
                     { id: "colFieldName",   label: "Technical Name" },
                     { id: "colDataType",    label: "Data Type" },
                     { id: "colLength",      label: "Length", defaultHidden: true },
-                    { id: "colValueTable",  label: "Value Table" },
+                    { id: "colMasterDataType", label: "Master Data Type" },
                     { id: "colDisplayType", label: "Display Type" },
+                    { id: "colValueTable",  label: "Search Help" },
                     { id: "colValidation",  label: "Validation", defaultHidden: true },
                     { id: "colGrid",        label: "Grid", defaultHidden: true },
                     { id: "colStatus",      label: "Status" }
@@ -128,7 +129,7 @@ sap.ui.define([
         // ── Pagination ───────────────────────────────────────────────────
         _updatePager: function (iTotal) {
             var oUi = this.getView().getModel("ui");
-            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 25;
+            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 10;
             var iPages = Math.max(1, Math.ceil(iTotal / iSize));
             var iPage = Math.min(Math.max(1, oUi.getProperty("/page")), iPages);
             oUi.setProperty("/pages", iPages);
@@ -148,7 +149,7 @@ sap.ui.define([
             var oBinding = oTable.getBinding("items");
             if (!oBinding) { return; }
             var oUi = this.getView().getModel("ui");
-            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 25;
+            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 10;
             var oInfo = oTable.getBindingInfo("items");
             oInfo.startIndex = (oUi.getProperty("/page") - 1) * iSize;
             oInfo.length = iSize;
@@ -167,7 +168,7 @@ sap.ui.define([
         _resetToFirstPage: function () {
             var oUi = this.getView().getModel("ui");
             var oInfo = this.byId("fieldTable").getBindingInfo("items");
-            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 25;
+            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 10;
             oUi.setProperty("/page", 1);
             if (oInfo) { oInfo.startIndex = 0; oInfo.length = iSize; }
         },

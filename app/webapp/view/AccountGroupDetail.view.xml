@@ -14,16 +14,16 @@
                     <contentLeft>
                         <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
                         <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
-                            <Link text="Configuration" press=".onNavBack"/>
+                            <Link text="Master Data Settings" press=".onNavBack"/>
                             <Link text="Account Groups" press=".onNavBack"/>
                         </Breadcrumbs>
                     </contentLeft>
                 </Bar>
             </VBox>
 
-            <VBox class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop">
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
                 <HBox alignItems="Center">
-                    <core:Icon src="sap-icon://accounts" size="2rem" color="Accent6"
+                    <core:Icon src="sap-icon://accounts" size="2rem" visible="false" color="Accent6"
                                class="sapUiSmallMarginEnd"/>
                     <VBox>
                         <Title id="pageTitle" text="" level="H2" wrapping="false"/>
@@ -33,15 +33,15 @@
               
             </VBox>
 
-            <IconTabBar id="detailTabs" select=".onTabSelect" expanded="true"
-                        class="sapUiResponsiveContentPadding">
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true"
+                        class="sapUiResponsiveContentPadding mdmDetailTabs">
                 <items>
 
                     <!-- TAB 1 - General -->
-                    <IconTabFilter text="General" key="general" icon="sap-icon://hint">
+                    <IconTabFilter text="General" key="general">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Title text="General" level="H4"
-                                   class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="General" level="H4"/></Toolbar></headerToolbar><content>
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
@@ -52,17 +52,17 @@
                                     <VBox>
                                         <Label text="Technical Name" required="true" labelFor="inTechnicalName"/>
                                         <Input id="inTechnicalName" value="{technical_name}" placeholder="e.g. 0001"
-                                               maxLength="10" liveChange=".onFieldChange"/>
+                                               maxLength="10" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Description" required="true" labelFor="inDescription"/>
                                         <Input id="inDescription" value="{description}"
                                                placeholder="e.g. Sold-to Party"
-                                               maxLength="100" liveChange=".onFieldChange"/>
+                                               maxLength="100" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Type" required="true" labelFor="typeGroup"/>
-                                        <RadioButtonGroup id="typeGroup" columns="2" select=".onTypeChange">
+                                        <RadioButtonGroup id="typeGroup" columns="2" select=".onTypeChange" editable="{view>/editMode}">
                                             <RadioButton id="rbCustomer" text="Customer"/>
                                             <RadioButton id="rbVendor"   text="Vendor"/>
                                         </RadioButtonGroup>
@@ -70,7 +70,7 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Number Range" labelFor="selNumberRange"/>
-                                        <Select id="selNumberRange" width="100%" change=".onFieldChange">
+                                        <Select id="selNumberRange" width="100%" change=".onFieldChange" enabled="{view>/editMode}">
                                             <core:Item key="INTERNAL" text="Internal — 1–999999"/>
                                             <core:Item key="EXTERNAL" text="External — A–Z"/>
                                         </Select>
@@ -85,31 +85,33 @@
                                         <Label text="Active" labelFor="swActive"/>
                                         <Switch id="swActive" state="{active}"
                                                 customTextOn="Yes" customTextOff="No"
-                                                change=".onFieldChange"/>
+                                                change=".onFieldChange" enabled="{view>/editMode}"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="One-Time Account" labelFor="swOneTime"/>
                                         <Switch id="swOneTime" state="{one_time}"
                                                 customTextOn="Yes" customTextOff="No"
-                                                change=".onFieldChange"/>
+                                                change=".onFieldChange" enabled="{view>/editMode}"/>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
 
                            
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 2 - Additional Fields -->
                     <IconTabFilter id="tabFields" text="Additional Fields" key="fields"
-                                   count="{view>/fieldCount}" icon="sap-icon://form">
+                                   count="{view>/fieldCount}">
                         <VBox>
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Additional Field Assignment" level="H4"/>
                                 <ToolbarSpacer/>
                                 <Button text="Assign Field" icon="sap-icon://add" type="Emphasized"
-                                        press=".onAssignFields"/>
-                            </Toolbar>
+                                        press=".onAssignFields" visible="{view>/editMode}"/>
+                            </Toolbar></headerToolbar><content>
                             <Table id="fieldsTable"
                                    noDataText="{= ${view>/isNew} ? 'No fields added yet — anything you assign here is saved together with the account group.' : 'No additional fields assigned yet.'}"
                                    fixedLayout="true" alternateRowColors="true"
@@ -121,7 +123,7 @@
                                     <Column width="6rem" hAlign="Center"><Label text="Field Status" design="Bold"/></Column>
                                     <Column width="6rem" hAlign="Center"><Label text="Overrides BP Role?" design="Bold"/></Column>
                                     <Column width="4rem" hAlign="End"><Label text="Seq" design="Bold"/></Column>
-                                    <Column width="3rem" hAlign="Center"/>
+                                    <Column visible="{view>/editMode}" width="3rem" hAlign="Center"/>
                                 </columns>
                                 <items>
                                     <ColumnListItem type="Active" press=".onFieldRowPress">
@@ -138,7 +140,7 @@
                                             <Text text="{assigned>sequence}" wrapping="false"/>
                                             <Button icon="sap-icon://decline" type="Transparent"
                                                     tooltip="Remove field from this account group"
-                                                    press=".onRemoveField"/>
+                                                    press=".onRemoveField" visible="{view>/editMode}"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
@@ -146,7 +148,8 @@
                             <VBox class="sapUiSmallMargin">
                             
                             </VBox>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                 </items>
@@ -156,10 +159,11 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
                 <Button id="btnCopy" text="Copy" icon="sap-icon://copy"
-                        type="Transparent" press=".onCopy"/>
-                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel"/>
-                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave"/>
+                        type="Transparent" press=".onCopy" visible="{view>/editMode}"/>
+                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
+                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>
         </footer>
     </Page>

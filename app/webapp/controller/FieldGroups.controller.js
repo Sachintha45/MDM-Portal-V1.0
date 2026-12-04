@@ -51,10 +51,6 @@ sap.ui.define([
                     { id: "colDescription", label: "Description" },
                     { id: "colType",        label: "Type" },
                     { id: "colParent",      label: "Parent Group" },
-                    { id: "colIcon",        label: "Icon" },
-                    { id: "colSequence",    label: "Sequence" },
-                    { id: "colSubGroups",   label: "Sub Groups" },
-                    { id: "colFields",      label: "Fields" },
                     { id: "colStatus",      label: "Status" }
                 ]
             });

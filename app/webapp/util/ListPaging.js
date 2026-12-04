@@ -22,7 +22,7 @@ sap.ui.define([
         this._sTableId = sTableId;
         this._iPage = 1;
         this._iPages = 1;
-        this._iSize = 25;
+        this._iSize = 10;
         this._iTotal = 0;
         this._build();
         this._hook();
@@ -43,7 +43,7 @@ sap.ui.define([
             width: "5rem", selectedKey: String(this._iSize),
             items: SIZES.map(function (n) { return new Item({ key: n, text: n }); }),
             change: function () {
-                that._iSize = parseInt(that._oSize.getSelectedKey(), 10) || 25;
+                that._iSize = parseInt(that._oSize.getSelectedKey(), 10) || 10;
                 that._iPage = 1;
                 that._load();
             }
@@ -61,10 +61,15 @@ sap.ui.define([
                 this._oFirst, this._oPrev, this._oPageTxt, this._oNext, this._oLast
             ]
         }).addStyleClass("mdmPagerBar");
+        this._apply();
         this._sync();
-        var oPage = this._page();
-        if (oPage) { oPage.setFooter(this._oBar); oPage.setShowFooter(true); }
-        else { this._oBar.placeAt && this._oBar.destroy(); }
+        // the bar is the bottom row of the table card itself (inside the scroll container, under the table)
+        var oTable = this._table(), oHost = oTable && oTable.getParent();
+        if (oHost && oHost.addContent) { oHost.addContent(this._oBar); }
+        else {
+            var oPage = this._page();
+            if (oPage) { oPage.setFooter(this._oBar); oPage.setShowFooter(true); }
+        }
     };
 
     Pager.prototype._info = function () {

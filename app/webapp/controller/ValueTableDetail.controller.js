@@ -1,5 +1,6 @@
 sap.ui.define([
     "sap/ui/core/mvc/Controller",
+    "sap/ui/core/Fragment",
     "sap/ui/model/json/JSONModel",
     "sap/ui/model/Filter",
     "sap/ui/model/FilterOperator",
@@ -7,138 +8,93 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "sap/ui/core/format/DateFormat",
-    "mdm/portal/util/ValueListEditHelper",
-    "mdm/portal/util/TechnicalName"
+    "mdm/portal/util/ValueTableIO"
 ], function (
-    Controller, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, DateFormat, ValueListEditHelper, TechnicalName
+    Controller, Fragment, JSONModel, Filter, FilterOperator, Sorter,
+    MessageToast, MessageBox, DateFormat, ValueTableIO
 ) {
     "use strict";
 
     var oDateFmt = DateFormat.getDateTimeInstance({ style: "medium" });
+    var GROUP = "valueTableUpdate";
 
-    return Controller.extend("mdm.portal.controller.ValueTableDetail", Object.assign({}, ValueListEditHelper, {
+    // Value Table detail: General data, technical names of Field1-4, key field count,
+    // the Values (entries), where the table is used and its change history.
+    return Controller.extend("mdm.portal.controller.ValueTableDetail", {
 
-        // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
             this._oViewModel = new JSONModel({
-                busy        : false,
-                isNew       : false,
-                isDirty     : false,
-                selectedTab : "general",
-                usageCount  : "0",
-                entriesCount: "0",
-                entriesInfo : "",
-                editMode    : false,
-                canEditEntries: false
+                busy: false, editMode: false, canAddField: true, selectedTab: "general", pageSize: "10", pageRange: "0–0 of 0", pageText: "Page 1 of 1", canPrev: false, canNext: false, isNew: false, isDirty: false, isSap: false, hasNames: false,
+                usageCount: "0", entryCount: "0", fieldsTitle: "Field Mapping", valuesTitle: "Data Sets",
+                h1: "Field 1", h2: "Field 2", h3: "Field 3", h4: "Field 4", h5: "Field 5",
+                v1: true, v2: false, v3: false, v4: false, v5: false
             });
             this.getView().setModel(this._oViewModel, "view");
-
-            // Usage list held in a JSON model (loaded on demand)
             this.getView().setModel(new JSONModel({ items: [] }), "usage");
-            // Read-only rows from the Value List Upload page, matched on the
-            // Backend Table (source_table) of this value table.
-            this.getView().setModel(new JSONModel({ items: [] }), "entries");
-            // Tables already uploaded on the Value List Upload page — offered
-            // in the Backend Table dropdown (typing any other name still works).
-            this.getView().setModel(new JSONModel({ items: [] }), "uploaded");
-            // Fields of the Field Configuration that use this value table, mapped to its
-            // input parameters (1st / 2nd / 3rd input field) and output columns (1st = key, 2nd = description)
-            this.getView().setModel(new JSONModel(this._emptyMapping()), "map");
-
-            var oRouter = this.getOwnerComponent().getRouter();
-            oRouter.getRoute("valueTableDetail").attachPatternMatched(this._onRouteMatched, this);
+            this.getView().setModel(new JSONModel({ items: [] }), "fields");
+            this.getView().setModel(new JSONModel({ items: [] }), "staged");   // values of a value table that is not saved yet
+            this.getView().setModel(new JSONModel({ items: [] }), "history");
+            this.getOwnerComponent().getRouter().getRoute("valueTableDetail")
+                .attachPatternMatched(this._onRouteMatched, this);
         },
 
-        // ── Route matched ────────────────────────────────────────────
+        // ── Route ────────────────────────────────────────────────────
         _onRouteMatched: function (oEvent) {
-            var sRaw = decodeURIComponent(oEvent.getParameter("arguments").valueTableId);
-            var sId = (sRaw === "NEW") ? sRaw : sRaw.toUpperCase();
-
+            var oArgs = oEvent.getParameter("arguments");
+            var sRaw = decodeURIComponent(oArgs.valueTableId);
+            var sId = sRaw === "NEW" ? sRaw : sRaw.toUpperCase();
+            this._sSearch = "";
+            this._iPage = 1; this._iPages = 1; this._iTotal = 0;
             this._oViewModel.setProperty("/isDirty", false);
-            this._oViewModel.setProperty("/selectedTab", "general");
+            this._oViewModel.setProperty("/editMode", false);
             this.byId("detailTabs").setSelectedKey("general");
             this.getView().getModel("usage").setProperty("/items", []);
             this._oViewModel.setProperty("/usageCount", "0");
-            this.getView().getModel("entries").setProperty("/items", []);
-            this._oViewModel.setProperty("/editMode", false);
-            this._oViewModel.setProperty("/entriesCount", "0");
-
-            this._loadUploadedTables();
+            this._oViewModel.setProperty("/entryCount", "0");
+            this._oViewModel.setProperty("/valuesTitle", "Data Sets");
 
             if (sId === "NEW") {
-                this._createNew();
-                // Opened from the Value List Upload page ("Create Value Table"):
-                // start the new value table from that uploaded table.
-                var oQuery = oEvent.getParameter("arguments")["?query"] || {};
-                var sTable = (oQuery.sourceTable || "").trim().toUpperCase();
-                if (sTable) {
-                    var oCtx = this.getView().getBindingContext();
-                    if (oCtx) {
-                        oCtx.setProperty("source_table", sTable);
-                        oCtx.setProperty("technical_name", sTable);
-                    }
-                    this.byId("inTechnicalName").setValue(sTable);
-                    this._oViewModel.setProperty("/isDirty", true);
-                    this._loadEntries();
-                }
+                this._createNew(oArgs["?query"] && oArgs["?query"].copyFrom);
             } else {
                 this._bindValueTable(sId);
             }
         },
 
-        // ── Uploaded tables for the Backend Table dropdown ──────────
-        _loadUploadedTables: function () {
-            var oModel = this.getOwnerComponent().getModel();
-            oModel.bindList("/ValueListSummary", null, [new Sorter("table_name")], [], {
-                $select: "table_name,row_count"
-            }).requestContexts(0, Infinity).then(function (aCtx) {
-                this.getView().getModel("uploaded").setProperty("/items", aCtx.map(function (c) {
-                    return { table_name: c.getProperty("table_name"), row_count: c.getProperty("row_count") };
-                }));
-            }.bind(this)).catch(function () {
-                // the dropdown is only a convenience — typing a name still works
-            });
+        // Tab counts are shown before the tabs are opened
+        _loadEntryCount: function (sId) {
+            var oList = this.getOwnerComponent().getModel().bindList("/ValueTableEntries", null, null,
+                [new Filter("value_table_value_table_id", FilterOperator.EQ, sId)], { $count: true, $$groupId: "$direct" });
+            oList.requestContexts(0, 1).then(function () {
+                return oList.getHeaderContext().requestProperty("$count");
+            }).then(function (n) {
+                if (this._sId === sId) { this._oViewModel.setProperty("/entryCount", String(n || 0)); }
+            }.bind(this)).catch(function () { /* decorative */ });
         },
 
-        onSourceTableChange: function () {
-            this._oViewModel.setProperty("/isDirty", true);
-            this._loadEntries();
-        },
-
-        // ── Bind existing ────────────────────────────────────────────
         _bindValueTable: function (sId) {
+            this._sId = sId;
+            this._loadEntryCount(sId);
+            this._loadUsage();
             this._oViewModel.setProperty("/isNew", false);
-            this._oViewModel.setProperty("/busy",  true);
-
-            var sPath = "/ValueTables('" + sId + "')";
+            this._oViewModel.setProperty("/busy", true);
             this.getView().bindObject({
-                path      : sPath,
+                path: "/ValueTables('" + sId + "')",
                 parameters: {
-                    $select: "value_table_id,technical_name,description,source_table,input_1,input_2,input_3," +
-                             "output_key_1,output_desc1,output_key_2,output_desc2,status",
-                    $$updateGroupId: "valueTableUpdate"
+                    $$updateGroupId: GROUP,
+                    $select: "value_table_id,description,backend_table,source,is_active,last_loaded_at,field1_tech_name,field2_tech_name,field3_tech_name,field4_tech_name,field5_tech_name,field1_desc,field2_desc,field3_desc,field4_desc,field5_desc,createdAt,createdBy,modifiedAt,modifiedBy"
                 },
                 events: {
                     dataReceived: function (oEvt) {
                         this._oViewModel.setProperty("/busy", false);
-
-                        var oError = oEvt.getParameter("error");
-                        if (oError) {
-                            MessageBox.error("Could not load value table: " + (oError.message || "Unknown error"));
+                        if (oEvt.getParameter("error")) {
+                            MessageBox.error("Could not load value table: " + (oEvt.getParameter("error").message || "Unknown error"));
                             return;
                         }
-
                         var oCtx = this.getView().getBindingContext();
-                        if (!oCtx) {
-                            MessageToast.show("Value table not found");
-                            this.onNavBack();
-                            return;
-                        }
+                        if (!oCtx) { MessageToast.show("Value table not found"); this.onNavBack(); return; }
                         oCtx.requestObject().then(function (oData) {
-                            if (oData) { this._refreshHeader(oData); }
-                            // Load usage count eagerly, right when the record loads
-                            // — not lazily on tab-select.
+                            if (!oData) { return; }
+                            this._refreshHeader(oData);
                             this._loadUsage();
                             this._loadEntries();
                         }.bind(this));
@@ -147,555 +103,628 @@ sap.ui.define([
             });
         },
 
-        // ── Create new ───────────────────────────────────────────────
-        _createNew: function () {
+        _createNew: function (sCopyFrom) {
+            this._sId = null;
             this._oViewModel.setProperty("/isNew", true);
-            this._oViewModel.setProperty("/busy",  false);
-
-            // Detach from the value table that was open before. While that
-            // element binding is still on the view it keeps feeding the old
-            // record into every field, so a "new" value table opened with the
-            // previous one's data.
+            this._oViewModel.setProperty("/editMode", true);
+            this._clearEntries();
+            this._oViewModel.setProperty("/busy", false);
             this.getView().unbindObject();
-            // Drop a half-created record left over from an earlier visit.
-            if (this._oCreateContext && this._oCreateContext.isTransient &&
-                this._oCreateContext.isTransient()) {
+            if (this._oCreateContext && this._oCreateContext.isTransient && this._oCreateContext.isTransient()) {
                 try { this._oCreateContext.delete("$direct"); } catch (e) { /* ignore */ }
             }
             this._oCreateContext = null;
 
             var oModel = this.getOwnerComponent().getModel();
-            // Bind list to the SAME update group submitBatch uses
-            var oListBinding = oModel.bindList("/ValueTables", null, [], [], {
-                $$updateGroupId: "valueTableUpdate"
-            });
-            var oContext = oListBinding.create({
-                technical_name: "",
-                description   : "",
-                source_table  : "",
-                input_1       : "",
-                input_2       : "",
-                input_3       : "",
-                output_key_1  : "",
-                output_desc1  : "",
-                output_key_2  : "",
-                output_desc2  : "",
-                status        : "ACTIVE"
-            });
-            this._oCreateListBinding = oListBinding;
-            this._oCreateContext = oContext;
-            this.getView().setBindingContext(oContext);
-            this._refreshHeader({ value_table_id: "", description: "", status: "ACTIVE" });
+            var fnCreate = function (oSrc) {
+                var oList = oModel.bindList("/ValueTables", null, [], [], { $$updateGroupId: GROUP });
+                var oCtx = oList.create({
+                    description: oSrc ? "Copy of " + oSrc.description : "",
+                    backend_table: oSrc ? oSrc.backend_table : null,
+                    source: "Manual",
+                    field1_tech_name: oSrc ? oSrc.field1_tech_name : null,
+                    field2_tech_name: oSrc ? oSrc.field2_tech_name : null,
+                    field3_tech_name: oSrc ? oSrc.field3_tech_name : null,
+                    field4_tech_name: oSrc ? oSrc.field4_tech_name : null,
+                    field5_tech_name: oSrc ? oSrc.field5_tech_name : null,
+                    field1_desc: oSrc ? oSrc.field1_desc : null, field2_desc: oSrc ? oSrc.field2_desc : null,
+                    field3_desc: oSrc ? oSrc.field3_desc : null, field4_desc: oSrc ? oSrc.field4_desc : null,
+                    field5_desc: oSrc ? oSrc.field5_desc : null,
+                    is_active: true
+                });
+                this._oCreateList = oList;
+                this._oCreateContext = oCtx;
+                this.getView().setBindingContext(oCtx);
+                this._oViewModel.setProperty("/isSap", false);
+                this._refreshHeader({ value_table_id: "", description: "", source: "Manual",
+                    field1_tech_name: oSrc ? oSrc.field1_tech_name : "", field2_tech_name: oSrc ? oSrc.field2_tech_name : "",
+                    field3_tech_name: oSrc ? oSrc.field3_tech_name : "", field4_tech_name: oSrc ? oSrc.field4_tech_name : "", field5_tech_name: oSrc ? oSrc.field5_tech_name : "",
+                    field1_desc: oSrc ? oSrc.field1_desc : "", field2_desc: oSrc ? oSrc.field2_desc : "", field3_desc: oSrc ? oSrc.field3_desc : "",
+                    field4_desc: oSrc ? oSrc.field4_desc : "", field5_desc: oSrc ? oSrc.field5_desc : "" });
+                if (oSrc) { this._oViewModel.setProperty("/isDirty", true); }
+            }.bind(this);
+
+            if (sCopyFrom) {
+                var oB = oModel.bindContext("/ValueTables('" + sCopyFrom + "')", null, { $$groupId: "$direct" });
+                oB.requestObject().then(fnCreate).catch(function () { fnCreate(null); });
+            } else {
+                fnCreate(null);
+            }
         },
 
-        // ── Header refresh ────────────────────────────────────────────
+        // Title, breadcrumb, column headers, read-only state, history
         _refreshHeader: function (oData) {
-            var sId   = oData.value_table_id || "";
+            var sId = oData.value_table_id || "";
             var sDesc = oData.description || "";
-            var sTitle = sId ? (sId + (sDesc ? " — " + sDesc : "")) : "New Value Table";
+            this.byId("pageTitle").setText(sId ? sId + (sDesc ? " — " + sDesc : "") : "New Value Table");
+            this.byId("pageBreadcrumb").setCurrentLocationText(sId || "New Value Table");
+            this._oViewModel.setProperty("/isSap", oData.source === "SAP" && !this._oViewModel.getProperty("/isNew"));
+            this._applyNames([oData.field1_tech_name, oData.field2_tech_name, oData.field3_tech_name, oData.field4_tech_name, oData.field5_tech_name], [oData.field1_desc, oData.field2_desc, oData.field3_desc, oData.field4_desc, oData.field5_desc]);
 
-            var oTitle = this.byId("pageTitle");
-            if (oTitle) { oTitle.setText(sTitle); }
-
-            var oBreadcrumb = this.byId("pageBreadcrumb");
-            if (oBreadcrumb) {
-                oBreadcrumb.setCurrentLocationText(sId || "New Value Table");
-            }
-
-            var bActive = oData.status === "ACTIVE";
-
-            var oSubtitle = this.byId("pageSubtitle");
-            if (oSubtitle) {
-                oSubtitle.setText(
-                    "Value table" + (oData.source_table ? " · source " + oData.source_table : "")
-                );
-            }
-            var oAttrStatus = this.byId("attrStatus");
-            if (oAttrStatus) {
-                oAttrStatus.setText(bActive ? "Active" : "Inactive");
-                oAttrStatus.setState(bActive ? "Success" : "Error");
-            }
-            var oAttrSource = this.byId("attrSource");
-            if (oAttrSource) { oAttrSource.setText(oData.source_table || "—"); }
-
-            // The Switch's state is normally driven by the expression binding
-            // {= ${status} === 'ACTIVE'} in the view, but OData V4's automatic
-            // $select detection doesn't reliably pick up properties that are
-            // only referenced inside an expression binding, so on initial load
-            // "status" can remain unfetched for this control specifically even
-            // though it's already resolved here. Set it explicitly so the
-            // switch is always correct regardless of that timing quirk.
-            var oSwStatus = this.byId("swStatus");
-            if (oSwStatus) { oSwStatus.setState(bActive); }
+            var fmt = function (v) { return v ? oDateFmt.format(new Date(v)) : "—"; };
+            var aHist = [];
+            if (oData.createdAt) { aHist.push({ event: "Created", by: oData.createdBy || "—", on: fmt(oData.createdAt) }); }
+            if (oData.modifiedAt && oData.modifiedAt !== oData.createdAt) { aHist.push({ event: "Last changed", by: oData.modifiedBy || "—", on: fmt(oData.modifiedAt) }); }
+            if (oData.last_loaded_at) { aHist.push({ event: "Last SAP load / upload", by: "—", on: fmt(oData.last_loaded_at) }); }
+            this.getView().getModel("history").setProperty("/items", aHist);
         },
 
-        // ── Dirty flag ───────────────────────────────────────────────
-        onFieldChange: function () {
+        // "Field 1 (Company Code)": the description; the technical name only when there is none
+        _hdr: function (i, sName, sDesc) {
+            sDesc = (sDesc || "").trim();
+            return "Field " + i + (sName ? " (" + (sDesc || sName) + ")" : "");
+        },
+
+        // Column headers of the values table follow the technical names; the field table lists name + description
+        _applyNames: function (aNames, aDescs) {
+            var m = this._oViewModel;
+            this._aDescs = (aDescs || []).slice();
+            for (var i = 0; i < 5; i++) {
+                var n = aNames[i];
+                m.setProperty("/h" + (i + 1), this._hdr(i + 1, n, aDescs && aDescs[i]));
+                m.setProperty("/v" + (i + 1), i === 0 || !!n);
+            }
+            m.setProperty("/hasNames", !!aNames[0]);
+            var aF = [];
+            for (var j = 0; j < 5; j++) {
+                if (aNames[j]) { aF.push({ pos: j + 1, label: "Field " + (j + 1), tech: aNames[j], desc: (aDescs && aDescs[j]) || "", fresh: !!m.getProperty("/isNew") }); }
+            }
+            this._setFieldItems(aF);
+            this._aNames = aNames;
+        },
+
+        _setFieldItems: function (aF) {
+            aF.forEach(function (f, i) { f.pos = i + 1; f.label = "Field " + (i + 1); f.last = i === aF.length - 1; });
+            this.getView().getModel("fields").setProperty("/items", aF);
+            this._syncHeaders(aF);
+            this._oViewModel.setProperty("/fieldsTitle", "Field Mapping (" + aF.length + ")");
+            this._oViewModel.setProperty("/canAddField", aF.length < 5);
+        },
+
+        // The columns of the entries table follow the fields as they are defined (also before saving)
+        _syncHeaders: function (aF) {
+            var m = this._oViewModel;
+            if (m.getProperty("/isNew")) {
+                this._aNames = aF.map(function (f) { return (f.tech || "").trim().toUpperCase(); });
+                m.setProperty("/hasNames", !!this._aNames[0]);
+            }
+            for (var i = 0; i < 5; i++) {
+                var n = aF[i] && (aF[i].tech || "").trim().toUpperCase();
+                m.setProperty("/h" + (i + 1), this._hdr(i + 1, n, aF[i] && aF[i].desc));
+                m.setProperty("/v" + (i + 1), i === 0 || !!aF[i]);
+            }
+        },
+
+        onAddField: function () {
+            var aF = this.getView().getModel("fields").getProperty("/items").slice();
+            if (aF.length >= 5) { return; }
+            aF.push({ tech: "", desc: "", fresh: true });
+            this._setFieldItems(aF);
             this._oViewModel.setProperty("/isDirty", true);
         },
 
-        onStatusChange: function (oEvent) {
-            // Write the new status straight into the bound context so the
-            // (read-only) expression binding stays in sync and the value is
-            // actually part of the pending changes when Save runs.
-            var bOn  = oEvent.getParameter("state");
+        // Any field can be removed; the fields below move up so they stay in one block from Field 1.
+        // A saved field that holds values cannot be removed or moved: the server refuses it when saving.
+        onRemoveField: function (oEvent) {
+            var aF = this.getView().getModel("fields").getProperty("/items").slice();
+            var oCtx = oEvent && oEvent.getSource().getBindingContext("fields");
+            var iAt = oCtx ? parseInt(oCtx.getPath().split("/").pop(), 10) : aF.length - 1;
+            aF.splice(iAt, 1);
+            this._setFieldItems(aF);
+            this._oViewModel.setProperty("/isDirty", true);
+        },
+
+        onFieldTechChange: function (oEvent) {
+            var oIn = oEvent.getSource();
+            var s = (oIn.getValue() || "").toUpperCase().replace(/\s+/g, "");
+            if (s !== oIn.getValue()) { oIn.setValue(s); }
+            var oCtx = oIn.getBindingContext("fields");
+            if (oCtx) { oCtx.getModel().setProperty(oCtx.getPath() + "/tech", s); }
+            this._syncHeaders(this.getView().getModel("fields").getProperty("/items"));
+            this._oViewModel.setProperty("/isDirty", true);
+        },
+
+        onFieldDescChange: function () { this._oViewModel.setProperty("/isDirty", true); },
+
+        // Checks the field table; returns the rows as {names, descs} or null after showing the message
+        _collectFields: function () {
+            var aF = this.getView().getModel("fields").getProperty("/items");
+            var aN = [], aD = [], mSeen = {};
+            for (var i = 0; i < aF.length; i++) {
+                var n = (aF[i].tech || "").trim().toUpperCase(); var d = (aF[i].desc || "").trim();
+                if (!n) { MessageBox.error("Field " + (i + 1) + ": enter the technical name."); return null; }
+                if (d.length > 40) { MessageBox.error("Field " + (i + 1) + ": the description is longer than 40 characters."); return null; }
+                if (mSeen[n]) { MessageBox.error("Technical name " + n + " is used twice."); return null; }
+                mSeen[n] = true; aN.push(n); aD.push(d);
+            }
+            return { names: aN, descs: aD };
+        },
+
+        onSourceChange: function (oEvent) {
             var oCtx = this.getView().getBindingContext();
-            if (oCtx) {
-                oCtx.setProperty("status", bOn ? "ACTIVE" : "INACTIVE");
-            }
             this._oViewModel.setProperty("/isDirty", true);
+            if (oCtx) { oCtx.setProperty("source", oEvent.getSource().getSelectedKey()); }
         },
 
-        // ── Tab select ───────────────────────────────────────────────
+        onFieldChange: function () { this._oViewModel.setProperty("/isDirty", true); },
+
         onTabSelect: function (oEvent) {
-            var sKey = oEvent.getParameter("key");
-            this._oViewModel.setProperty("/selectedTab", sKey);
-            if (sKey === "usage")     { this._loadUsage(); }
-            if (sKey === "entries")   { this._loadEntries(); }
-            if (sKey === "changelog") { this._loadChangeLog(); }
+            if (oEvent.getParameter("key") === "usage") { this._loadUsage(); }
         },
 
-        // ── Usage tab ────────────────────────────────────────────────
+        // ── Used by search helps ─────────────────────────────────────
         _loadUsage: function () {
-            var oCtx = this.getView().getBindingContext();
-            if (!oCtx) { return; }
-            var sId = oCtx.getProperty("value_table_id");
-            if (!sId) { return; }
-
+            if (!this._sId) { return; }
             var oModel = this.getOwnerComponent().getModel();
-            oModel.bindList("/FieldMasters", null, [new Sorter("field_id")], [
-                new Filter("value_table_value_table_id", FilterOperator.EQ, sId)
-            ], {
-                $select: "field_id,description,display_type,active,main_group_group_id,sub_group_group_id,value_table_value_table_id"
-            }).requestContexts(0, Infinity).then(function (aCtx) {
-                var aItems = aCtx.map(function (c) {
-                    return {
-                        field_id    : c.getProperty("field_id"),
-                        description : c.getProperty("description"),
-                        display_type: c.getProperty("display_type"),
-                        main_group  : c.getProperty("main_group_group_id"),
-                        sub_group   : c.getProperty("sub_group_group_id"),
-                        active      : c.getProperty("active")
-                    };
-                });
-                this.getView().getModel("usage").setProperty("/items", aItems);
-                this._oViewModel.setProperty("/usageCount", String(aItems.length));
-                this._loadMapping(aItems.map(function (o) { return o.field_id; }));
-            }.bind(this)).catch(function (e) {
-                MessageBox.error("Could not load usage: " + e.message);
-            });
-        },
-
-        // What the Field Configuration assigned on the Search Help tab of every field that uses
-        // this value table: Nth input field -> input parameter N, 1st output -> Output Key,
-        // 2nd output -> Output Description.
-        _emptyMapping: function () {
-            var mk = function (slot, col) { return { slot: slot, col: col, code: "", tech: "", desc: "", assigned: false }; };
-            return {
-                inRows : [mk("I1", "Input Field1"), mk("I2", "Input Field2"), mk("I3", "Input Field3")],
-                outRows: [mk("Key", "OutputField1"), mk("Description", "OutputField2")]
-            };
-        },
-
-        _loadMapping: function (aFieldIds) {
-            var oMap = this.getView().getModel("map");
-            var oData = this._emptyMapping();
-            oMap.setData(oData);
-            if (!aFieldIds.length) { return; }
-            var oModel = this.getOwnerComponent().getModel();
-            oModel.bindList("/FieldSearchHelpParams", null, [new Sorter("sequence")],
-                [new Filter({ filters: aFieldIds.map(function (f) { return new Filter("field_field_id", FilterOperator.EQ, f); }), and: false })],
-                { $$groupId: "$direct" }
-            ).requestContexts(0, 500).then(function (aCtx) {
-                var aHit = [];
-                aCtx.forEach(function (c) {
-                    var iSeq = c.getProperty("sequence") || 0;
-                    var aRows = c.getProperty("direction") === "IN" ? oData.inRows : oData.outRows;
-                    var o = aRows[iSeq - 1];
-                    if (!o) { return; }
-                    var sAs = c.getProperty("assigned_field"), sFid = c.getProperty("field_field_id");
-                    o._a = o._a || [];
-                    o._a.push({ as: sAs, tech: c.getProperty("technical_name") || sAs, fid: sFid });
-                    aHit.push(sAs);
-                });
-                // name the field only when several fields map different things to the same slot
-                oData.inRows.concat(oData.outRows).forEach(function (o) {
-                    if (!o._a) { return; }
-                    var bMany = o._a.some(function (x) { return x.fid !== o._a[0].fid; });
-                    o.tech = o._a.map(function (x) { return x.tech + (bMany ? " (" + x.fid + ")" : ""); }).join(", ");
-                    o.assigned = true;
-                });
-                oMap.refresh(true);
-                if (!aHit.length) { return; }
-                // Field ID and description of every mapped field
-                return oModel.bindList("/FieldMasters", null, null,
-                    [new Filter({ filters: aHit.map(function (f) { return new Filter("field_id", FilterOperator.EQ, f); }), and: false })],
-                    { $$groupId: "$direct", $select: "field_id,description" }
-                ).requestContexts(0, 100).then(function (aF) {
-                    var mInfo = {};
-                    aF.forEach(function (c) { mInfo[c.getProperty("field_id")] = { code: c.getProperty("field_id"), desc: c.getProperty("description") }; });
-                    oData.inRows.concat(oData.outRows).forEach(function (o) {
-                        if (!o._a) { return; }
-                        o.code = o._a.map(function (x) { return (mInfo[x.as] || {}).code || "—"; }).join(", ");
-                        o.desc = o._a.map(function (x) { return (mInfo[x.as] || {}).desc || "—"; }).join(", ");
-                    });
-                    oMap.refresh(true);
-                });
-            }).catch(function () { /* the mapping is informational only */ });
-        },
-
-        onUsageRowPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("usage").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", {
-                fieldId: encodeURIComponent(sFieldId.toLowerCase())
-            });
+            oModel.bindList("/SearchHelpOverview", null, [new Sorter("search_help_id")],
+                [new Filter("value_table_id", FilterOperator.EQ, this._sId)], { $$groupId: "$direct" })
+                .requestContexts(0, 500).then(function (aCtx) {
+                    var a = aCtx.map(function (c) { return c.getObject(); });
+                    this.getView().getModel("usage").setProperty("/items", a);
+                    this._oViewModel.setProperty("/usageCount", String(a.length));
+                }.bind(this)).catch(function () { /* decorative */ });
         },
 
         onUsageLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("usage").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", {
-                fieldId: encodeURIComponent(sFieldId.toLowerCase())
-            });
+            var s = oEvent.getSource().getBindingContext("usage").getProperty("search_help_id");
+            this.getOwnerComponent().getRouter().navTo("searchHelpDetail", { searchHelpId: encodeURIComponent(s) });
+        },
+        onUsageRowPress: function (oEvent) {
+            var s = oEvent.getSource().getBindingContext("usage").getProperty("search_help_id");
+            this.getOwnerComponent().getRouter().navTo("searchHelpDetail", { searchHelpId: encodeURIComponent(s) });
         },
 
-        // ── Change log tab ───────────────────────────────────────────
-        _loadChangeLog: function () {
-            var oCtx = this.getView().getBindingContext();
-            if (!oCtx) { return; }
-            var sId = oCtx.getProperty("value_table_id");
-            if (!sId) { return; }
-
-            var oTable   = this.byId("logTable");
-            var oBinding = oTable.getBinding("items");
-            if (!oBinding) { return; }
-            oBinding.filter([
-                new Filter("entity_name", FilterOperator.EQ, "ValueTable"),
-                new Filter("entity_key",  FilterOperator.EQ, sId)
-            ]);
-            oBinding.resume();
+        // ── Values (entries) ─────────────────────────────────────────
+        _entryFilter: function () {
+            var a = [new Filter("value_table_value_table_id", FilterOperator.EQ, this._sId)];
+            var s = this._sSearch;
+            if (s) {
+                a.push(new Filter({
+                    filters: ["field1", "field2", "field3", "field4", "field5", "text"].map(function (f) {
+                        return new Filter({ path: f, operator: FilterOperator.Contains, value1: s, caseSensitive: false });
+                    }), and: false
+                }));
+            }
+            return new Filter({ filters: a, and: true });
         },
 
-        // ── Save ─────────────────────────────────────────────────────
-        onSave: function () {
-            var sTechName   = this.byId("inTechnicalName").getValue().trim().toUpperCase();
-            var sDesc       = this.byId("inDescription").getValue().trim();
-            var sSource     = this.byId("inSourceTable").getValue().trim();
+        _pageSize: function () { return parseInt(this._oViewModel.getProperty("/pageSize"), 10) || 10; },
 
-            // Validation. "/" is used by SAP namespaces, "()" by an existing name.
-            var oCtx = this.getView().getBindingContext();
-            if (!sTechName) {
-                MessageBox.error("Technical Name is required.");
-                return;
-            }
-            if (!/^[A-Z0-9_\/()]+$/.test(sTechName)) {
-                MessageBox.error("Technical Name can only contain letters, numbers, underscores, slashes and brackets.");
-                return;
-            }
-            if (!sDesc) {
-                MessageBox.error("Description is required.");
-                return;
-            }
-            if (!sSource) {
-                MessageBox.error("Source Table is required.");
-                return;
-            }
-            this._oViewModel.setProperty("/busy", true);
-
-            var bIsNew = this._oViewModel.getProperty("/isNew");
-            TechnicalName.exists(this.getOwnerComponent().getModel(), "ValueTables", sTechName,
-                "value_table_id", oCtx && oCtx.getProperty("value_table_id")
-            ).then(function (bExists) {
-                if (bExists) {
-                    throw new Error("Technical Name \"" + sTechName + "\" already exists.");
-                }
-                this._submitValueTable(bIsNew, sTechName);
-            }.bind(this)).catch(function (oErr) {
-                this._oViewModel.setProperty("/busy", false);
-                MessageBox.error("Save failed: " + ((oErr && oErr.message) || "Unknown error"));
-            }.bind(this));
+        // the table shows one page: startIndex / length are applied to the list binding before it is read
+        _applyPage: function () {
+            var oInfo = this.byId("entriesTable").getBindingInfo("items");
+            if (oInfo) { oInfo.startIndex = ((this._iPage || 1) - 1) * this._pageSize(); oInfo.length = this._pageSize(); }
         },
 
-        _submitValueTable: function (bIsNew, sTechName) {
-            var oCtx = this.getView().getBindingContext();
-
-            if (oCtx) {
-                // description, source_table, input_* and output_* are two-way
-                // bound, so they are already pending. value_table_id is
-                // generated by the server on create.
-                if (oCtx.getProperty("technical_name") !== sTechName) {
-                    oCtx.setProperty("technical_name", sTechName);
-                }
-                // status comes from the Switch (not directly bound to a string)
-                oCtx.setProperty("status",
-                    this.byId("swStatus").getState() ? "ACTIVE" : "INACTIVE");
-            }
-
-            var oModel = this.getOwnerComponent().getModel();
-            oModel.submitBatch("valueTableUpdate")
-                .then(function () {
-                    if (bIsNew && oCtx && oCtx.created) {
-                        // created() is undefined when the form is not bound to
-                        // a newly created record (e.g. an old record was still
-                        // attached) — never call .then on it blindly.
-                        var pCreated = oCtx.created();
-                        if (pCreated && typeof pCreated.then === "function") {
-                            return pCreated.then(function () { return true; });
-                        }
-                        return true;
-                    }
-                    return false;
-                })
-                .then(function (bWasCreated) {
-                    this._oViewModel.setProperty("/busy",    false);
-                    this._oViewModel.setProperty("/isDirty", false);
-                    MessageToast.show("Value table saved successfully.");
-
-                    if (bWasCreated) {
-                        // Delay slightly so the toast actually paints before the
-                        // route change tears the page down.
-                        this._oCreateListBinding = null;
-                        setTimeout(this.onNavBack.bind(this), 300);
-                    } else if (oCtx) {
-                        oCtx.requestObject().then(function (oData) {
-                            if (oData) { this._refreshHeader(oData); }
-                        }.bind(this));
-                    }
-                }.bind(this))
-                .catch(function (oErr) {
-                    this._oViewModel.setProperty("/busy", false);
-                    var sMsg = oErr && oErr.message ? oErr.message : "Unknown error";
-                    MessageBox.error("Save failed: " + sMsg);
-                }.bind(this));
+        _syncPager: function () {
+            var m = this._oViewModel; var n = this._pageSize(); var t = this._iTotal || 0;
+            this._iPages = Math.max(1, Math.ceil(t / n));
+            var iFrom = t ? (this._iPage - 1) * n + 1 : 0;
+            m.setProperty("/pageRange", iFrom + "–" + Math.min(this._iPage * n, t) + " of " + t);
+            m.setProperty("/pageText", "Page " + this._iPage + " of " + this._iPages);
+            m.setProperty("/canPrev", this._iPage > 1);
+            m.setProperty("/canNext", this._iPage < this._iPages);
         },
 
-        // ── Cancel ───────────────────────────────────────────────────
-        onCancel: function () {
-            var fnGoBack = function () {
-                this.getOwnerComponent().getModel().resetChanges("valueTableUpdate");
-                this._oViewModel.setProperty("/isDirty", false);
-                this.onNavBack();
-            }.bind(this);
-
-            if (this._oViewModel.getProperty("/isDirty")) {
-                MessageBox.confirm("Discard unsaved changes?", {
-                    onClose: function (sAction) {
-                        if (sAction === MessageBox.Action.OK) { fnGoBack(); }
-                    }
-                });
-            } else {
-                fnGoBack();
-            }
-        },
-
-        // ── Copy ─────────────────────────────────────────────────────
-        onCopy: function () {
-            var oCtx = this.getView().getBindingContext();
-            if (!oCtx) {
-                MessageToast.show("No value table selected to copy.");
-                return;
-            }
-            this.getOwnerComponent().getModel().resetChanges("valueTableUpdate");
-            oCtx.requestObject().then(function (oData) {
-                var oModel = this.getOwnerComponent().getModel();
-                var oListBinding = oModel.bindList("/ValueTables", null, [], [], {
-                    $$updateGroupId: "valueTableUpdate"
-                });
-                var oNewCtx = oListBinding.create({
-                    technical_name: "",
-                    description   : oData.description + " (Copy)",
-                    source_table  : oData.source_table,
-                    input_1       : oData.input_1,
-                    input_2       : oData.input_2,
-                    input_3       : oData.input_3,
-                    output_key_1  : oData.output_key_1,
-                    output_desc1  : oData.output_desc1,
-                    output_key_2  : oData.output_key_2,
-                    output_desc2  : oData.output_desc2,
-                    status        : "INACTIVE"
-                });
-                this._oCreateListBinding = oListBinding;
-                // Unbind the source record's object binding (set by the _bind* view
-                // binding) before switching context; an object binding overrides
-                // setBindingContext, otherwise the copy never appears.
-                this.getView().unbindObject();
-                this.getView().setBindingContext(oNewCtx);
-                this._oViewModel.setProperty("/isNew",   true);
-                this._oViewModel.setProperty("/isDirty", true);
-
-                this._refreshHeader({
-                    value_table_id: "",
-                    description   : oData.description + " (Copy)",
-                    source_table  : oData.source_table,
-                    status        : "INACTIVE"
-                });
-
-                this.byId("detailTabs").setSelectedKey("general");
-                MessageToast.show("Value table copied — enter a new Technical Name and press Save.");
-            }.bind(this));
-        },
-
-        // ── Value List Data tab (read-only) ──────────────────────────
-        // Shows the uploaded rows whose Table equals this value table's
-        // Backend Table. The data itself is loaded on the Value List Upload page.
-        // Supplies what the shared inline-edit helper needs.
-        _vlCtx: function () {
-            var oInput = this.byId("inSourceTable");
-            return {
-                model: this.getView().getModel("entries"), modelName: "entries",
-                table: ((oInput && oInput.getValue()) || "").trim().toUpperCase(),
-                reload: this._loadEntries.bind(this)
-            };
+        // A new value table has no values: empty the table so the previous table's values are not shown
+        _clearEntries: function () {
+            this.getView().getModel("staged").setProperty("/items", []);
+            this._iPage = 1; this._iTotal = 0;
+            this._oViewModel.setProperty("/valuesTitle", "Data Sets");
+            this._oViewModel.setProperty("/entryCount", "0");
+            this._syncPager();
+            var oB = this.byId("entriesTable").getBinding("items");
+            if (!oB) { return; }
+            oB.filter(new Filter("value_table_value_table_id", FilterOperator.EQ, "\u0000none"));
+            if (oB.isSuspended()) { oB.resume(); }
         },
 
         _loadEntries: function () {
-            var oInput = this.byId("inSourceTable");
-            var sSource = ((oInput && oInput.getValue()) || "").trim().toUpperCase();
-            var oEntries = this.getView().getModel("entries");
-            this._oViewModel.setProperty("/canEditEntries", !!sSource);
-            if (this._oViewModel.getProperty("/editMode")) { return Promise.resolve(); }   // don't overwrite edits
+            var oB = this.byId("entriesTable").getBinding("items");
+            if (!oB || !this._sId) { return; }
+            this._iPage = 1;
+            this._applyPage();
+            oB.attachEventOnce("dataReceived", this._onEntriesReceived, this);
+            oB.filter(this._entryFilter());
+            if (oB.isSuspended()) { oB.resume(); }
+        },
 
-            if (!sSource) {
-                oEntries.setProperty("/items", []);
-                this._oViewModel.setProperty("/entriesCount", "0");
-                this._oViewModel.setProperty("/entriesInfo", "Enter a Backend Table on the General tab to see its value list data.");
-                return Promise.resolve();
+        _refreshEntries: function () {
+            var oB = this.byId("entriesTable").getBinding("items");
+            if (!oB) { return; }
+            this._applyPage();
+            oB.attachEventOnce("dataReceived", this._onEntriesReceived, this);
+            oB.refresh();
+        },
+
+        _goPage: function (i) {
+            i = Math.min(Math.max(1, i), this._iPages || 1);
+            if (i === this._iPage) { return; }
+            this._iPage = i;
+            this._refreshEntries();
+            this._syncPager();
+        },
+        onPageFirst: function () { this._goPage(1); },
+        onPagePrev: function () { this._goPage(this._iPage - 1); },
+        onPageNext: function () { this._goPage(this._iPage + 1); },
+        onPageLast: function () { this._goPage(this._iPages); },
+        onPageSize: function (oEvent) {
+            this._oViewModel.setProperty("/pageSize", oEvent.getSource().getSelectedKey());
+            this._iPage = 1;
+            this._refreshEntries();
+            this._syncPager();
+        },
+
+        _onEntriesReceived: function () {
+            var oB = this.byId("entriesTable").getBinding("items");
+            var oH = oB && oB.getHeaderContext && oB.getHeaderContext();
+            if (oH) {
+                oH.requestProperty("$count").then(function (n) {
+                    this._iTotal = n || 0;
+                    this._oViewModel.setProperty("/valuesTitle", "Data Sets (" + this._iTotal + ")");
+                    this._oViewModel.setProperty("/entryCount", String(this._iTotal));
+                    // rows were deleted from the last page: step back
+                    var iPages = Math.max(1, Math.ceil(this._iTotal / this._pageSize()));
+                    if (this._iPage > iPages) { this._iPage = iPages; this._refreshEntries(); }
+                    this._syncPager();
+                }.bind(this));
             }
+        },
+
+        // ── Values of a value table that is not saved yet ───────────────
+        _stagedItems: function () { return this.getView().getModel("staged").getProperty("/items") || []; },
+
+        _stagedChanged: function () {
+            var n = this._stagedItems().length;
+            this._oViewModel.setProperty("/valuesTitle", "Data Sets (" + n + ")");
+            this._oViewModel.setProperty("/entryCount", String(n));
+            this._oViewModel.setProperty("/isDirty", true);
+        },
+
+        // names = technical names by position ("" = field not defined)
+        _checkRow: function (names, e) {
+            for (var i = 0; i < 5; i++) {
+                var v = (e["field" + (i + 1)] || "").trim();
+                if (names[i] && !v) { return "Field " + (i + 1) + " (" + names[i] + ") is mandatory."; }
+                if (!names[i] && v) { return "Field " + (i + 1) + " has no technical name; define it on the General tab first."; }
+                if (v.length > 40) { return "Field " + (i + 1) + " is longer than 40 characters."; }
+            }
+            if ((e.text || "").length > 120) { return "Text is longer than 120 characters."; }
+            return null;
+        },
+
+        _rowKey: function (names, e) {
+            return names.map(function (n, i) { return n ? (e["field" + (i + 1)] || "").trim() : null; })
+                .filter(function (x) { return x !== null; }).join("\u0001");
+        },
+
+        onEditStaged: function (oEvent) {
+            var oCtx = oEvent.getSource().getBindingContext("staged");
+            this._iStageEdit = parseInt(oCtx.getPath().split("/").pop(), 10);
+            var r = oCtx.getObject();
+            this._openEntryDialog({ field1: r.field1 || "", field2: r.field2 || "", field3: r.field3 || "", field4: r.field4 || "", field5: r.field5 || "",
+                text: r.text || "", is_active: !!r.is_active }, "staged");
+        },
+
+        onDeleteStaged: function (oEvent) {
+            var i = parseInt(oEvent.getSource().getBindingContext("staged").getPath().split("/").pop(), 10);
+            var a = this._stagedItems().slice();
+            a.splice(i, 1);
+            this.getView().getModel("staged").setProperty("/items", a);
+            this._stagedChanged();
+        },
+
+        // checks the rows against the names; returns the messages
+        _checkStaged: function (names) {
+            var a = [], seen = {};
+            this._stagedItems().forEach(function (r, i) {
+                var m = this._checkRow(names, r);
+                if (!m) { var k = this._rowKey(names, r); if (seen[k]) { m = "Duplicate key."; } seen[k] = true; }
+                if (m) { a.push("Value " + (i + 1) + ": " + m); }
+            }.bind(this));
+            return a;
+        },
+
+        // The count comes with every page read: keep the title and the tab count in step with the list
+        onEntriesUpdated: function () {
+            var oB = this.byId("entriesTable").getBinding("items");
+            var n = oB && oB.getCount && oB.getCount();
+            if (n === undefined || n === null || this._oViewModel.getProperty("/isNew")) { return; }
+            this._iTotal = n;
+            this._oViewModel.setProperty("/valuesTitle", "Data Sets (" + n + ")");
+            this._oViewModel.setProperty("/entryCount", String(n));
+            this._syncPager();
+        },
+
+        onEntrySearch: function (oEvent) {
+            this._sSearch = (oEvent.getParameter("newValue") || "").trim();
+            this._loadEntries();
+        },
+
+        // Dialog for one value
+        _openEntryDialog: function (oData, oCtx) {
+            var names = this._aNames || [];
+            var o = Object.assign({
+                title: oCtx ? "Edit Value" : "Add Value", field1: "", field2: "", field3: "", field4: "", field5: "", text: "", is_active: true
+            }, oData);
+            for (var i = 1; i <= 5; i++) {
+                o["h" + i] = this._hdr(i, names[i - 1], (this._aDescs || [])[i - 1]);
+                o["v" + i] = i === 1 || !!names[i - 1];
+                o["r" + i] = !!names[i - 1];
+                o["s" + i] = "None";
+            }
+            this._oEntryCtx = oCtx || null;
+            if (!this._oEntryModel) { this._oEntryModel = new JSONModel(o); } else { this._oEntryModel.setData(o); }
+            var fnOpen = function () { this._oEntryDialog.setModel(this._oEntryModel, "entry"); this._oEntryDialog.open(); }.bind(this);
+            if (this._oEntryDialog) { fnOpen(); return; }
+            Fragment.load({ id: this.getView().getId(), name: "mdm.portal.view.Fragment.ValueEntryDialog", controller: this })
+                .then(function (oDlg) { this._oEntryDialog = oDlg; this.getView().addDependent(oDlg); fnOpen(); }.bind(this));
+        },
+
+        onAddEntry: function () { if (!this._oViewModel.getProperty("/editMode")) { return; } this._iStageEdit = null; this._openEntryDialog({}, null); },
+
+        onEditEntry: function (oEvent) {
+            if (this._oViewModel.getProperty("/isSap") || !this._oViewModel.getProperty("/editMode")) { return; }
+            var oCtx = oEvent.getSource().getBindingContext();
+            this._openEntryDialog({
+                field1: oCtx.getProperty("field1") || "", field2: oCtx.getProperty("field2") || "",
+                field3: oCtx.getProperty("field3") || "", field4: oCtx.getProperty("field4") || "", field5: oCtx.getProperty("field5") || "",
+                text: oCtx.getProperty("text") || "", is_active: !!oCtx.getProperty("is_active")
+            }, oCtx);
+        },
+
+        onEntryInput: function (oEvent) { oEvent.getSource().setValueState("None"); },
+
+        onEntryCancel: function () { this._oEntryDialog.close(); },
+
+        onEntrySave: function () {
+            var m = this._oEntryModel, d = m.getData();
+            var bad = false;
+            for (var i = 1; i <= 5; i++) {
+                var bMiss = !!(this._aNames || [])[i - 1] && !(d["field" + i] || "").trim();
+                m.setProperty("/s" + i, bMiss ? "Error" : "None");
+                bad = bad || bMiss;
+            }
+            if (bad) { MessageToast.show("Fill all fields (marked *)."); return; }
+            if (this._oViewModel.getProperty("/isNew")) { this._stageEntry(d); return; }
             var oModel = this.getOwnerComponent().getModel();
-            return oModel.bindList("/ValueListEntries", null, [new Sorter("line_no")], [
-                new Filter("table_name", FilterOperator.EQ, sSource)
-            ], {
-                $select: "line_no,area,field_value_1,field_value_2,field_value_3,field_value_4,field_value_5"
-            }).requestContexts(0, Infinity).then(function (aCtx) {
-                var aItems = aCtx.map(function (c) {
-                    return {
-                        line_no: c.getProperty("line_no"),
-                        area: c.getProperty("area") || "",
-                        field_value_1: c.getProperty("field_value_1") || "",
-                        field_value_2: c.getProperty("field_value_2") || "",
-                        field_value_3: c.getProperty("field_value_3") || "",
-                        field_value_4: c.getProperty("field_value_4") || "",
-                        field_value_5: c.getProperty("field_value_5") || ""
-                    };
-                });
-                oEntries.setProperty("/items", aItems);
-                this._oViewModel.setProperty("/entriesCount", String(aItems.length));
-                this._oViewModel.setProperty("/entriesInfo", "");   // the table's own "no data" text covers the empty case
+            var oVals = {
+                field1: (d.field1 || "").trim() || null, field2: (d.field2 || "").trim() || null,
+                field3: (d.field3 || "").trim() || null, field4: (d.field4 || "").trim() || null, field5: (d.field5 || "").trim() || null,
+                text: (d.text || "").trim() || null, is_active: !!d.is_active
+            };
+            // fields without a technical name stay empty
+            for (var j = 2; j <= 5; j++) { if (!(this._aNames || [])[j - 1]) { oVals["field" + j] = null; } }
+
+            var oOp = oModel.bindContext("/SaveValueTableEntry(...)");
+            oOp.setParameter("ID", this._oEntryCtx ? this._oEntryCtx.getProperty("ID") : null);
+            oOp.setParameter("value_table", this._sId);
+            Object.keys(oVals).forEach(function (k) { oOp.setParameter(k, oVals[k]); });
+            this._oEntryDialog.setBusy(true);
+            oOp.execute("$direct").then(function () {
+                this._oEntryDialog.setBusy(false);
+                this._oEntryDialog.close();
+                this._refreshEntries();
+                MessageToast.show("Value saved.");
             }.bind(this)).catch(function (e) {
-                MessageBox.error("Could not load value list data: " + (e.message || "Unknown error"));
+                this._oEntryDialog.setBusy(false);
+                MessageBox.error(e && e.message ? e.message : "Saving the value failed.");
+            }.bind(this));
+        },
+
+        // new value table: keep the value in the list until the table is saved
+        _stageEntry: function (d) {
+            var names = this._aNames || [];
+            var e = { field1: "", field2: "", field3: "", field4: "", field5: "", text: (d.text || "").trim(), is_active: !!d.is_active };
+            for (var i = 1; i <= 5; i++) { e["field" + i] = names[i - 1] ? (d["field" + i] || "").trim() : ""; }
+            var m = this._checkRow(names, e);
+            if (m) { MessageBox.error(m); return; }
+            var a = this._stagedItems().slice(); var idx = this._iStageEdit;
+            var k = this._rowKey(names, e);
+            if (a.some(function (r, j) { return j !== idx && this._rowKey(names, r) === k; }.bind(this))) {
+                MessageBox.error("A value with this key already exists in the list."); return;
+            }
+            if (idx !== null && idx !== undefined) { a[idx] = e; } else { a.push(e); }
+            this.getView().getModel("staged").setProperty("/items", a);
+            this._stagedChanged();
+            this._oEntryDialog.close();
+        },
+
+        onDeleteEntry: function (oEvent) {
+            var oCtx = oEvent.getSource().getBindingContext();
+            var sKey = [1, 2, 3, 4, 5].map(function (i) { return oCtx.getProperty("field" + i); }).filter(Boolean).join(" / ");
+            MessageBox.confirm("Delete value " + sKey + "?", {
+                onClose: function (s) {
+                    if (s !== MessageBox.Action.OK) { return; }
+                    oCtx.delete("$direct").then(function () { this._refreshEntries(); MessageToast.show("Value deleted."); }.bind(this))
+                        .catch(function (e) { MessageBox.error(e.message || "Delete failed."); });
+                }.bind(this)
             });
         },
 
-        _colLabel: function (sKey) {
-            var m = { area: "Area", field_value_1: "Input Field1", field_value_2: "Input Field2",
-                      field_value_3: "Input Field3", field_value_4: "OutputField1", field_value_5: "OutputField2" };
-            return m[sKey] || sKey || "(not set)";
-        },
+        // ── Upload / download ────────────────────────────────────────
+        _vtInfo: function () { return { id: this._sId, names: this._aNames || [] }; },
 
-        onEntriesSearch: function (oEvent) {
-            var sQuery = (oEvent.getParameter("newValue") || "").trim();
-            var oBinding = this.byId("entriesTable").getBinding("items");
-            if (!oBinding) { return; }
-            if (!sQuery) { oBinding.filter([]); return; }
-            var aFields = ["area", "field_value_1", "field_value_2", "field_value_3", "field_value_4", "field_value_5"];
-            oBinding.filter(new Filter({
-                filters: aFields.map(function (f) { return new Filter(f, FilterOperator.Contains, sQuery); }),
-                and: false
-            }));
-        },
-
-        // Opens the Value List Upload page on this value table's Backend Table.
-        onOpenUploadPage: function () {
-            var sTable = (this.byId("inSourceTable").getValue() || "").trim().toUpperCase();
-            var fnGo = function () {
-                this.getOwnerComponent().getRouter().navTo("valueListUpload", { "?query": {
-                    table: sTable || undefined,
-                    vt: (this.byId("inId").getValue() || "").trim().toUpperCase() || undefined
-                } });
-            }.bind(this);
-            if (this._oViewModel.getProperty("/isDirty")) {
-                MessageBox.confirm("You have unsaved changes on this value table. Leave without saving?", {
-                    actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                    onClose: function (sAction) { if (sAction === MessageBox.Action.OK) { fnGo(); } }
-                });
-                return;
-            }
-            fnGo();
-        },
-
-        // ── Test Query ───────────────────────────────────────────────
-        onTestQuery: function () {
-            var sSource     = this.byId("inSourceTable").getValue().trim();
-            var sOutputKey  = "field_value_4";
-            var sOutputDesc = "field_value_5";
-
-            if (!sSource) {
-                MessageBox.warning("Enter a Backend Table before testing the query.");
-                return;
-            }
-            // In a real system this would call a backend action to run a sample
-            // query against sSource. Here we surface the would-be query for review.
-            MessageBox.information(
-                "Sample query prepared:\n\n" +
-                "SELECT " + sOutputKey + " AS key, " + sOutputDesc + " AS text\n" +
-                "FROM ValueListEntry\n" +
-                "WHERE table_name = '" + sSource.toUpperCase() + "'\n\n" +
-                "Key = " + this._colLabel(sOutputKey) + ", Description = " + this._colLabel(sOutputDesc) + ".",
-                { title: "Test Query" }
-            );
-        },
-
-        // ── Backend table value help ─────────────────────────────────
-        // Lists the tables that have been uploaded on the Value List Upload
-        // page, so the Backend Table always matches the uploaded Table name.
-        onSourceTableValueHelp: function () {
-            var oModel = this.getOwnerComponent().getModel();
-            oModel.bindList("/ValueListSummary", null, [new Sorter("table_name")], [], {
-                $select: "table_name,row_count"
-            }).requestContexts(0, Infinity).then(function (aCtx) {
-                if (!aCtx.length) {
-                    MessageToast.show("No tables uploaded yet \u2014 use Value List Upload first, or type the table name.");
+        onUploadFile: function (oEvent) {
+            var oFile = (oEvent.getParameter("files") || [])[0];
+            if (oFile && this._oViewModel.getProperty("/isNew")) { this._stageFile(oFile, oEvent.getSource()); return; }
+            if (!oFile || !this._sId) { return; }
+            ValueTableIO.parseFile(oFile, this._sId).then(function (aRows) {
+                var aOther = aRows.filter(function (r) { return String(r.value_table).toUpperCase() !== this._sId; }.bind(this));
+                if (aOther.length) {
+                    MessageBox.error("The file contains rows of other value tables (" + aOther[0].value_table + "...). Upload them from the Value Tables list, or remove those rows.");
                     return;
                 }
-                var aItems = aCtx.map(function (c) {
-                    return { table_name: c.getProperty("table_name"), row_count: c.getProperty("row_count") };
-                });
-                sap.ui.require(["sap/m/SelectDialog", "sap/m/StandardListItem"], function (SelectDialog, StandardListItem) {
-                    var oDialog = new SelectDialog({
-                        title: "Select Backend Table",
-                        items: {
-                            path: "vh>/items",
-                            template: new StandardListItem({
-                                title: "{vh>table_name}",
-                                description: "{vh>row_count} uploaded row(s)"
-                            })
-                        },
-                        search: function (oEvt) {
-                            var sVal = oEvt.getParameter("value");
-                            oEvt.getSource().getBinding("items").filter(
-                                sVal ? [new Filter("table_name", FilterOperator.Contains, sVal.toUpperCase())] : []);
-                        },
-                        confirm: function (oEvt) {
-                            var oItem = oEvt.getParameter("selectedItem");
-                            if (!oItem) { return; }
-                            this.byId("inSourceTable").setValue(oItem.getTitle());
-                            this._oViewModel.setProperty("/isDirty", true);
-                            this._loadEntries();
-                        }.bind(this),
-                        cancel: function () { },
-                        afterClose: function () { oDialog.destroy(); }
-                    });
-                    oDialog.setModel(new JSONModel({ items: aItems }), "vh");
-                    this.getView().addDependent(oDialog);
-                    oDialog.open();
+                ValueTableIO.confirmUpload(aRows, function (sMode) {
+                    this._oViewModel.setProperty("/busy", true);
+                    ValueTableIO.upload(this.getOwnerComponent().getModel(), aRows, sMode).then(function (oRes) {
+                        ValueTableIO.showResult(oRes);
+                        this._refreshEntries();
+                        var oCtx = this.getView().getBindingContext();
+                        if (oCtx) { oCtx.requestSideEffects([{ $PropertyPath: "*" }]).then(function () { return oCtx.requestObject(); }).then(function (o) { if (o) { this._refreshHeader(o); } }.bind(this)).catch(function () { /* ignore */ }); }
+                    }.bind(this)).catch(function (e) { MessageBox.error("Upload failed: " + (e.message || "Unknown error")); })
+                        .then(function () { this._oViewModel.setProperty("/busy", false); }.bind(this));
                 }.bind(this));
-            }.bind(this)).catch(function (e) {
-                MessageBox.error("Could not load uploaded tables: " + (e.message || "Unknown error"));
-            });
+            }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); });
         },
 
-        // ── Navigation ───────────────────────────────────────────────
-        onNavBack: function () {
-            this.getOwnerComponent().getRouter().navTo("valueTables");
-        }
-    }));
+        // new value table: read the file into the list; a file header like Field1 (VKORG) can define the fields
+        _stageFile: function (oFile, oUploader) {
+            ValueTableIO.parseFile(oFile, "NEW").then(function (aRows) {
+                var hdr = aRows.fieldNames || [];
+                var aF = this.getView().getModel("fields").getProperty("/items").slice();
+                var cur = aF.map(function (f) { return (f.tech || "").trim().toUpperCase(); });
+                var merged = cur.slice();
+                for (var i = 0; i < 5; i++) {
+                    if (!hdr[i]) { continue; }
+                    if (merged[i] && merged[i] !== hdr[i]) { throw new Error("Field " + (i + 1) + " is " + merged[i] + " on the General tab but " + hdr[i] + " in the file."); }
+                    merged[i] = hdr[i];
+                }
+                var n = merged.filter(Boolean).length;
+                if (!n) { throw new Error("Define the fields on the General tab, or name them in the file header, for example Field1 (VKORG)."); }
+                var a = this._stagedItems().slice(); var aErr = [];
+                aRows.forEach(function (r) {
+                    var e = { field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5, text: r.text, is_active: r.is_active };
+                    var m = this._checkRow(merged, e);
+                    if (m) { aErr.push("Row " + r._sheetRow + ": " + m); return; }
+                    var k = this._rowKey(merged, e); var j = -1;
+                    a.forEach(function (x, q) { if (this._rowKey(merged, x) === k) { j = q; } }.bind(this));
+                    if (j >= 0) { a[j] = e; } else { a.push(e); }
+                }.bind(this));
+                if (aErr.length) {
+                    MessageBox.error(aErr.length + " row(s) rejected - nothing was added.", { details: aErr.slice(0, 20).join("<br>") + (aErr.length > 20 ? "<br>… and " + (aErr.length - 20) + " more" : "") });
+                    return;
+                }
+                // fields named by the file header
+                var aNew = [];
+                for (var q = 0; q < 5; q++) { if (merged[q]) { aNew.push(aF[q] && aF[q].tech ? aF[q] : { tech: merged[q], desc: "", fresh: true }); } }
+                this._setFieldItems(aNew);
+                this.getView().getModel("staged").setProperty("/items", a);
+                this._stagedChanged();
+                MessageToast.show(aRows.length + " value(s) added. They are saved together with the value table.");
+            }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); })
+                .then(function () { if (oUploader && oUploader.clear) { oUploader.clear(); } });
+        },
+
+        onDownloadValues: function () {
+            if (this._oViewModel.getProperty("/isNew")) {
+                var aS = this._stagedItems();
+                if (!aS.length) { MessageToast.show("There are no values to download yet."); return; }
+                ValueTableIO.downloadValues({ id: "NEW", names: this._aNames || [] }, aS);
+                return;
+            }
+            var oModel = this.getOwnerComponent().getModel();
+            oModel.bindList("/ValueTableEntries", null, [new Sorter("field1"), new Sorter("field2"), new Sorter("field3"), new Sorter("field4"), new Sorter("field5")],
+                [new Filter("value_table_value_table_id", FilterOperator.EQ, this._sId)], { $$groupId: "$direct" })
+                .requestContexts(0, 100000).then(function (aCtx) {
+                    return ValueTableIO.downloadValues(this._vtInfo(), aCtx.map(function (c) { return c.getObject(); }));
+                }.bind(this)).catch(function (e) { MessageBox.error(e.message || "Download failed."); });
+        },
+
+        // ── Save / cancel / copy ─────────────────────────────────────
+        onSave: function () {
+            var oCtx = this.getView().getBindingContext();
+            if (!oCtx) { return; }
+            var sDesc = (this.byId("inDescription").getValue() || "").trim();
+            if (!sDesc) { MessageBox.error("Description is required."); return; }
+
+            var oF = this._collectFields();
+            if (!oF) { return; }
+            if (!oF.names.length) { MessageBox.error("Define at least one field. Choose Add Field and enter a technical name."); return; }
+            var aSet = [];     // the server can refuse a change (e.g. a field that holds values): wait for its answer
+            for (var k = 0; k < 5; k++) {
+                aSet.push(oCtx.setProperty("field" + (k + 1) + "_tech_name", oF.names[k] || null));
+                aSet.push(oCtx.setProperty("field" + (k + 1) + "_desc", oF.descs[k] || null));
+            }
+
+            var bNew0 = this._oViewModel.getProperty("/isNew");
+            if (bNew0) {
+                var aBad = this._checkStaged(oF.names);
+                if (aBad.length) { MessageBox.error("The values do not match the fields:\n" + aBad.slice(0, 10).join("\n")); return; }
+            }
+            this._oViewModel.setProperty("/busy", true);
+            var bNew = this._oViewModel.getProperty("/isNew");
+            var oModel = this.getOwnerComponent().getModel();
+            var pCreated = bNew && oCtx.created ? oCtx.created() : null;
+            var pBatch = oModel.submitBatch(GROUP);
+            Promise.all([pBatch, pCreated].concat(aSet)).then(function () {
+                // values collected before the table existed are saved with it
+                var aS = bNew ? this._stagedItems() : [];
+                if (!aS.length) { return null; }
+                var sId = oCtx.getProperty("value_table_id");
+                var aRows = aS.map(function (r, i) {
+                    return { value_table: sId, field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5, text: r.text, is_active: r.is_active, _sheetRow: i + 1 };
+                });
+                aRows.fieldNames = [];
+                return ValueTableIO.upload(oModel, aRows, "UPDATE");
+            }.bind(this)).then(function (oRes) {
+                if (oRes && !oRes.success) { ValueTableIO.showResult(oRes); }
+                this._oViewModel.setProperty("/busy", false);
+                this._oViewModel.setProperty("/isDirty", false);
+                this._oViewModel.setProperty("/editMode", false);
+                MessageToast.show("Value table saved successfully.");
+                if (bNew) {
+                    var sNew = oCtx.getProperty("value_table_id");
+                    this._oCreateContext = null;
+                    this.getOwnerComponent().getRouter().navTo("valueTableDetail", { valueTableId: encodeURIComponent(sNew) });
+                } else {
+                    oCtx.requestObject().then(function (o) { if (o) { this._refreshHeader(o); } }.bind(this));
+                }
+            }.bind(this)).catch(function (e) {
+                this._oViewModel.setProperty("/busy", false);
+                MessageBox.error("Save failed: " + (e && e.message ? e.message : "Unknown error"));
+            }.bind(this));
+        },
+
+        onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
+
+        // Cancel: a new record goes back to the list; an existing one returns to display mode
+        onCancel: function () {
+            var bNew = this._oViewModel.getProperty("/isNew");
+            var fnBack = function () {
+                this.getOwnerComponent().getModel().resetChanges(GROUP);
+                this._oViewModel.setProperty("/isDirty", false);
+                if (bNew) { this.onNavBack(); return; }
+                this._oViewModel.setProperty("/editMode", false);
+                var oCtx = this.getView().getBindingContext();
+                if (oCtx) { oCtx.requestObject().then(function (o) { if (o) { this._refreshHeader(o); } }.bind(this)); }
+            }.bind(this);
+            if (this._oViewModel.getProperty("/isDirty")) {
+                MessageBox.confirm("Discard unsaved changes?", { onClose: function (s) { if (s === MessageBox.Action.OK) { fnBack(); } } });
+            } else { fnBack(); }
+        },
+
+        onCopy: function () {
+            if (!this._sId) { return; }
+            var fnGo = function () {
+                this.getOwnerComponent().getModel().resetChanges(GROUP);
+                this.getOwnerComponent().getRouter().navTo("valueTableDetail", { valueTableId: "NEW", "?query": { copyFrom: this._sId } });
+            }.bind(this);
+            if (this._oViewModel.getProperty("/isDirty")) {
+                MessageBox.confirm("Unsaved changes will be lost. Copy the saved version?", { onClose: function (s) { if (s === MessageBox.Action.OK) { fnGo(); } } });
+            } else { fnGo(); }
+        },
+
+        onNavBack: function () { this.getOwnerComponent().getRouter().navTo("valueTables"); }
+    });
 });

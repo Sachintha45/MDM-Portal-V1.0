@@ -90,7 +90,7 @@ entity MasterDataType : managed {
         active              : Boolean               not null default true;
 }
 
-// IDs of FieldGroup, ValueTable, FieldMaster, BPRole and AccountGroup are generated on create
+// IDs of FieldGroup, ValueTable, SearchHelp, FieldMaster, BPRole and AccountGroup are generated on create
 // (prefix + running number, e.g. BPG001). technical_name holds the S/4HANA
 // reference. It is @mandatory rather than NOT NULL so the column can be added
 // to HANA tables that already contain rows.
@@ -106,38 +106,65 @@ entity FieldGroup : managed {
         active              : Boolean     not null default true;
 }
 
-// input_* and output_key_* name fields of the S/4HANA source table (key and
-// description); output_desc* are their labels. Uploaded rows (ValueListEntry)
-// are read by position, not through these names.
-@assert.unique.technicalName: [technical_name]
+// ── Value Tables and Search Helps (design v2, Dec 2026) ─────────────────────
+// A Value Table holds the allowed values (data) for up to 4 fields, together
+// with the SAP technical name of each field. A Search Help says how a screen
+// field uses a value table: description of each field, which screen fields are
+// imported as filters and which are exported back to the screen.
+// IDs are generated: VH001... for value tables, SH001... for search helps.
 entity ValueTable : managed {
-    key value_table_id  : String(100);             // e.g. BT0001
-        technical_name  : String(100) @mandatory;  // S/4HANA name, e.g. TB003
-        description     : String(100) not null;
-        source_table    : String(60)  not null;
-        input_1         : String(40);
-        input_2         : String(40);
-        input_3         : String(40);
-        output_key_1    : String(40);    // key field, e.g. ROLE
-        output_desc1    : String(60);    // its label, e.g. BP Role
-        output_key_2    : String(40);    // description field, e.g. RLTITL
-        output_desc2    : String(60);    // its label, e.g. Role Description
-        status          : ActiveStatus not null;
+    key value_table_id    : String(30);              // e.g. VH001
+        description       : String(100) not null;
+        backend_table     : String(60);              // SAP reference table, e.g. TVTA + TVKO
+        source            : ValueTableSource not null default 'Manual';
+        field1_tech_name  : String(30);
+        field2_tech_name  : String(30);
+        field3_tech_name  : String(30);
+        field4_tech_name  : String(30);
+        field5_tech_name  : String(30);
+        field1_desc       : String(40);
+        field2_desc       : String(40);
+        field3_desc       : String(40);
+        field4_desc       : String(40);
+        field5_desc       : String(40);
+        is_active         : Boolean not null default true;
+        last_loaded_at    : Timestamp;
+        entries           : Composition of many ValueTableEntry on entries.value_table = $self;
 }
 
-// General value-list data, loaded from the Value List Upload page.
-// Standard upload layout: Table, Area, Field Value 1-5. One file can carry
-// many tables; a value table picks up the rows whose table_name equals its
-// source_table (Backend Table). line_no keeps the file order within a table.
-entity ValueListEntry : managed {
-    key table_name      : String(60);
-    key line_no         : Integer;
-        area            : String(60);
-        field_value_1   : String(200);
-        field_value_2   : String(200);
-        field_value_3   : String(200);
-        field_value_4   : String(200);
-        field_value_5   : String(200);
+type ValueTableSource : String(10) @assert.range enum { SAP; Manual; };
+
+// One value. Unique key: value_table + all fields that have a technical name (checked in the service).
+entity ValueTableEntry : managed {
+    key ID            : UUID;
+        value_table   : Association to ValueTable not null;
+        field1        : String(40);
+        field2        : String(40);
+        field3        : String(40);
+        field4        : String(40);
+        field5        : String(40);
+        text          : String(120);
+        is_active     : Boolean not null default true;
+}
+
+entity SearchHelp : managed {
+    key search_help_id : String(30);                 // e.g. SH001
+        description    : String(100) not null;
+        value_table    : Association to ValueTable not null;
+        max_results    : Integer not null default 500;
+        is_active      : Boolean not null default true;
+        fields         : Composition of many SearchHelpField on fields.search_help = $self;
+}
+
+// 4 rows per search help (one per position = Field1..Field4 of the value table).
+entity SearchHelpField : managed {
+    key search_help    : Association to SearchHelp;
+    key position       : Integer;                    // 1..5
+        technical_name : String(30);                 // copied from the value table
+        description    : String(40);
+        is_import      : Boolean not null default false;  // value of the ref screen field narrows the list
+        is_export      : Boolean not null default false;  // selected value is written back to the ref screen field
+        ref_field      : Association to FieldMaster;      // screen field (Screen Setup > Fields)
 }
 
 entity ValidationRule : managed {
@@ -162,7 +189,7 @@ entity FieldMaster : managed {
         decimals        : Integer;
         main_group      : Association to FieldGroup;
         sub_group       : Association to FieldGroup;
-        value_table     : Association to ValueTable;
+        search_help     : Association to SearchHelp;
         display_type    : DisplayType  not null;
         validation      : Association to ValidationRule;
         source_table    : String(40);
@@ -180,18 +207,6 @@ entity FieldOption : managed {
         sequence       : Integer;
 }
 
-// Search Help wiring of a field whose display_type is SEARCH_HELP: every
-// input / output parameter of the chosen Value Table is assigned the
-// field that supplies / receives its value.
-entity FieldSearchHelpParam : managed {
-    key field_field_id : String(40) not null;   // FieldMaster.field_id
-    key direction      : String(3);             // IN | OUT
-    key param_name     : String(40);            // parameter of the Value Table
-        technical_name : String(40);            // S/4HANA name; defaults to the assigned field's technical_name
-        assigned_field : String(40);            // FieldMaster.field_id assigned to it
-        sequence       : Integer default 0;     // order within IN / OUT: 1st, 2nd, 3rd input; 1st = key, 2nd = description output
-}
-
 // Column definitions for a field whose display_type is maintained as a grid
 // (FieldMaster.grid = true). Each row is one column of that grid, carrying
 // its own data_type/display_type/validation the same way FIELD_MASTER does
@@ -205,7 +220,7 @@ entity GridColumn : managed {
         decimals        : Integer;
         description     : String(100)  not null;
         display_type    : DisplayType  not null;
-        value_table     : Association to ValueTable;
+        search_help     : Association to SearchHelp;
         validation      : Association to ValidationRule;
         source_table    : String(40);
         source_field    : String(40);

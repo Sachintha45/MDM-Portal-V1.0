@@ -27,11 +27,11 @@
             <f:DynamicPageTitle>
 
                 <f:heading>
-                    <Title text="Fields - Field Configuration" level="H2" wrapping="false"/>
+                    <Title text="Fields - Maintain Fields" level="H2" wrapping="false"/>
                 </f:heading>
 
                 <f:snappedHeading>
-                    <Title text="Fields - Field Configuration" level="H3" wrapping="false"/>
+                    <Title text="Fields - Maintain Fields" level="H3" wrapping="false"/>
                 </f:snappedHeading>
 
                 <!--
@@ -44,9 +44,9 @@
                     of Export/Import to ⋮ when the screen is narrow.
                 -->
                 <f:actions>
-                    <OverflowToolbar style="Clear">
+                    <OverflowToolbar style="Clear" class="mdmTitleActions">
                         <Button id="addFieldBtn"
-                                text="{i18n>fieldMaster.newField}"
+                                text="Create"
                                 icon="sap-icon://add"
                                 type="Emphasized"
                                 press=".onAdd">
@@ -71,7 +71,7 @@
                 <VBox>
                 <l:Grid defaultSpan="XL3 L3 M6 S12"
                         hSpacing="1" vSpacing="0.5"
-                        class="sapUiSmallMarginBeginEnd mdmFilterGrid">
+                        class="sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom mdmFilterReserve">
                     <l:content>
                         <VBox>
                             <Label text="Field" labelFor="filterSearch" design="Bold"/>
@@ -113,15 +113,6 @@
                             </Select>
                         </VBox>
                     </l:content>
-                    <l:content>
-                        <VBox>
-                            <Label text="&#160;"/>
-                            <HBox class="mdmFilterBtns">
-                                <Button id="goButton" text="{i18n>btn.go}" type="Emphasized" press=".onGo"/>
-                                <Button id="clearFiltersBtn" text="{i18n>btn.clear}" type="Transparent" press=".onClearFilters" class="sapUiTinyMarginBegin"/>
-                            </HBox>
-                        </VBox>
-                    </l:content>
                 </l:Grid>
                 </VBox>
             </f:DynamicPageHeader>
@@ -156,11 +147,11 @@
                     items="{
                         path: '/FieldMasters',
                         startIndex: 0,
-                        length: 25,
+                        length: 10,
                         parameters: {
                             $count: true,
-                            $expand: 'main_group,sub_group',
-                           $select: 'field_id,technical_name,description,data_type,length,display_type,value_table_code,validation_code,active,grid,main_group_group_id,sub_group_group_id,main_group,sub_group'
+                            $expand: 'main_group($expand=master_data_type($select=description)),sub_group',
+                           $select: 'field_id,technical_name,description,data_type,length,display_type,search_help_code,validation_code,active,grid,main_group_group_id,sub_group_group_id,main_group,sub_group'
                         }
                     }"
                     noDataText="{i18n>fieldMaster.noData}"
@@ -229,14 +220,18 @@
                                 importance="Low">
                             <Label text="{i18n>col.length}" design="Bold"/>
                         </Column>
-                        <Column id="colValueTable"
-                                width="5rem" vAlign="Middle" hAlign="Center"
-                                importance="Low">
-                            <Label text="{i18n>col.valueTable}" design="Bold"/>
+                        <Column id="colMasterDataType"
+                                width="9rem" vAlign="Middle" importance="Low">
+                            <Label text="{i18n>filter.masterDataType}" design="Bold"/>
                         </Column>
                         <Column id="colDisplayType"
                                 width="7rem" vAlign="Middle" importance="Low">
                             <Label text="{i18n>filter.displayType}" design="Bold"/>
+                        </Column>
+                        <Column id="colValueTable"
+                                width="6rem" vAlign="Middle" hAlign="Center"
+                                importance="Low">
+                            <Label text="Search Help" design="Bold"/>
                         </Column>
                         <Column id="colValidation"
                                 width="5rem" vAlign="Middle" hAlign="Center"
@@ -278,7 +273,7 @@
                                 <Text text="{= ${length} ? ${length} : '—'}"
                                       wrapping="false"/>
 
-                                <Text text="{= ${value_table_code} ? ${value_table_code} : '—'}"
+                                <Text text="{= ${main_group/master_data_type/description} ? ${main_group/master_data_type/description} : '—'}"
                                       wrapping="false"/>
 
                                 <!--
@@ -294,6 +289,9 @@
                                     ],
                                     formatter: '.formatDisplayType'
                                 }" wrapping="false"/>
+
+                                <Text text="{= ${search_help_code} ? ${search_help_code} : '—'}"
+                                      wrapping="false"/>
 
                                 <Text text="{= ${validation_code} ? ${validation_code} : '—'}"
                                       wrapping="false"/>
