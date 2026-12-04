@@ -7,40 +7,53 @@
     controllerName="mdm.portal.controller.BpRoleDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showNavButton="true" navButtonPress=".onNavBack">
-
-        <customHeader>
-            <Bar>
-                <contentLeft>
-                    <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
-                    <Title id="pageTitle" text="" level="H4"/>
-                </contentLeft>
-            </Bar>
-        </customHeader>
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
 
         <content>
-            <IconTabBar id="detailTabs" select=".onTabSelect" expanded="true"
-                        class="sapUiResponsiveContentPadding">
+            <VBox>
+                <Bar class="sapMPageHeader">
+                    <contentLeft>
+                        <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
+                        <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
+                            <Link text="Master Data Settings" press=".onNavBack"/>
+                            <Link text="BP Roles" press=".onNavBack"/>
+                        </Breadcrumbs>
+                    </contentLeft>
+                </Bar>
+            </VBox>
+
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
+                <HBox alignItems="Center">
+                    <Title id="pageTitle" text="" level="H2" wrapping="false"/>
+                </HBox>
+            </VBox>
+
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true"
+                        class="sapUiResponsiveContentPadding mdmDetailTabs">
                 <items>
 
                     <!-- TAB 1 - General -->
-                    <IconTabFilter text="General" key="general" icon="sap-icon://hint">
+                    <IconTabFilter text="General" key="general">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Title text="Role Attributes" level="H4"
-                                   class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Role Attributes" level="H4"/></Toolbar></headerToolbar><content>
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
-                                        <Label text="BP Role Name" required="true" labelFor="inId"/>
-                                        <Input id="inId" value="{role_id}" placeholder="e.g. FLVN01"
-                                               editable="{view>/isNew}"
-                                               maxLength="10" liveChange=".onFieldChange"/>
+                                        <Label text="BP Role ID" labelFor="inId"/>
+                                        <Input id="inId" value="{path: 'role_id', mode: 'OneWay'}"
+                                               placeholder="Generated on save" editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Technical Name" required="true" labelFor="inTechnicalName"/>
+                                        <Input id="inTechnicalName" value="{technical_name}" placeholder="e.g. FLVN01"
+                                               maxLength="10" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Description" required="true" labelFor="inDescription"/>
                                         <Input id="inDescription" value="{description}"
                                                placeholder="e.g. Vendor (Fin. Accounting)"
-                                               maxLength="100" liveChange=".onFieldChange"/>
+                                               maxLength="100" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
@@ -50,7 +63,7 @@
                                     <VBox>
                                         <Label text="Master Data Type" required="true" labelFor="selMDT"/>
                                         <RadioButtonGroup id="selMDT" columns="3" width="100%"
-                                                          select=".onFieldChange">
+                                                          select=".onFieldChange" editable="{view>/editMode}">
                                             <RadioButton text="Customer"/>
                                             <RadioButton text="Vendor"/>
                                             <RadioButton text="Both"/>
@@ -64,13 +77,13 @@
                                     <VBox>
                                         <Label text="Sequence" required="true" labelFor="inSequence"/>
                                         <Input id="inSequence" value="{sequence}" type="Number"
-                                               placeholder="e.g. 1" liveChange=".onFieldChange"/>
+                                               placeholder="e.g. 1" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Active" labelFor="swActive"/>
                                         <Switch id="swActive" state="{active}"
                                                 customTextOn="Yes" customTextOff="No"
-                                                change=".onFieldChange"/>
+                                                change=".onFieldChange" enabled="{view>/editMode}"/>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
@@ -81,27 +94,29 @@
                                         <Label text="Initial BP Required" labelFor="swInitBP"/>
                                         <Switch id="swInitBP" state="{initial_bp_required}"
                                                 customTextOn="Yes" customTextOff="No"
-                                                change=".onFieldChange"/>
+                                                change=".onFieldChange" enabled="{view>/editMode}"/>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
 
                           
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 2 - Field Assignment -->
                     <IconTabFilter id="tabFields" text="Field Assignment" key="fields"
-                                   count="{view>/fieldCount}" icon="sap-icon://form">
+                                   count="{view>/fieldCount}">
                         <VBox>
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Field Assignment" level="H4"/>
                                 <Text text="{view>/fieldCount} fields · grouped by Main / Sub Group"
                                       class="sapUiSmallMarginBegin mdmSubtitleText"/>
                                 <ToolbarSpacer/>
                                 <Button text="Assign Fields" icon="sap-icon://add" type="Emphasized"
-                                        press=".onAssignFields"/>
-                            </Toolbar>
+                                        press=".onAssignFields" visible="{view>/editMode}"/>
+                            </Toolbar></headerToolbar><content>
                             <Table id="fieldsTable"
                                    noDataText="{= ${view>/isNew} ? 'No fields added yet — anything you assign here is saved together with the role.' : 'No fields assigned yet.'}"
                                    fixedLayout="true"
@@ -120,7 +135,7 @@
                                     <Column width="13%"><Label text="Field Name"   design="Bold"/></Column>
                                     <Column width="42%"><Label text="Description"  design="Bold"/></Column>
                                     <Column width="15%" hAlign="Center"><Label text="Field Status"  design="Bold"/></Column>
-                                    <Column width="8%" hAlign="End"/>
+                                    <Column visible="{view>/editMode}" width="8%" hAlign="End"/>
                                 </columns>
                                 <items>
                                     <ColumnListItem type="Active" press=".onFieldRowPress">
@@ -134,25 +149,27 @@
                                                 state="{path: 'assigned>field_status', formatter: '.formatStatusState'}"/>
                                             <Button icon="sap-icon://decline" type="Transparent"
                                                     tooltip="Remove from this role"
-                                                    press=".onRemoveAssignedField"/>
+                                                    press=".onRemoveAssignedField" visible="{view>/editMode}"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 3 - Prerequisite Fields -->
                     <IconTabFilter id="tabPrereq" text="Prerequisite Fields" key="prereq"
-                                   count="{view>/prereqCount}" icon="sap-icon://chain-link">
+                                   count="{view>/prereqCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
                        
-                            <Toolbar>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Prerequisite Fields (in prompt order)" level="H4"/>
                                 <ToolbarSpacer/>
                                 <Button text="Add Prerequisite" icon="sap-icon://add" type="Transparent"
-                                        press=".onAddPrereq" enabled="{= !${view>/isNew}}"/>
-                            </Toolbar>
+                                        press=".onAddPrereq" visible="{view>/editMode}"/>
+                            </Toolbar></headerToolbar><content>
                             <Table id="prereqTable"
                                    noDataText="No prerequisite fields defined."
                                    fixedLayout="true" alternateRowColors="true"
@@ -163,7 +180,7 @@
                                     <Column><Label text="Description" design="Bold"/></Column>
                                     <Column width="7rem"><Label text="Source Group" design="Bold"/></Column>
                                     <Column width="6rem"><Label text="Data Type" design="Bold"/></Column>
-                                    <Column width="3rem" hAlign="End"/>
+                                    <Column visible="{view>/editMode}" width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
                                     <ColumnListItem>
@@ -175,40 +192,44 @@
                                             <Text text="{prereq>data_type}" wrapping="false"/>
                                             <Button icon="sap-icon://decline" type="Transparent"
                                                     tooltip="Remove prerequisite"
-                                                    press=".onRemovePrereqField"/>
+                                                    press=".onRemovePrereqField" visible="{view>/editMode}"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 4 - Prerequisite Roles -->
                     <IconTabFilter id="tabPrereqRoles" text="Prerequisite Roles" key="prereqroles"
-                                   count="{view>/prereqRolesCount}" icon="sap-icon://org-chart">
+                                   count="{view>/prereqRolesCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Prerequisite Roles" level="H4"/>
                                 <ToolbarSpacer/>
                                 <Button text="Add Role" icon="sap-icon://add" type="Transparent"
-                                        press=".onAddPrereqRole" enabled="{= !${view>/isNew}}"/>
-                            </Toolbar>
+                                        press=".onAddPrereqRole" visible="{view>/editMode}"/>
+                            </Toolbar></headerToolbar><content>
                            
                             <Table id="prereqRolesTable"
                                    noDataText="No prerequisite roles defined."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{prereqroles>/items}">
                                 <columns>
-                                    <Column width="7rem"><Label text="Role Name" design="Bold"/></Column>
+                                    <Column width="7rem"><Label text="BP Role ID" design="Bold"/></Column>
+                                    <Column width="8rem"><Label text="Technical Name" design="Bold"/></Column>
                                     <Column><Label text="Description" design="Bold"/></Column>
                                     <Column width="8rem"><Label text="Master Data Type" design="Bold"/></Column>
                                     <Column width="6rem" hAlign="Center"><Label text="Auto Pull" design="Bold"/></Column>
-                                    <Column width="3rem" hAlign="End"/>
+                                    <Column visible="{view>/editMode}" width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
                                     <ColumnListItem type="Active" press=".onPrereqRolePress">
                                         <cells>
                                             <Link text="{prereqroles>role_id}" press=".onPrereqRoleLinkPress" wrapping="false"/>
+                                            <Text text="{prereqroles>technical_name}" wrapping="false"/>
                                             <Text text="{prereqroles>description}" wrapping="false"/>
                                             <Text text="{prereqroles>mdt}" wrapping="false"/>
                                             <ObjectStatus
@@ -216,18 +237,20 @@
                                                 state="{= ${prereqroles>auto_pull} ? 'Success' : 'None'}"/>
                                             <Button icon="sap-icon://decline" type="Transparent"
                                                     tooltip="Remove prerequisite role"
-                                                    press=".onRemovePrereqRole"/>
+                                                    press=".onRemovePrereqRole" visible="{view>/editMode}"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 5 - Change Log -->
-                                        <IconTabFilter text="Change Log" key="changelog" icon="sap-icon://history">
+                                        <IconTabFilter text="Change Log" key="changelog">
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
-                            <Title text="Record Information" level="H5" class="sapUiTinyMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Record Information" level="H5"/></Toolbar></headerToolbar><content>
                             <HBox wrap="Wrap">
                                 <VBox width="12rem" class="sapUiTinyMarginEnd">
                                     <Label text="Created On" design="Bold"/>
@@ -246,8 +269,9 @@
                                     <Text id="clModifiedBy" text="{view>/clModifiedBy}" wrapping="false"/>
                                 </VBox>
                             </HBox>
-                        </VBox>
-                        <Table id="logTable"
+                        </content></Panel>
+</VBox>
+                        <Table class="sapMDMFormalTable" id="logTable"
                                noDataText="No changes recorded yet."
                                alternateRowColors="true"
                                items="{path: '/AuditLogs', suspended: true}">
@@ -283,10 +307,11 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
                 <Button id="btnCopy" text="Copy Role" icon="sap-icon://copy"
-                        type="Transparent" press=".onCopy"/>
-                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel"/>
-                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave"/>
+                        type="Transparent" press=".onCopy" visible="{view>/editMode}"/>
+                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
+                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>
         </footer>
     </Page>

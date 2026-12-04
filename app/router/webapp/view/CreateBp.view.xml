@@ -3,6 +3,7 @@
     xmlns:mvc="sap.ui.core.mvc"
     xmlns="sap.m"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.CreateBp"
     displayBlock="true">
@@ -20,33 +21,26 @@
         </customHeader>
 
         <content>
-            <!-- ── Subtitle + object key strip ────────────────────────── -->
-            <VBox class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop">
-                <Text text="{rt>/subtitle}" class="mdmSubtitleText"/>
-                <!-- <HBox wrap="Wrap" class="sapUiSmallMarginTop" alignItems="Center">
-                    <ObjectAttribute title="BP Category"      text="{rt>/catDisp}"  class="sapUiMediumMarginEnd"/>
-                    <ObjectAttribute title="BP Roles"         text="{rt>/roleDisp}" class="sapUiMediumMarginEnd"/>
-                    <ObjectAttribute title="BP Account Group" text="{rt>/bpAgDisp}" class="sapUiMediumMarginEnd"/>
-                    <ObjectAttribute title="Number Range"     text="{rt>/nrDisp}"   class="sapUiMediumMarginEnd"/>
-                    <ObjectAttribute title="Prerequisites"    text="{rt>/preqDisp}" class="sapUiMediumMarginEnd"/>
-                    <ObjectStatus    title="Status" text="{rt>/status}" state="Information"/>
-                </HBox> -->
-            </VBox>
-
-            <HBox class="sapUiTinyMarginTop sapUiMediumMarginBeginEnd">
-                <core:HTML content="&lt;hr style='border:none;border-top:1px solid var(--sapGroup_TitleBorderColor);margin:0 0 0.5rem 0;width:100%'/&gt;"/>
-            </HBox>
-
             <!-- ── STEP 0: Create (pick category) OR Extend (pick BP) ─── -->
-            <VBox class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop">
+            <Panel id="pnlBpHeader" expandable="true" expanded="true" width="auto"
+                   class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop mdmHeaderPanel">
+                <headerToolbar>
+                    <OverflowToolbar style="Clear">
+                        <Title text="Business Partner Details" level="H5"/>
+                        <Text class="mdmHeaderSummary" maxLines="1" wrapping="false"
+                              text="{parts: ['rt>/catDisp', 'rt>/roleDisp', 'rt>/bpAgDisp'], formatter: '.fmtHeaderSummary'}"/>
+                    </OverflowToolbar>
+                </headerToolbar>
+                <content>
+                <VBox>
                 <HBox alignItems="End">
                     <VBox width="42%">
                         <Label text="BP Category" required="true" labelFor="selCategory"/>
-                        <Select id="selCategory" width="100%" forceSelection="false"
-                                selectedKey="{rt>/categoryId}" change=".onCategoryChange"
+                        <mdm:SearchComboBox id="selCategory" width="100%"
+                                selectedKey="{rt>/categoryId}" selectionChange=".onCategoryChange"
                                 items="{path: 'cat>/items'}">
                             <core:Item key="{cat>key}" text="{cat>text}"/>
-                        </Select>
+                        </mdm:SearchComboBox>
                     </VBox>
 
                     <VBox width="16%" alignItems="Center">
@@ -56,11 +50,19 @@
 
                     <VBox width="42%">
                         <Label text="Existing Business Partner" labelFor="inExtendBp"/>
-                        <Input id="inExtendBp" width="100%" placeholder="Search an existing BP to extend…"
+                        <Input id="inExtendBp" width="100%" placeholder="Search an existing BP to change or extend…"
                                showValueHelp="true" valueHelpRequest=".onExtendSearch"
                                value="{rt>/extendBp}"/>
                     </VBox>
                 </HBox>
+
+                <!-- ── Correcting a failed posting: why S/4HANA rejected it ── -->
+                <MessageStrip id="msPostingError"
+                              visible="{= !!${rt>/resubmit} }"
+                              type="Error"
+                              showIcon="true"
+                              class="sapUiSmallMarginTop"
+                              text="{= 'Posting to S/4HANA failed: ' + (${rt>/postingError} || 'no error details recorded') + '. Correct the data and resubmit — the request will go through approval again.' }"/>
 
                 <!-- ── EXTEND mode context strip ─────────────────────── -->
                 <MessageStrip id="msExtendCtx"
@@ -69,13 +71,13 @@
                               showIcon="true"
                               showCloseButton="true"
                               class="sapUiSmallMarginTop"
-                              text="{= 'Extending BP: ' + ${rt>/extendBp} + '. Existing field values are pre-filled and editable. Prerequisite fields show existing extensions.'}"/>
+                              text="{= 'Existing BP: ' + ${rt>/extendBp} + '. Its current S/4HANA data is pre-filled — change any field and submit to update the BP in S/4HANA. Add a role or a new combination under Prerequisites to extend it.'}"/>
 
                 <!-- ── BP Roles + Account Group block ─────────────────── -->
                 <VBox id="rolesBlock" visible="{rt>/started}" class="sapUiSmallMarginTop">
                     <Label text="BP Roles" required="true" labelFor="inRolesDisplay"
                            class="sapUiTinyMarginBottom"/>
-                    <MultiInput id="inRolesDisplay" width="100%"
+                    <MultiInput id="inRolesDisplay" width="100%" class="mdmRolesInput"
                                 placeholder="Click to select BP roles..."
                                 editable="true"
                                 showValueHelp="true"
@@ -135,6 +137,8 @@
                                         : 'BP Number required. This account group uses external numbering — enter the BP number above to continue.' }"/>
                 </VBox>
             </VBox>
+    </content>
+            </Panel>
 
             <!-- ── Empty state (no roles yet) ─────────────────────────── -->
             <IllustratedMessage id="cbpEmpty" visible="{= !${rt>/hasRoles} }"
@@ -160,9 +164,13 @@
             <OverflowToolbar>
                 <ToolbarSpacer/>
                 <Button id="btnCancel"     text="Cancel"          type="Default"     press=".onCancel"/>
+                <!-- Hidden while correcting a failed posting: that request can
+                     only be resubmitted (see SaveBPChangeRequest) -->
                 <Button id="btnSaveDraft"  text="Save Draft"      icon="sap-icon://save"
-                        type="Transparent" press=".onSaveDraft"   enabled="{rt>/started}"/>
-                <Button id="btnSaveCreate" text="Save &amp; Create" type="Emphasized"
+                        type="Transparent" press=".onSaveDraft"   enabled="{rt>/started}"
+                        visible="{= !${rt>/resubmit} }"/>
+                <Button id="btnSaveCreate" text="{= ${rt>/resubmit} ? 'Save &amp; Resubmit' : 'Save &amp; Create' }"
+                        type="Emphasized"
                         press=".onSaveCreate" enabled="{rt>/canSave}"/>
             </OverflowToolbar>
         </footer>

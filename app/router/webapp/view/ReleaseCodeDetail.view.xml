@@ -3,6 +3,7 @@
     xmlns:mvc="sap.ui.core.mvc"
     xmlns="sap.m"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.ReleaseCodeDetail"
     displayBlock="true">
@@ -24,9 +25,9 @@
             </VBox>
 
             <!-- Page heading -->
-            <VBox class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop">
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
                 <HBox alignItems="Center">
-                    <core:Icon src="sap-icon://key" size="2rem" color="Accent8"
+                    <core:Icon src="sap-icon://key" size="2rem" visible="false" color="Accent8"
                                class="sapUiSmallMarginEnd"/>
                     <VBox>
                         <Title id="pageTitle" text="" level="H2" wrapping="false"/>
@@ -35,20 +36,16 @@
                
             </VBox>
 
-            <HBox class="sapUiTinyMarginTop sapUiMediumMarginBeginEnd">
-                <core:HTML content="&lt;hr style='border:none;border-top:1px solid var(--sapGroup_TitleBorderColor);margin:0 0 0.5rem 0;width:100%'/&gt;"/>
-            </HBox>
-
             <!-- Icon Tab Bar -->
-            <IconTabBar id="detailTabs" select=".onTabSelect" expanded="true"
-                        class="sapUiResponsiveContentPadding">
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true"
+                        class="sapUiResponsiveContentPadding mdmDetailTabs">
                 <items>
 
                     <!-- TAB 1 - General -->
-                    <IconTabFilter text="General" key="general" icon="sap-icon://hint">
+                    <IconTabFilter text="General" key="general">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Title text="General Properties" level="H4"
-                                   class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="General Properties" level="H4"/></Toolbar></headerToolbar><content>
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
@@ -66,11 +63,11 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Master Data Type" labelFor="selAppliesTo"/>
-                                        <Select id="selAppliesTo" width="100%" change=".onFieldChange" forceSelection="false"
+                                        <mdm:SearchComboBox id="selAppliesTo" width="100%" selectionChange=".onFieldChange"
                                                 items="{path: '/MasterDataTypes', sorter: {path: 'sequence'}}">
                                             <core:Item key="" text="Any"/>
                                             <core:Item key="{master_data_type_id}" text="{description}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                                         
                                     </VBox>
                                     <VBox>
@@ -95,18 +92,20 @@
                                 </l:content>
                             </l:Grid>
                             
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 2 - Assigned Users -->
                     <IconTabFilter id="tabUsers" text="Assigned Users" key="users"
-                                   count="{view>/userCount}" icon="sap-icon://group">
+                                   count="{view>/userCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Users Assigned to This Release Code" level="H4"/>
                                 <ToolbarSpacer/>
                                 <Button text="Assign User" icon="sap-icon://add" type="Transparent" press=".onAddUser"/>
-                            </Toolbar>
+                            </Toolbar></headerToolbar><content>
                             
                             <Table id="usersTable" noDataText="No users assigned yet."
                                    fixedLayout="true" alternateRowColors="true"
@@ -115,7 +114,7 @@
                                     <Column><Label text="User ID" design="Bold"/></Column>
                                     <Column width="8rem"><Label text="Type" design="Bold"/></Column>
                                     <Column width="6rem" hAlign="Center"><Label text="Active" design="Bold"/></Column>
-                                    <Column width="3rem" hAlign="End"/>
+                                    <Column width="6rem" hAlign="End"/>
                                 </columns>
                                 <items>
                                     <ColumnListItem type="Active" press=".onUserRowPress">
@@ -124,24 +123,28 @@
                                             <Text text="{assignment_type}" wrapping="false"/>
                                             <core:Icon src="{path: 'active', formatter: '.formatActiveIcon'}"
                                                        color="{path: 'active', formatter: '.formatActiveColor'}"/>
-                                            <Button icon="sap-icon://delete" type="Transparent"
-                                                    tooltip="Remove user" press=".onDeleteUser"/>
+                                            <HBox justifyContent="End">
+                                                <Button icon="sap-icon://edit" type="Transparent" tooltip="Edit user" press=".onUserRowPress"/>
+                                                <Button icon="sap-icon://delete" type="Transparent" tooltip="Remove user" press=".onDeleteUser"/>
+                                            </HBox>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 3 - Scope -->
                     <IconTabFilter id="tabScope" text="Scope" key="scope"
-                                   count="{view>/scopeCount}" icon="sap-icon://target-group">
+                                   count="{view>/scopeCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Scope" level="H4"/>
                                 <ToolbarSpacer/>
                                 <Button text="Add" icon="sap-icon://add" type="Transparent" press=".onAddScope"/>
-                            </Toolbar>
+                            </Toolbar></headerToolbar><content>
                             
                             <Table id="scopeTable" noDataText="No scope defined yet."
                                    fixedLayout="true" alternateRowColors="true"
@@ -162,18 +165,20 @@
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 4 - Used By Strategies -->
                     <IconTabFilter id="tabUsage" text="Used By Strategies" key="usage"
-                                   count="{view>/usageCount}" icon="sap-icon://chain-link">
+                                   count="{view>/usageCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Release Strategies Using This Code" level="H4"/>
                                 <ToolbarSpacer/>
-                            </Toolbar>
-                            <Table id="usageTable" noDataText="Not used by any release strategy yet."
+                            </Toolbar></headerToolbar><content>
+                            <Table class="sapMDMFormalTable" id="usageTable" noDataText="Not used by any release strategy yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{usage>/items}">
                                 <columns>
@@ -197,13 +202,15 @@
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 5 - Change Log -->
-                    <IconTabFilter text="Change Log" key="changelog" icon="sap-icon://history">
+                    <IconTabFilter text="Change Log" key="changelog">
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
-                            <Title text="Record Info" level="H5" class="sapUiTinyMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Record Info" level="H5"/></Toolbar></headerToolbar><content>
                             <HBox wrap="Wrap">
                                 <VBox width="12rem" class="sapUiTinyMarginEnd">
                                     <Label text="Created On" design="Bold"/>
@@ -222,8 +229,9 @@
                                     <Text id="clModifiedBy" text="{view>/clModifiedBy}" wrapping="false"/>
                                 </VBox>
                             </HBox>
-                        </VBox>
-                        <Table id="logTable"
+                        </content></Panel>
+</VBox>
+                        <Table class="sapMDMFormalTable" id="logTable"
                                noDataText="No changes recorded yet."
                                alternateRowColors="true"
                                items="{path: '/AuditLogs', suspended: true}">
@@ -259,8 +267,8 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
-                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel"/>
-                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave"/>
+                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{= ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{= ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
             </OverflowToolbar>
         </footer>
 

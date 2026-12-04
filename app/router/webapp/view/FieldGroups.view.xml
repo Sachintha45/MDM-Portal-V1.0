@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.FieldGroups"
     displayBlock="true">
@@ -36,7 +37,7 @@
                 </f:snappedHeading>
 
                 <f:actions>
-                    <OverflowToolbar style="Clear">
+                    <OverflowToolbar style="Clear" class="mdmTitleActions">
                         <!-- Object-type toggle: Business Partner | Material -->
                         <SegmentedButton id="objectClassToggle"
                                          selectionChange=".onObjectClassChange"
@@ -100,11 +101,11 @@
                     <l:content>
                         <VBox>
                             <Label text="{i18n>col.parent}" labelFor="filterParent" design="Bold"/>
-                            <Select id="filterParent" width="100%"
-                                    change=".onFilterChange" forceSelection="false"
+                            <mdm:SearchComboBox id="filterParent" width="100%"
+                                    selectionChange=".onFilterChange"
                                     items="{path: 'filters>/parentGroups'}">
                                 <core:ListItem key="{filters>key}" text="{filters>text}"/>
-                            </Select>
+                            </mdm:SearchComboBox>
                         </VBox>
                     </l:content>
                     <l:content>
@@ -119,18 +120,13 @@
                         </VBox>
                     </l:content>
                 </l:Grid>
-                    <Toolbar style="Clear" class="sapUiSmallMarginTop">
-                        <ToolbarSpacer/>
-                        <Button text="{i18n>btn.clear}" type="Transparent" press=".onClearFilters"/>
-                        <Button text="{i18n>btn.go}" type="Emphasized" press=".onGo"/>
-                    </Toolbar>
                 </VBox>
             </f:DynamicPageHeader>
         </f:header>
 
         <!-- ── Table ─────────────────────────────────────────────── -->
         <f:content>
-            <VBox>
+            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
                 <MessageStrip id="pageMessageStrip" text="" type="Information"
                               showCloseButton="true" visible="false"
                               class="sapUiSmallMarginBegin sapUiSmallMarginEnd sapUiSmallMarginTop"/>
@@ -139,16 +135,15 @@
                     id="groupTable"
                     items="{
                         path: '/FieldGroups',
+                        startIndex: 0,
+                        length: 10,
                         parameters: {
                             $count: true,
                             $expand: 'master_data_type($select=master_data_type_id,description,object_class)',
-                            $select: 'group_id,description,icon,sequence,active,master_data_type_master_data_type_id,parent_group_id_group_id,master_data_type',
+                            $select: 'group_id,technical_name,description,icon,sequence,active,master_data_type_master_data_type_id,parent_group_id_group_id,master_data_type',
                             $orderby: 'sequence asc,group_id asc'
                         }
                     }"
-                    growing="true"
-                    growingThreshold="50"
-                    growingScrollToLoad="true"
                     noDataText="No field groups found"
                     mode="MultiSelect"
                     fixedLayout="true"
@@ -188,9 +183,12 @@
 
                     <columns>
                         <Column id="colGroupId"    width="8rem"  vAlign="Middle" importance="High">
-                            <Label text="{i18n>col.groupName}" design="Bold"/>
+                            <Label text="Field Group ID" design="Bold"/>
                         </Column>
-                        <Column id="colDescription" width="12rem" vAlign="Middle" importance="High">
+                        <Column id="colTechnicalName" width="12rem" vAlign="Middle" importance="High">
+                            <Label text="Technical Name" design="Bold"/>
+                        </Column>
+                        <Column id="colDescription" width="auto" vAlign="Middle" importance="High">
                             <Label text="{i18n>col.description}" design="Bold"/>
                         </Column>
                         <Column id="colType"       width="7rem"  vAlign="Middle" hAlign="Center" importance="High">
@@ -198,18 +196,6 @@
                         </Column>
                         <Column id="colParent"     width="7rem"  vAlign="Middle" importance="Medium">
                             <Label text="{i18n>filter.parentGroup}" design="Bold"/>
-                        </Column>
-                        <Column id="colIcon"       width="4rem"  vAlign="Middle" hAlign="Center" importance="Low">
-                            <Label text="{i18n>lbl.icon}" design="Bold"/>
-                        </Column>
-                        <Column id="colSequence"   width="5rem"  vAlign="Middle" hAlign="End" importance="Low">
-                            <Label text="{i18n>col.sequence}" design="Bold"/>
-                        </Column>
-                        <Column id="colSubGroups"  width="6rem"  vAlign="Middle" hAlign="Center" importance="Medium">
-                            <Label text="{i18n>col.subGroups}" design="Bold"/>
-                        </Column>
-                        <Column id="colFields"     width="5rem"  vAlign="Middle" hAlign="Center" importance="Medium">
-                            <Label text="{i18n>fieldMaster.tableTitle}" design="Bold"/>
                         </Column>
                         <Column id="colStatus"     width="5rem"  vAlign="Middle" hAlign="Center" importance="High">
                             <Label text="{i18n>lbl.status}" design="Bold"/>
@@ -223,6 +209,8 @@
 
                                 <Link text="{group_id}" press=".onGroupLinkPress" wrapping="false"/>
 
+                                <Text text="{technical_name}" wrapping="false"/>
+
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
 
                                 <!-- Main Group chip vs Sub Group chip -->
@@ -231,19 +219,6 @@
                                     state="{path: 'parent_group_id_group_id', formatter: '.formatTypeState'}"/>
 
                                 <Text text="{path: 'parent_group_id_group_id', formatter: '.formatParent'}"
-                                      wrapping="false"/>
-
-                                <!-- Icon preview -->
-                                <core:Icon src="{path: 'icon', formatter: '.formatIcon'}" size="1rem" color="Default"/>
-
-                                <Text text="{sequence}" wrapping="false"/>
-
-                                <!-- Sub-group count badge — populated by controller into ui model -->
-                                <Text text="{parts: [{path: 'group_id'}, {path: 'ui>/subGroupCounts'}], formatter: '.formatCount'}"
-                                      wrapping="false"/>
-
-                                <!-- Field count badge -->
-                                <Text text="{parts: [{path: 'group_id'}, {path: 'ui>/fieldCounts'}], formatter: '.formatCount'}"
                                       wrapping="false"/>
 
                                 <ObjectStatus
@@ -258,7 +233,7 @@
                         </ColumnListItem>
                     </items>
                 </Table>
-            </VBox>
+            </ScrollContainer>
         </f:content>
 
     </f:DynamicPage>

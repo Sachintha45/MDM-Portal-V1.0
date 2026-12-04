@@ -16,7 +16,7 @@
                     <contentLeft>
                         <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
                         <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
-                            <Link text="Configuration" press=".onNavBack"/>
+                            <Link text="Screen Setup" press=".onNavBack"/>
                             <Link text="Validation Rules" press=".onNavBack"/>
                         </Breadcrumbs>
                     </contentLeft>
@@ -24,9 +24,9 @@
             </VBox>
 
             <!-- Page heading -->
-            <VBox class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop">
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
                 <HBox alignItems="Center">
-                    <core:Icon src="sap-icon://validate" size="2rem" color="Accent8"
+                    <core:Icon src="sap-icon://validate" size="2rem" visible="false" color="Accent8"
                                class="sapUiSmallMarginEnd"/>
                     <VBox>
                         <Title id="pageTitle" text="" level="H2" wrapping="false"/>
@@ -34,45 +34,41 @@
                 </HBox>
             </VBox>
 
-            <HBox class="sapUiTinyMarginTop sapUiMediumMarginBeginEnd">
-                <core:HTML content="&lt;hr style='border:none;border-top:1px solid var(--sapGroup_TitleBorderColor);margin:0 0 0.5rem 0;width:100%'/&gt;"/>
-            </HBox>
-
             <!-- Icon Tab Bar -->
-            <IconTabBar id="detailTabs" select=".onTabSelect" expanded="true"
-                        class="sapUiResponsiveContentPadding">
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true"
+                        class="sapUiResponsiveContentPadding mdmDetailTabs">
                 <items>
 
                     <!-- TAB 1 - General -->
-                    <IconTabFilter text="General" key="general" icon="sap-icon://hint">
+                    <IconTabFilter text="General" key="general">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Title text="General" level="H4"
-                                   class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="General" level="H4"/></Toolbar></headerToolbar><content>
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
                                         <Label text="Validation Name" required="true" labelFor="inId"/>
                                         <Input id="inId" value="{validation_id}" placeholder="e.g. VAL002"
                                                editable="{view>/isNew}"
-                                               maxLength="20" liveChange=".onFieldChange"/>
+                                               maxLength="20" liveChange=".onFieldChange" change=".onIdBlur"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Function Name" required="true" labelFor="inFunction"/>
                                         <Input id="inFunction" value="{function_name}" placeholder="e.g. validateBankDetails"
                                                maxLength="80" liveChange=".onFieldChange"
-                                               showValueHelp="true" valueHelpRequest=".onFunctionValueHelp"/>
+                                               showValueHelp="true" valueHelpRequest=".onFunctionValueHelp" editable="{view>/editMode}"/>
 
                                     </VBox>
                                     <VBox class="sapUiMediumMarginTop">
                                         <Label text="Description" labelFor="inDescription"/>
                                         <TextArea id="inDescription" value="{description}" rows="2" width="100%"
                                                   placeholder="What does this rule check?"
-                                                  maxLength="100" liveChange=".onFieldChange"/>
+                                                  maxLength="100" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
                                     <VBox/>
                                     <VBox>
                                         <Label text="Trigger" required="true" labelFor="selTrigger"/>
-                                        <Select id="selTrigger" width="100%" change=".onFieldChange" forceSelection="false">
+                                        <Select id="selTrigger" width="100%" selectedKey="{trigger_on}" change=".onFieldChange" forceSelection="false" enabled="{view>/editMode}">
                                             <core:Item key="FIELD" text="On Field Change"/>
                                             <core:Item key="SAVE"  text="On Save"/>
                                         </Select>
@@ -82,15 +78,17 @@
                                         <Label text="Error Message" required="true" labelFor="inErrorMessage"/>
                                         <Input id="inErrorMessage" value="{error_message}"
                                                placeholder="Message shown when validation fails"
-                                               maxLength="200" liveChange=".onFieldChange"/>
+                                               maxLength="200" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 2 - Input Parameters -->
-                    <IconTabFilter text="Input Parameters" key="params" icon="sap-icon://filter-fields">
+                    <IconTabFilter text="Input Parameters" key="params">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Input Parameters" level="H4"/></Toolbar></headerToolbar><content>
                         <VBox class="sapUiMediumMarginBeginEnd">
                             <HBox alignItems="Center" class="sapUiSmallMarginTop sapUiSmallMarginBottom">
                                 <Title text="Input Parameters" level="H4"/>
@@ -104,7 +102,7 @@
                                 <VBox width="22rem" class="sapUiSmallMarginEnd">
                                     <Label text="Parameter Name"/>
                                     <Input id="inParam1" value="{input_param_1}" placeholder="optional"
-                                           maxLength="200" liveChange=".onFieldChange"/>
+                                           maxLength="200" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                 </VBox>
                             </HBox>
                             <HBox alignItems="End" class="sapUiTinyMarginBottom" wrap="Wrap">
@@ -114,7 +112,7 @@
                                 <VBox width="22rem" class="sapUiSmallMarginEnd">
                                     <Label text="Parameter Name"/>
                                     <Input id="inParam2" value="{input_param_2}" placeholder="optional"
-                                           maxLength="200" liveChange=".onFieldChange"/>
+                                           maxLength="200" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                 </VBox>
                             </HBox>
                             <HBox alignItems="End" class="sapUiTinyMarginBottom" wrap="Wrap">
@@ -124,23 +122,27 @@
                                 <VBox width="22rem" class="sapUiSmallMarginEnd">
                                     <Label text="Parameter Name"/>
                                     <Input id="inParam3" value="{input_param_3}" placeholder="optional"
-                                           maxLength="200" liveChange=".onFieldChange"/>
+                                           maxLength="200" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                 </VBox>
                             </HBox>
 
 
                         </VBox>
-                    </IconTabFilter>
+                    </content></Panel>
+</IconTabFilter>
 
                     <!-- TAB 3 - Linked Fields -->
                     <IconTabFilter id="tabUsage" text="Linked Fields" key="usage"
-                                   count="{view>/usageCount}" icon="sap-icon://connected">
+                                   count="{view>/usageCount}">
                         <VBox>
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Fields Using This Validation" level="H4"/>
                                 <ToolbarSpacer/>
-                            </Toolbar>
-                            <Table id="usageTable" noDataText="Not linked to any field yet."
+                                <Button text="Assign Fields" icon="sap-icon://add" type="Emphasized"
+                                        press=".onAssignFields" visible="{view>/editMode}"/>
+                            </Toolbar></headerToolbar><content>
+                            <Table class="sapMDMFormalTable" id="usageTable" noDataText="Not linked to any field yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{usage>/items}">
                                 <columns>
@@ -149,23 +151,28 @@
                                     <Column width="7rem"><Label text="Main Group" design="Bold"/></Column>
                                     <Column width="7rem"><Label text="Sub Group" design="Bold"/></Column>
                                     <Column width="6rem"><Label text="Data Type" design="Bold"/></Column>
-                                    <Column width="5rem" hAlign="Center"><Label text="Status" design="Bold"/></Column>
+                                    <Column width="6rem" hAlign="Center"><Label text="Status" design="Bold"/></Column>
+                                    <Column visible="{view>/editMode}" width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onUsageRowPress">
+                                    <ColumnListItem type="Inactive">
                                         <cells>
-                                            <Link text="{usage>field_id}" press=".onUsageLinkPress" wrapping="false"/>
+                                            <Text text="{usage>field_id}" wrapping="false"/>
                                             <Text text="{usage>description}" wrapping="false"/>
                                             <Text text="{= ${usage>main_group} ? ${usage>main_group} : '\u2014'}" wrapping="false"/>
                                             <Text text="{= ${usage>sub_group} ? ${usage>sub_group} : '\u2014'}" wrapping="false"/>
                                             <Text text="{usage>data_type}" wrapping="false"/>
-                                            <ObjectStatus text="{= ${usage>active} ? 'Active' : 'Inactive'}"
-                                                state="{= ${usage>active} ? 'Success' : 'Error'}"/>
+                                            <ObjectStatus
+                                                text="{= ${usage>pending} ? 'Pending save' : (${usage>active} ? 'Active' : 'Inactive')}"
+                                                state="{= ${usage>pending} ? 'Warning' : (${usage>active} ? 'Success' : 'Error')}"/>
+                                            <Button icon="sap-icon://decline" type="Transparent"
+                                                    tooltip="Remove from this validation" press=".onUsageRemove" visible="{view>/editMode}"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                 </items>
@@ -175,10 +182,11 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
                 <Button id="btnCopy" text="Copy" icon="sap-icon://copy"
-                        type="Transparent" press=".onCopy"/>
-                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel"/>
-                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave"/>
+                        type="Transparent" press=".onCopy" visible="{view>/editMode}"/>
+                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
+                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>
         </footer>
 

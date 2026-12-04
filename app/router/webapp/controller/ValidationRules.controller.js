@@ -7,18 +7,20 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
     "sap/m/Button",
-    "mdm/portal/util/ColumnSettings"
+    "mdm/portal/util/ColumnSettings",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, Filter, FilterOperator,
     JSONModel, MessageToast, MessageBox, ActionSheet, Button,
-    ColumnSettings
-) {
+    ColumnSettings, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.ValidationRules", {
 
         // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
+            ListPaging.attach(this, "ruleTable");
+
             var oUiModel = new JSONModel({
                 totalCount  : 0,
                 linkedCounts: {}    // { validationId: fieldCount }
@@ -34,11 +36,7 @@ sap.ui.define([
                 storageKey: "mdmportal.validationRules.columnVisibility",
                 columns: [
                     { id: "colFunction", label: "Function Name" },
-                    { id: "colP1",       label: "Input Param 1" },
-                    { id: "colP2",       label: "Input Param 2" },
-                    { id: "colP3",       label: "Input Param 3" },
-                    { id: "colTrigger",  label: "Trigger" },
-                    { id: "colLinked",   label: "Linked Fields" }
+                    { id: "colTrigger",  label: "Trigger" }
                 ]
             });
             this._oColumnSettings.init();
@@ -113,7 +111,6 @@ sap.ui.define([
 
         _applyFilters: function () {
             var sSearch  = this.byId("filterSearch").getValue();
-            var sUsage   = this.byId("filterUsage").getSelectedKey();
             var sTrigger = this.byId("filterTrigger").getSelectedKey();
 
             var aFilters = [];
@@ -134,10 +131,6 @@ sap.ui.define([
             var oBinding = this.byId("ruleTable").getBinding("items");
             if (!oBinding) { return; }
 
-            // "Used By Fields" is filtered client-side after data is received,
-            // since the link count comes from a separate FieldMasters query.
-            this._pendingUsageFilter = sUsage;
-
             oBinding.filter(
                 aFilters.length ? [new Filter({ filters: aFilters, and: true })] : []
             );
@@ -146,9 +139,7 @@ sap.ui.define([
 
         onClearFilters: function () {
             this.byId("filterSearch").setValue("");
-            this.byId("filterUsage").setSelectedKey("");
             this.byId("filterTrigger").setSelectedKey("");
-            this._pendingUsageFilter = "";
             var oBinding = this.byId("ruleTable").getBinding("items");
             if (oBinding) {
                 oBinding.filter([]);
@@ -157,28 +148,64 @@ sap.ui.define([
         },
 
         // ── Multi-select toolbar ─────────────────────────────────────
+        // Clear the checked rows after a bulk action and hide the bulk buttons.
+        _clearSelection: function (bRefresh) {
+            var oTable = this.byId("ruleTable");
+            oTable.removeSelections(true);
+            this.onSelectionChange();
+            if (bRefresh) {
+                var oBinding = oTable.getBinding("items");
+                if (oBinding) { oBinding.refresh(); }
+            }
+        },
+
         onSelectionChange: function () {
             var bHas = this.byId("ruleTable").getSelectedItems().length > 0;
             this.byId("bulkDeleteBtn").setVisible(bHas);
             this.byId("bulkSeparator").setVisible(bHas);
         },
 
+        // Rules that are still linked to fields cannot be deleted. The server
+        // enforces this too; checking here lets us explain it up front and
+        // still delete the rules that are free.
+        _splitByLinks: function (aCtx) {
+            var oCounts = this.getView().getModel("ui").getProperty("/linkedCounts") || {};
+            var aFree = [], aBlocked = [];
+            aCtx.forEach(function (oCtx) {
+                var sId = oCtx.getProperty("validation_id");
+                if (oCounts[sId]) { aBlocked.push(sId + " (" + oCounts[sId] + " field" + (oCounts[sId] > 1 ? "s" : "") + ")"); }
+                else { aFree.push(oCtx); }
+            });
+            return { free: aFree, blocked: aBlocked };
+        },
+
+        _deleteRules: function (aCtx) {
+            var that = this;
+            var o = this._splitByLinks(aCtx);
+            var sBlocked = o.blocked.length
+                ? "Cannot delete (still linked to fields): " + o.blocked.join(", ") + ". Remove the rule from those fields first."
+                : "";
+            if (!o.free.length) { MessageBox.error(sBlocked); return; }
+            MessageBox.confirm(
+                "Delete " + o.free.length + " validation rule(s)? This cannot be undone." +
+                (sBlocked ? "\n\n" + sBlocked : ""), {
+                title  : "Confirm Deletion",
+                onClose: function (sAction) {
+                    if (sAction !== MessageBox.Action.OK) { return; }
+                    Promise.all(o.free.map(function (oCtx) { return oCtx.delete("$auto"); }))
+                        .then(function () {
+                            MessageToast.show("Deleted successfully."); that._clearSelection();
+                            this._loadLinkedCounts();
+                        }.bind(this))
+                        .catch(function (e) { MessageBox.error("Delete failed: " + e.message); });
+                }.bind(this)
+            });
+        },
+
         onBulkDelete: function () {
             var aSelected = this.byId("ruleTable").getSelectedItems();
             if (!aSelected.length) { return; }
-            MessageBox.confirm("Delete " + aSelected.length + " validation rule(s)? This cannot be undone.", {
-                title  : "Confirm Deletion",
-                onClose: function (sAction) {
-                    if (sAction === MessageBox.Action.OK) {
-                        var aPromises = aSelected.map(function (oItem) {
-                            return oItem.getBindingContext().delete("$auto");
-                        });
-                        Promise.all(aPromises)
-                            .then(function () { MessageToast.show("Deleted successfully."); })
-                            .catch(function (e) { MessageBox.error("Delete failed: " + e.message); });
-                    }
-                }.bind(this)
-            });
+            this._deleteRules(aSelected.map(function (i) { return i.getBindingContext(); }));
         },
 
         // ── Row context menu ─────────────────────────────────────────
@@ -207,16 +234,7 @@ sap.ui.define([
         },
 
         _onMenuDelete: function () {
-            var oCtx = this._oMenuCtx;
-            MessageBox.confirm("Delete this validation rule?", {
-                onClose: function (sAction) {
-                    if (sAction === MessageBox.Action.OK) {
-                        oCtx.delete("$auto")
-                            .then(function () { MessageToast.show("Deleted."); })
-                            .catch(function (e) { MessageBox.error("Failed: " + e.message); });
-                    }
-                }
-            });
+            this._deleteRules([this._oMenuCtx]);
         },
 
         // ── Navigation ───────────────────────────────────────────────
@@ -243,6 +261,7 @@ sap.ui.define([
             var oBinding = this.byId("ruleTable").getBinding("items");
             if (!oBinding) { return; }
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
+                var oCounts = this.getView().getModel("ui").getProperty("/linkedCounts") || {};
                 var aData = aCtx.map(function (oCtx) {
                     return {
                         "Validation Name": oCtx.getProperty("validation_id"),
@@ -251,10 +270,11 @@ sap.ui.define([
                         "Input Param 1": oCtx.getProperty("input_param_1") || "",
                         "Input Param 2": oCtx.getProperty("input_param_2") || "",
                         "Input Param 3": oCtx.getProperty("input_param_3") || "",
-                        "Trigger"      : oCtx.getProperty("trigger_on"),
-                        "Error Message": oCtx.getProperty("error_message")
+                        "Trigger"      : this.formatTrigger(oCtx.getProperty("trigger_on")),
+                        "Error Message": oCtx.getProperty("error_message"),
+                        "Linked Fields": oCounts[oCtx.getProperty("validation_id")] || 0
                     };
-                });
+                }.bind(this));
                 this._downloadCSV(aData, "validation-rules.csv");
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Export failed: " + e.message);
@@ -270,7 +290,7 @@ sap.ui.define([
                         return '"' + String(r[k] !== undefined ? r[k] : "").replace(/"/g, '""') + '"';
                     }).join(",");
                 }).join("\n");
-            var oBlob = new Blob([sCSV], { type: "text/csv;charset=utf-8;" });
+            var oBlob = new Blob(["\ufeff" + sCSV], { type: "text/csv;charset=utf-8;" });
             var sUrl  = URL.createObjectURL(oBlob);
             var oLink = document.createElement("a");
             oLink.href = sUrl; oLink.download = sFilename; oLink.click();

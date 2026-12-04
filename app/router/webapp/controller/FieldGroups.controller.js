@@ -8,18 +8,20 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
     "sap/m/Button",
-    "mdm/portal/util/ColumnSettings"
+    "mdm/portal/util/ColumnSettings",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
     JSONModel, MessageToast, MessageBox, ActionSheet, Button,
-    ColumnSettings
-) {
+    ColumnSettings, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.FieldGroups", {
 
         // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
+            ListPaging.attach(this, "groupTable");
+
             var oUiModel = new JSONModel({
                 mainCount    : 0,
                 subCount     : 0,
@@ -45,13 +47,10 @@ sap.ui.define([
             this._oColumnSettings = ColumnSettings(this, {
                 storageKey: "mdmportal.fieldGroups.columnVisibility",
                 columns: [
+                    { id: "colTechnicalName", label: "Technical Name" },
                     { id: "colDescription", label: "Description" },
                     { id: "colType",        label: "Type" },
                     { id: "colParent",      label: "Parent Group" },
-                    { id: "colIcon",        label: "Icon" },
-                    { id: "colSequence",    label: "Sequence" },
-                    { id: "colSubGroups",   label: "Sub Groups" },
-                    { id: "colFields",      label: "Fields" },
                     { id: "colStatus",      label: "Status" }
                 ]
             });
@@ -299,6 +298,7 @@ sap.ui.define([
                 aFilters.push(new Filter({
                     filters: [
                         new Filter({ path: "group_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ],
                     and: false
@@ -343,16 +343,44 @@ sap.ui.define([
         },
 
         // ── Multi-select toolbar ─────────────────────────────────────
+        // Clear the checked rows after a bulk action and hide the bulk buttons.
+        _clearSelection: function (bRefresh) {
+            var oTable = this.byId("groupTable");
+            oTable.removeSelections(true);
+            this.onSelectionChange();
+            if (bRefresh) {
+                var oBinding = oTable.getBinding("items");
+                if (oBinding) { oBinding.refresh(); }
+            }
+        },
+
+        // Items that are still inactive (already-active rows are ignored by Activate).
+        _getInactive: function (aItems) {
+            return aItems.filter(function (oItem) {
+                var oCtx = oItem.getBindingContext();
+                if (!oCtx) { return false; }
+                var v = oCtx.getProperty("active");
+                var bActive = typeof v === "string"
+                    ? ["active", "true", "yes", "1", "x"].indexOf(v.trim().toLowerCase()) > -1
+                    : (v === true || v === 1);
+                return !bActive;
+            });
+        },
+
         onSelectionChange: function () {
             var bHas = this.byId("groupTable").getSelectedItems().length > 0;
-            this.byId("bulkActivateBtn").setVisible(bHas);
+            this.byId("bulkActivateBtn").setVisible(this._getInactive(this.byId("groupTable").getSelectedItems()).length > 0);
             this.byId("bulkDeleteBtn").setVisible(bHas);
             this.byId("bulkSeparator").setVisible(bHas);
         },
 
         onBulkActivate: function () {
+            var that = this;
             var aSelected = this.byId("groupTable").getSelectedItems();
             if (!aSelected.length) { return; }
+            // leave out rows that are already active
+            aSelected = this._getInactive(aSelected);
+            if (!aSelected.length) { MessageToast.show("The selected field group(s) are already active."); return; }
             MessageBox.confirm("Activate " + aSelected.length + " group(s)?", {
                 title  : "Confirm Activation",
                 onClose: function (sAction) {
@@ -364,7 +392,7 @@ sap.ui.define([
                             .then(function () {
                                 return this.getOwnerComponent().getModel().submitBatch("$auto");
                             }.bind(this))
-                            .then(function () { MessageToast.show("Activated successfully."); })
+                            .then(function () { MessageToast.show("Activated successfully."); that._clearSelection(true); })
                             .catch(function (e) { MessageBox.error("Activation failed: " + e.message); });
                     }
                 }.bind(this)
@@ -372,6 +400,7 @@ sap.ui.define([
         },
 
         onBulkDelete: function () {
+            var that = this;
             var aSelected = this.byId("groupTable").getSelectedItems();
             if (!aSelected.length) { return; }
             MessageBox.confirm("Delete " + aSelected.length + " group(s)? This cannot be undone.", {
@@ -382,7 +411,7 @@ sap.ui.define([
                             return oItem.getBindingContext().delete("$auto");
                         });
                         Promise.all(aPromises)
-                            .then(function () { MessageToast.show("Deleted successfully."); })
+                            .then(function () { MessageToast.show("Deleted successfully."); that._clearSelection(); })
                             .catch(function (e) { MessageBox.error("Delete failed: " + e.message); });
                     }
                 }.bind(this)
@@ -457,7 +486,8 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Field Group Name" : oCtx.getProperty("group_id"),
+                        "Field Group ID" : oCtx.getProperty("group_id"),
+                        "Technical Name" : oCtx.getProperty("technical_name"),
                         "Description" : oCtx.getProperty("description"),
                         "Type"        : oCtx.getProperty("parent_group_id_group_id") ? "Sub Group" : "Main Group",
                         "Parent"      : oCtx.getProperty("parent_group_id_group_id") || "—",
