@@ -185,7 +185,8 @@ sap.ui.define([
         // ── Named formatter for Display Type ─────────────────────────────
         // Referenced in view as: formatter: '.formatDisplayType'
         // Replaces the inline function() that the XML parser rejects.
-        formatDisplayType: function (sCode, oMap) {
+        formatDisplayType: function (sCode, oMap, bGrid) {
+            if (this._isActive(bGrid)) { return "Grid"; }   // a grid field is stored as the grid flag
             if (!sCode) { return "—"; }
             if (!oMap || typeof oMap !== "object") { return sCode; }
             return oMap[sCode] || sCode;
@@ -323,9 +324,9 @@ _applyFilters: function () {
         }));
     }
 
-    // ✅ navigate through main_group (FieldGroups) to reach master_data_type FK
+    // the field's own Master Data Type
     if (sMDT) {
-        aFilters.push(new Filter("main_group/master_data_type_master_data_type_id", FilterOperator.EQ, sMDT));
+        aFilters.push(new Filter("master_data_type_master_data_type_id", FilterOperator.EQ, sMDT));
     }
 
     // ✅ direct property on FieldMasters

@@ -1234,10 +1234,19 @@ sap.ui.define([
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)))",
                     $select: "role_role_id,field_field_id,field_status,sequence,read_only,default_value"
                 }).requestContexts(0, Infinity),
-                this._getGroupParentMap()
+                this._getGroupParentMap(),
+                // key / description values maintained for Dropdown grid columns
+                oModel.bindList("/GridColumnOptions", null, [new Sorter("sequence")], null, {
+                    $select: "field_field_id,column_name,option_key,option_text,sequence"
+                }).requestContexts(0, Infinity).catch(function () { return []; })
             ]).then(function (aResults) {
                 var aCtx      = aResults[0];
                 var oParentOf = aResults[1];
+                var oGridOpts = {};
+                (aResults[2] || []).forEach(function (o) {
+                    var sK = o.getProperty("field_field_id") + "|" + o.getProperty("column_name");
+                    (oGridOpts[sK] = oGridOpts[sK] || []).push({ code: o.getProperty("option_key"), text: o.getProperty("option_text") || o.getProperty("option_key") });
+                });
                 this._aAllAssignments = aCtx.map(function (c) {
                     var bGrid = c.getProperty("field/grid") === true;
                     var sSub  = c.getProperty("field/sub_group_group_id") || "";
@@ -1287,6 +1296,7 @@ sap.ui.define([
                         gridColumns: bGrid ? (c.getObject("field/grid_columns") || []).map(function (gc) {
                             return {
                                 column_name : gc.column_name,
+                                options     : oGridOpts[c.getProperty("field/field_id") + "|" + gc.column_name] || [],
                                 description : gc.description || gc.column_name,
                                 data_type   : gc.data_type || "STRING",
                                 display_type: gc.display_type || "INPUT",
@@ -2358,10 +2368,14 @@ sap.ui.define([
         // belongs to, so the label is repeated here rather than only
         // relying on a normal field's label elsewhere in the panel.
         _buildGridFieldSection: function (f) {
-            var oLabel = new Label({ text: f.description, design: "Bold" });
-            oLabel.addStyleClass("sapUiTinyMarginTop");
-            var oSection = new VBox({ items: [oLabel, this._buildGridFieldControl(f)] });
-            oSection.addStyleClass("sapUiSmallMarginBeginEnd");
+            // Same two-column rhythm as the SimpleForm rows: the label sits right-aligned
+            // in the label column (3 of 12), the table starts where the inputs start.
+            var oLabel = new Label({ text: f.description + ":", textAlign: "End", width: "100%" });
+            var oLabelBox = new VBox({ width: "25%", items: [oLabel] });
+            oLabelBox.addStyleClass("mdmGridFieldLabelCol");
+            var oBody = new VBox({ width: "75%", items: [this._buildGridFieldControl(f)] });
+            oBody.addStyleClass("mdmGridFieldBody");
+            var oSection = new HBox({ width: "100%", alignItems: "Start", items: [oLabelBox, oBody] });
             oSection.addStyleClass("sapUiSmallMarginTop");
             oSection.addStyleClass("sapUiSmallMarginBottom");
             oSection.addStyleClass("mdmGridFieldSection");
@@ -2793,9 +2807,11 @@ sap.ui.define([
                 if (gc.display_type === "DROPDOWN") {
                     var oCombo = new ComboBox({
                         width: "100%",
-                        placeholder: sEntitySet ? "Select\u2026" : "No value list configured"
+                        placeholder: (sEntitySet || (gc.options && gc.options.length)) ? "Select\u2026" : "No value list configured"
                     });
-                    if (sEntitySet) {
+                    if (gc.options && gc.options.length) {
+                        gc.options.forEach(function (v) { oCombo.addItem(new Item({ key: v.code, text: v.text })); });
+                    } else if (sEntitySet) {
                         this._loadValueList(sEntitySet).then(function (aVals) {
                             aVals.forEach(function (v) { oCombo.addItem(new Item({ key: v.code, text: v.text })); });
                         }).catch(function () {});
@@ -2902,9 +2918,11 @@ sap.ui.define([
                 if (gc.display_type === "DROPDOWN") {
                     var oCombo = new ComboBox({
                         selectedKey: sPath, width: "100%",
-                        placeholder: sEntitySet ? "Select\u2026" : "No value list configured"
+                        placeholder: (sEntitySet || (gc.options && gc.options.length)) ? "Select\u2026" : "No value list configured"
                     });
-                    if (sEntitySet) {
+                    if (gc.options && gc.options.length) {
+                        gc.options.forEach(function (v) { oCombo.addItem(new Item({ key: v.code, text: v.text })); });
+                    } else if (sEntitySet) {
                         this._loadValueList(sEntitySet).then(function (aVals) {
                             aVals.forEach(function (v) { oCombo.addItem(new Item({ key: v.code, text: v.text })); });
                         }).catch(function () {});

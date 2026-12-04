@@ -1513,6 +1513,16 @@ class MDMPortalService extends cds.ApplicationService {
 
             // dropdown values belong to the field
             await DELETE.from('mdm.portal.FieldOption').where({ field_field_id: sFieldId });
+            await DELETE.from('mdm.portal.GridColumnOption').where({ field_field_id: sFieldId });
+        });
+
+        // a field that is no longer a grid keeps no grid columns (or their dropdown values)
+        this.after('UPDATE', 'FieldMasters', async (_res, req) => {
+            if (!req.data || req.data.grid !== false) { return; }
+            const sFieldId = req.data.field_id;
+            if (!sFieldId) { return; }
+            await DELETE.from('mdm.portal.GridColumnOption').where({ field_field_id: sFieldId });
+            await DELETE.from('mdm.portal.GridColumn').where({ field_field_id: sFieldId });
         });
 
         function auditKeyFields(cfg) {
@@ -2001,14 +2011,14 @@ class MDMPortalService extends cds.ApplicationService {
 
         const GENERATED_IDS = [
             {
-                entity: 'FieldMasters', table: 'mdm.portal.FieldMaster', key: 'field_id', label: 'Field ID',
+                entity: 'FieldMasters', table: 'mdm.portal.FieldMaster', key: 'field_id', label: 'Field ID', genDigits: 4,
                 prefixes: async () => {
                     const objectClass = await loadObjectClasses();
                     const aGrp = await SELECT.from('mdm.portal.FieldGroup')
                         .columns('group_id', 'master_data_type_master_data_type_id');
                     const mGrp = {};
                     aGrp.forEach(g => { mGrp[g.group_id] = g.master_data_type_master_data_type_id; });
-                    return (o) => prefixFor(objectClass(mGrp[o.main_group_group_id]), 'F', 'FLD');
+                    return (o) => prefixFor(objectClass(o.master_data_type_master_data_type_id || mGrp[o.main_group_group_id]), 'F', 'FLD');
                 }
             },
             {
@@ -2031,7 +2041,7 @@ class MDMPortalService extends cds.ApplicationService {
             }
         ];
 
-        GENERATED_IDS.forEach(({ entity, table, key, label, prefixes, digits = 3 }) => {
+        GENERATED_IDS.forEach(({ entity, table, key, label, prefixes, digits = 3, genDigits = digits }) => {
             const oIdFormat = new RegExp(`^[A-Z]+\\d{${digits},}$`);
             this.before('CREATE', entity, async (req) => {
                 const aData = Array.isArray(req.data) ? req.data : [req.data];
@@ -2069,13 +2079,22 @@ class MDMPortalService extends cds.ApplicationService {
                 aData.filter(o => !o[key]).forEach(o => {
                     const sPre = prefixOf(o);
                     mCnt[sPre] = (mCnt[sPre] || 0) + 1;
-                    o[key] = sPre + String(mCnt[sPre]).padStart(digits, '0');
+                    o[key] = sPre + String(mCnt[sPre]).padStart(genDigits, '0');
                 });
             });
 
             // technical_name can be changed later, but must stay unique
             this.before('UPDATE', entity, async (req) => {
                 const o = req.data;
+                // a field's Master Data Type is fixed once it is created
+                if (entity === 'FieldMasters' && o.master_data_type_master_data_type_id !== undefined) {
+                    const oCur = await SELECT.one.from(table).columns('master_data_type_master_data_type_id')
+                        .where({ [key]: o[key] || (req.params && req.params[0] && (req.params[0][key] || req.params[0])) });
+                    if (oCur && oCur.master_data_type_master_data_type_id
+                        && oCur.master_data_type_master_data_type_id !== o.master_data_type_master_data_type_id) {
+                        return req.reject(400, 'Master Data Type cannot be changed after the field is created.');
+                    }
+                }
                 if (typeof o.technical_name !== 'string') { return; }
                 o.technical_name = o.technical_name.trim();
                 if (!o.technical_name) {
@@ -2088,6 +2107,14 @@ class MDMPortalService extends cds.ApplicationService {
                 }
             });
         });
+
+        // fields created before they carried their own Master Data Type take the one of their main group
+        try {
+            await cds.run(`UPDATE mdm_portal_FieldMaster SET master_data_type_master_data_type_id =
+                (SELECT g.master_data_type_master_data_type_id FROM mdm_portal_FieldGroup g
+                  WHERE g.group_id = mdm_portal_FieldMaster.main_group_group_id)
+                WHERE master_data_type_master_data_type_id IS NULL AND main_group_group_id IS NOT NULL`);
+        } catch (e) { console.warn('FieldMaster master data type backfill skipped:', e.message); }
 
         await super.init();
     }

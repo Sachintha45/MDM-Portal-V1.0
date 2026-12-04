@@ -183,6 +183,7 @@ entity ValidationRule : managed {
 entity FieldMaster : managed {
     key field_id        : String(40);             // e.g. BPF001 – referenced by all other modules
         technical_name  : String(40) @mandatory;  // S/4HANA field name, e.g. TITLE_MEDI
+        master_data_type : Association to MasterDataType;  // chosen when the field is created, not changeable
         description     : String(100)  not null;
         data_type       : DataType     not null;
         length          : Integer;
@@ -202,6 +203,16 @@ entity FieldMaster : managed {
 // Values offered by a field whose display_type is DROPDOWN.
 entity FieldOption : managed {
     key field_field_id : String(40) not null;   // FieldMaster.field_id
+    key option_key     : String(60);
+        option_text    : String(100) not null;
+        sequence       : Integer;
+}
+
+// Values offered by a grid column whose display_type is DROPDOWN
+// (same idea as FieldOption for a normal field).
+entity GridColumnOption : managed {
+    key field_field_id : String(40) not null;   // GridColumn.field_field_id
+    key column_name    : String(40) not null;   // GridColumn.column_name
     key option_key     : String(60);
         option_text    : String(100) not null;
         sequence       : Integer;
