@@ -22,6 +22,7 @@ sap.ui.define([
             this._oViewModel = new JSONModel({
                 busy             : false,
                 isNew            : false,
+                editMode         : false,
                 isDirty          : false,
                 selectedTab      : "general",
                 fieldCount       : "0",
@@ -97,7 +98,9 @@ sap.ui.define([
         _onRouteMatched: function (oEvent) {
             var sRaw = decodeURIComponent(oEvent.getParameter("arguments").roleId);
             var sId = (sRaw === "NEW") ? sRaw : sRaw.toUpperCase();
+            this._oRouteArgs = oEvent.getParameter("arguments");
             this._oViewModel.setProperty("/isDirty", false);
+            this._oViewModel.setProperty("/editMode", false);
             this._oViewModel.setProperty("/selectedTab", "general");
             this.byId("detailTabs").setSelectedKey("general");
             this.getView().getModel("assigned").setProperty("/items", []);
@@ -158,6 +161,7 @@ sap.ui.define([
 
         _createNew: function () {
             this._oViewModel.setProperty("/isNew", true);
+            this._oViewModel.setProperty("/editMode", true);
             this._oViewModel.setProperty("/busy",  false);
 
             var oModel = this.getOwnerComponent().getModel();
@@ -209,6 +213,8 @@ sap.ui.define([
 
             var oTitle = this.byId("pageTitle");
             if (oTitle) { oTitle.setText(sTitle); }
+            var oCrumb = this.byId("pageBreadcrumb");
+            if (oCrumb) { oCrumb.setCurrentLocationText(sId || "New BP Role"); }
         },
 
         _truthy: function (v) {
@@ -679,7 +685,10 @@ sap.ui.define([
         },
 
         // ── Row navigation ───────────────────────────────────────────
+        onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
+
         onFieldRowPress: function (oEvent) {
+            if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
             var oRowData = oEvent.getSource().getBindingContext("assigned").getObject();
             if (this._oViewModel.getProperty("/isNew")) {
                 // Still a staged (unsaved) assignment — edit the in-memory
@@ -988,6 +997,7 @@ sap.ui.define([
                         this._oCreateListBinding = null;
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
+                        this._oViewModel.setProperty("/editMode", false);
                         oCtx.requestObject().then(function (oData) {
                             if (oData) { this._refreshHeader(oData); }
                         }.bind(this));
@@ -1004,7 +1014,10 @@ sap.ui.define([
                 this.getOwnerComponent().getModel().resetChanges("bpRoleUpdate");
                 this._oViewModel.setProperty("/isDirty", false);
                 this._aPendingFields = [];
-                this.onNavBack();
+                if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
+                // existing record: discard the changes and go back to the read-only view
+                var oArgs = this._oRouteArgs;
+                this._onRouteMatched({ getParameter: function () { return oArgs; } });
             }.bind(this);
             if (this._oViewModel.getProperty("/isDirty")) {
                 MessageBox.confirm("Discard unsaved changes?", {
@@ -1041,6 +1054,7 @@ sap.ui.define([
                 this.getView().getModel("assigned").setProperty("/items", []);
                 this._oViewModel.setProperty("/fieldCount", "0");
                 this._oViewModel.setProperty("/isNew",   true);
+                this._oViewModel.setProperty("/editMode", true);
                 this._oViewModel.setProperty("/isDirty", true);
                 this.byId("selMDT").setSelectedIndex(this.formatScopeIndex(oData.account_scope || "CUSTOMER"));
                 this._refreshHeader({ role_id: "", description: oData.description + " (Copy)", active: false });

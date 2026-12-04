@@ -41,6 +41,7 @@ sap.ui.define([
             this._oViewModel = new JSONModel({
                 busy            : false,
                 isNew           : false,
+                editMode        : false,
                 isDirty         : false,
                 selectedTab     : "general",
                 subGroupCount   : "0",
@@ -118,7 +119,9 @@ sap.ui.define([
             try { this.getOwnerComponent().getModel().resetChanges("fieldGroupUpdate"); } catch (e) { /* no pending */ }
 
             // Reset state
+            this._oRouteArgs = oEvent.getParameter("arguments");
             this._oViewModel.setProperty("/isDirty", false);
+            this._oViewModel.setProperty("/editMode", false);
             this._oViewModel.setProperty("/selectedTab", "general");
             this.byId("detailTabs").setSelectedKey("general");
             this.getView().getModel("subGroups").setProperty("/items", []);
@@ -203,6 +206,7 @@ sap.ui.define([
         // ── Create new ───────────────────────────────────────────────
         _createNew: function (sPresetParentId) {
             this._oViewModel.setProperty("/isNew",  true);
+            this._oViewModel.setProperty("/editMode", true);
             this._oViewModel.setProperty("/busy",   false);
 
             // If we arrived here from Copy, the view still has the object binding
@@ -944,6 +948,7 @@ sap.ui.define([
                         this._oCreateListBinding = null;
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
+                        this._oViewModel.setProperty("/editMode", false);
                         // Edit — refresh header from the saved data
                         oCtx.requestObject().then(function (oData) {
                             if (oData) { this._refreshHeader(oData); }
@@ -957,12 +962,17 @@ sap.ui.define([
                 }.bind(this));
         },
 
+        onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
+
         // ── Cancel ───────────────────────────────────────────────────
         onCancel: function () {
             var fnGoBack = function () {
                 this.getOwnerComponent().getModel().resetChanges("fieldGroupUpdate");
                 this._oViewModel.setProperty("/isDirty", false);
-                this.onNavBack();
+                if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
+                // existing record: discard the changes and go back to the read-only view
+                var oArgs = this._oRouteArgs;
+                this._onRouteMatched({ getParameter: function () { return oArgs; } });
             }.bind(this);
 
             if (this._oViewModel.getProperty("/isDirty")) {

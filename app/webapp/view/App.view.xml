@@ -54,9 +54,9 @@
                         <tnt:NavigationListItem text="Home" icon="sap-icon://home" key="home"/>
 
                         <tnt:NavigationListItem text="Screen Setup" icon="sap-icon://action-settings" expanded="false">
-                            <tnt:NavigationListItem text="Value Tables"   icon="sap-icon://table-view"  key="valueTables"/>
-                            <tnt:NavigationListItem text="Search Helps"   icon="sap-icon://search"      key="searchHelps"/>
-                            <tnt:NavigationListItem text="Fields"         icon="sap-icon://form"        key="fieldMaster"/>
+                            <tnt:NavigationListItem text="Maintain Reference Data"  icon="sap-icon://table-view"  key="valueTables"/>
+                            <tnt:NavigationListItem text="Maintain Search Helps"   icon="sap-icon://search"      key="searchHelps"/>
+                            <tnt:NavigationListItem text="Maintain Fields" icon="sap-icon://form"        key="fieldMaster"/>
                             <tnt:NavigationListItem text="Sections"       icon="sap-icon://group"       key="fieldGroups"/>
                             <tnt:NavigationListItem text="Data Checks"    icon="sap-icon://validate"    key="validationRules"/>
 

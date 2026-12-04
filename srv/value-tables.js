@@ -24,16 +24,17 @@ const techNames = (vt) => FIELDS.map((f, i) => vt['field' + (i + 1) + '_tech_nam
 const techCount = (vt) => techNames(vt).filter(Boolean).length;
 const lim = [40, 40, 40, 40, 40];
 
-// One-time rename of value table IDs VH### -> VT### (value table, its values and the search helps that use it).
+// One-time rename of value table IDs (VH### / VT###) -> RD#### (value table, its values and the search helps that use it).
+const rdId = (digits) => 'RD' + String(parseInt(digits, 10)).padStart(4, '0');
 async function renameLegacyIds() {
     const db = cds.db;
     if (!db) { return; }
     const rows = await db.run(SELECT.from(T.VT).columns('value_table_id'));
     const have = new Set(rows.map(r => r.value_table_id));
     for (const { value_table_id: old } of rows) {
-        const m = /^VH(\d+)$/.exec(old);
+        const m = /^(?:VH|VT)(\d+)$/.exec(old);
         if (!m) { continue; }
-        const id = 'VT' + m[1];
+        const id = rdId(m[1]);
         if (have.has(id)) { continue; }
         await db.tx(async (tx) => {
             await tx.run(UPDATE(T.VT).set({ value_table_id: id }).where({ value_table_id: old }));
@@ -49,7 +50,7 @@ module.exports = function registerValueTables(srv) {
 
     const first = (a) => (Array.isArray(a) ? a : [a]);
 
-    // ── ID generation: VT001 / SH001 ────────────────────────────────────
+    // ── ID generation: RD0001 / SH001 ────────────────────────────────────
     async function nextId(tx, table, key, prefix, extra) {
         const rows = await tx.run(SELECT.from(table).columns(key));
         let max = 0;
@@ -58,7 +59,7 @@ module.exports = function registerValueTables(srv) {
             const m = re.exec(typeof r === 'string' ? r : r[key]);
             if (m) { max = Math.max(max, parseInt(m[1], 10)); }
         });
-        return prefix + String(max + 1).padStart(3, '0');
+        return prefix + String(max + 1).padStart(prefix === 'RD' ? 4 : 3, '0');
     }
 
     // ── value table header rules ───────────────────────────────────────
@@ -103,8 +104,8 @@ module.exports = function registerValueTables(srv) {
     const keyOf = (vt, e) => keyFields(vt).map(f => e[f] === null || e[f] === undefined ? '' : String(e[f])).join('\u0001');
     const keyText = (vt, e) => keyFields(vt).map(f => e[f]).join(' / ');
 
-    // IDs used to start with VH; an old ID in a file or a link still finds the value table
-    const vtAlias = (id) => (typeof id === 'string' ? id.replace(/^VH(\d+)$/i, 'VT$1') : id);
+    // IDs used to start with VH / VT; an old ID in a file or a link still finds the reference data table
+    const vtAlias = (id) => (typeof id === 'string' ? id.replace(/^(?:VH|VT)(\d+)$/i, (x, d) => rdId(d)) : id);
 
     async function loadVt(tx, id) {
         if (!id) { return null; }
@@ -123,7 +124,7 @@ module.exports = function registerValueTables(srv) {
             if (!/^[A-Z0-9_]{1,30}$/.test(o.value_table_id)) { return req.reject(400, 'Value Table ID may contain letters, digits and underscore only (max 30).'); }
             if (await loadVt(cds.tx(req), o.value_table_id)) { return req.reject(409, `Value Table ${o.value_table_id} already exists.`); }
         } else {
-            o.value_table_id = await nextId(cds.tx(req), T.VT, 'value_table_id', 'VT');
+            o.value_table_id = await nextId(cds.tx(req), T.VT, 'value_table_id', 'RD');
         }
         if (!o.source) { o.source = 'Manual'; }
         if (o.is_active === undefined) { o.is_active = true; }
@@ -299,7 +300,7 @@ module.exports = function registerValueTables(srv) {
                 await syncShNames(tx, p.id);
                 updated++;
             } else {
-                const id = p.id || await nextId(tx, T.VT, 'value_table_id', 'VT', taken);
+                const id = p.id || await nextId(tx, T.VT, 'value_table_id', 'RD', taken);
                 taken.push(id);
                 await tx.run(INSERT.into(T.VT).entries(Object.assign({}, p.o, { value_table_id: id, source: p.src || 'Manual', is_active: true, last_loaded_at: now })));
                 created++;
@@ -327,6 +328,7 @@ module.exports = function registerValueTables(srv) {
             g.rows.push({ r, i });
         });
 
+        const refresh = new Set((req.data.refreshTables || []).map(norm));
         const existing = await tx.run(SELECT.from(T.VT));
         let created = 0, updated = 0, skipped = 0, eNew = 0, eUpd = 0; const taken = [];
         const now = new Date().toISOString();
@@ -400,11 +402,14 @@ module.exports = function registerValueTables(srv) {
                 await syncShNames(tx, id);
                 updated++;
             } else {
-                id = await nextId(tx, T.VT, 'value_table_id', 'VT', taken);
+                id = await nextId(tx, T.VT, 'value_table_id', 'RD', taken);
                 taken.push(id);
                 await tx.run(INSERT.into(T.VT).entries(Object.assign({}, hdr, { value_table_id: id, source: 'Manual', is_active: true, last_loaded_at: now })));
                 existing.push(Object.assign({ value_table_id: id }, hdr));
                 created++;
+            }
+            if (cur && refresh.has(norm(g.backend) + '|' + norm(g.description))) {
+                await tx.run(DELETE.from(T.VE).where({ value_table_value_table_id: id }));
             }
             if (entries.length) {
                 const vt = await loadVt(tx, id);
@@ -555,6 +560,7 @@ module.exports = function registerValueTables(srv) {
             await tx.run(DELETE.from(T.SHF).where({ search_help_search_help_id: id }));
         } else {
             await dropOrphanFields(tx);
+            await dropDanglingRefs(tx);
             id = await nextId(tx, T.SH, 'search_help_id', 'SH');
             await tx.run(INSERT.into(T.SH).entries({ search_help_id: id, description: desc, value_table_value_table_id: vt.value_table_id, max_results: maxRes, is_active: isActive }));
         }
@@ -569,6 +575,20 @@ module.exports = function registerValueTables(srv) {
         const fieldIds = (await tx.run(SELECT.from(T.SHF).columns('search_help_search_help_id'))).map(r => r.search_help_search_help_id);
         const orphans = [...new Set(fieldIds)].filter(i => i && !ids.has(i));
         if (orphans.length) { await tx.run(DELETE.from(T.SHF).where({ search_help_search_help_id: { in: orphans } })); }
+    }
+
+    // Screen fields (and grid columns) that still point at a search help id that does not exist
+    // (left over from sample data or an older delete) would silently adopt the next search help
+    // that gets that id. Clear those references before a new id is handed out.
+    async function dropDanglingRefs(tx) {
+        const ids = new Set((await tx.run(SELECT.from(T.SH).columns('search_help_id'))).map(r => r.search_help_id));
+        const fm = await tx.run(SELECT.from(T.FM).columns('field_id', 'search_help_search_help_id').where({ search_help_search_help_id: { '!=': null } }));
+        const badF = fm.filter(r => !ids.has(r.search_help_search_help_id)).map(r => r.field_id);
+        if (badF.length) { await tx.run(UPDATE(T.FM).set({ search_help_search_help_id: null }).where({ field_id: { in: badF } })); }
+        const gc = await tx.run(SELECT.from(T.GC).where({ search_help_search_help_id: { '!=': null } }));
+        for (const r of gc.filter(r => !ids.has(r.search_help_search_help_id))) {
+            await tx.run(UPDATE(T.GC).set({ search_help_search_help_id: null }).where({ field_field_id: r.field_field_id, column_name: r.column_name }));
+        }
     }
 
     // ── Search help upload: header and fields in one file ───────────────
@@ -593,7 +613,9 @@ module.exports = function registerValueTables(srv) {
         const screenFields = await tx.run(SELECT.from(T.FM).columns('field_id', 'technical_name', 'description'));
         let created = 0, updated = 0, skipped = 0;
         await dropOrphanFields(tx);
+        await dropDanglingRefs(tx);
         const taken = [];
+        const kept = new Set(); const touchedVt = new Set(); let removed = 0;
 
         for (const g of groups) {
             const gErr = [];
@@ -680,11 +702,27 @@ module.exports = function registerValueTables(srv) {
             }
             await tx.run(DELETE.from(T.SHF).where({ search_help_search_help_id: id }));
             await tx.run(INSERT.into(T.SHF).entries(rowsOut.map(r => Object.assign({ search_help_search_help_id: id }, r))));
+            kept.add(id); touchedVt.add(vt.value_table_id);
+        }
+        // Full upload: search helps of the touched reference data tables that are not in the file
+        if (req.data.fullRefresh) {
+            for (const h of helps) {
+                if (!touchedVt.has(h.value_table_value_table_id) || kept.has(h.search_help_id)) { continue; }
+                const aF = await tx.run(SELECT.from(T.FM).columns('field_id').where({ search_help_search_help_id: h.search_help_id }));
+                const aG = await tx.run(SELECT.from(T.GC).columns('field_field_id', 'column_name').where({ search_help_search_help_id: h.search_help_id }));
+                if (aF.length || aG.length) {
+                    warnings.push({ row: 1, message: `${h.search_help_id} is not in the file but is used by ${aF.map(f => f.field_id).concat(aG.map(g => g.field_field_id + '.' + g.column_name)).join(', ')}; it was not deleted.` });
+                    continue;
+                }
+                await tx.run(DELETE.from(T.SHF).where({ search_help_search_help_id: h.search_help_id }));
+                await tx.run(DELETE.from(T.SH).where({ search_help_id: h.search_help_id }));
+                removed++;
+            }
         }
         errors.sort((a, b) => a.row - b.row);
         return {
             success: !errors.length && !warnings.length,
-            message: `${created} search help(s) created, ${updated} updated${skipped ? `, ${skipped} skipped because of errors` : ''}${warnings.length ? `; ${warnings.length} reference screen field(s) not found` : ''}.`,
+            message: `${created} search help(s) created, ${updated} updated${removed ? `, ${removed} deleted` : ''}${skipped ? `, ${skipped} skipped because of errors` : ''}${warnings.length ? `; ${warnings.length} warning(s)` : ''}.`,
             helpsCreated: created, helpsUpdated: updated, helpsSkipped: skipped,
             errors: errors.concat(warnings).sort((a, b) => a.row - b.row).slice(0, 300)
         };

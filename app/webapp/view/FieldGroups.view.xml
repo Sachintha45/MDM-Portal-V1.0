@@ -37,7 +37,7 @@
                 </f:snappedHeading>
 
                 <f:actions>
-                    <OverflowToolbar style="Clear">
+                    <OverflowToolbar style="Clear" class="mdmTitleActions">
                         <!-- Object-type toggle: Business Partner | Material -->
                         <SegmentedButton id="objectClassToggle"
                                          selectionChange=".onObjectClassChange"
@@ -120,11 +120,6 @@
                         </VBox>
                     </l:content>
                 </l:Grid>
-                    <Toolbar style="Clear" class="sapUiSmallMarginTop">
-                        <ToolbarSpacer/>
-                        <Button text="{i18n>btn.clear}" type="Transparent" press=".onClearFilters"/>
-                        <Button text="{i18n>btn.go}" type="Emphasized" press=".onGo"/>
-                    </Toolbar>
                 </VBox>
             </f:DynamicPageHeader>
         </f:header>
@@ -141,7 +136,7 @@
                     items="{
                         path: '/FieldGroups',
                         startIndex: 0,
-                        length: 25,
+                        length: 10,
                         parameters: {
                             $count: true,
                             $expand: 'master_data_type($select=master_data_type_id,description,object_class)',
@@ -202,18 +197,6 @@
                         <Column id="colParent"     width="7rem"  vAlign="Middle" importance="Medium">
                             <Label text="{i18n>filter.parentGroup}" design="Bold"/>
                         </Column>
-                        <Column id="colIcon"       width="4rem"  vAlign="Middle" hAlign="Center" importance="Low">
-                            <Label text="{i18n>lbl.icon}" design="Bold"/>
-                        </Column>
-                        <Column id="colSequence"   width="5rem"  vAlign="Middle" hAlign="End" importance="Low">
-                            <Label text="{i18n>col.sequence}" design="Bold"/>
-                        </Column>
-                        <Column id="colSubGroups"  width="6rem"  vAlign="Middle" hAlign="Center" importance="Medium">
-                            <Label text="{i18n>col.subGroups}" design="Bold"/>
-                        </Column>
-                        <Column id="colFields"     width="5rem"  vAlign="Middle" hAlign="Center" importance="Medium">
-                            <Label text="{i18n>fieldMaster.tableTitle}" design="Bold"/>
-                        </Column>
                         <Column id="colStatus"     width="5rem"  vAlign="Middle" hAlign="Center" importance="High">
                             <Label text="{i18n>lbl.status}" design="Bold"/>
                         </Column>
@@ -236,19 +219,6 @@
                                     state="{path: 'parent_group_id_group_id', formatter: '.formatTypeState'}"/>
 
                                 <Text text="{path: 'parent_group_id_group_id', formatter: '.formatParent'}"
-                                      wrapping="false"/>
-
-                                <!-- Icon preview -->
-                                <core:Icon src="{path: 'icon', formatter: '.formatIcon'}" size="1rem" color="Default"/>
-
-                                <Text text="{sequence}" wrapping="false"/>
-
-                                <!-- Sub-group count badge — populated by controller into ui model -->
-                                <Text text="{parts: [{path: 'group_id'}, {path: 'ui>/subGroupCounts'}], formatter: '.formatCount'}"
-                                      wrapping="false"/>
-
-                                <!-- Field count badge -->
-                                <Text text="{parts: [{path: 'group_id'}, {path: 'ui>/fieldCounts'}], formatter: '.formatCount'}"
                                       wrapping="false"/>
 
                                 <ObjectStatus

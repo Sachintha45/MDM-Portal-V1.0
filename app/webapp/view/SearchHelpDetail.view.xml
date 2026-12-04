@@ -16,32 +16,28 @@
                     <contentLeft>
                         <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
                         <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
-                            <Link text="Configuration" press=".onNavBack"/>
+                            <Link text="Screen Setup" press=".onNavBack"/>
                             <Link text="Search Helps"  press=".onNavBack"/>
                         </Breadcrumbs>
                     </contentLeft>
                 </Bar>
             </VBox>
 
-            <VBox class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop">
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
                 <HBox alignItems="Center">
-                    <core:Icon src="sap-icon://table-view" size="2rem" color="Accent8" class="sapUiSmallMarginEnd"/>
+                    <core:Icon src="sap-icon://table-view" size="2rem" visible="false" color="Accent8" class="sapUiSmallMarginEnd"/>
                     <Title id="pageTitle" text="{view>/title}" level="H2" wrapping="false"/>
                 </HBox>
             </VBox>
 
-            <HBox class="sapUiTinyMarginTop sapUiMediumMarginBeginEnd">
-                <core:HTML content="&lt;hr style='border:none;border-top:1px solid var(--sapGroup_TitleBorderColor);margin:0 0 0.5rem 0;width:100%'/&gt;"/>
-            </HBox>
-
-            <IconTabBar id="detailTabs" select=".onTabSelect" expanded="true" class="sapUiResponsiveContentPadding">
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true" class="sapUiResponsiveContentPadding mdmDetailTabs">
                 <items>
 
                     <!-- TAB 1 - General, fields, test -->
-                    <IconTabFilter text="General" key="general" icon="sap-icon://hint">
+                    <IconTabFilter text="General" key="general">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <VBox class="sapUiSmallMarginTop"/>
-                            <l:Grid defaultSpan="L6 M6 S12" hSpacing="2" vSpacing="0.5">
+                            <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="General Information" level="H4"/></Toolbar></headerToolbar><content>
+                            <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
                                         <Label text="Search Help ID" labelFor="inId"/>
@@ -53,7 +49,7 @@
                                                maxLength="100" editable="{view>/editMode}" liveChange=".onChanged"/>
                                     </VBox>
                                     <VBox>
-                                        <Label text="Value Table" required="true" labelFor="selVt"/>
+                                        <Label text="Reference Data Table" required="true" labelFor="selVt"/>
                                         <Input id="inVt" width="100%" editable="false" visible="{= !${view>/editMode} }"
                                                value="{path: 'sh>/value_table', formatter: '.vtText'}"/>
                                         <ComboBox id="selVt" selectedKey="{sh>/value_table}" width="100%"
@@ -70,16 +66,18 @@
                                     </VBox>
                                 </l:content>
                             </l:Grid>
+                            </content></Panel>
 
-                            <Toolbar style="Clear" class="sapUiMediumMarginTop"
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"
                                      tooltip="Import: the current value of the reference screen field narrows the list. Export: the selected value is written back to the reference screen field.">
                                 <Title text="Search Help Fields" level="H4"/>
                                 <ToolbarSpacer/>
-                            </Toolbar>
+                            </Toolbar></headerToolbar><content>
                             <MessageStrip type="Warning" showIcon="true" class="sapUiTinyMarginBottom"
                                           visible="{= !${view>/isNew} &amp;&amp; ${sh>/fields}.length === 0 }"
                                           text="This value table has no technical names yet. Upload the value table values first."/>
-                            <Table id="fieldsTable" items="{sh>/fields}" fixedLayout="true" class="sapUiSizeCompact"
+                            <Table id="fieldsTable" items="{sh>/fields}" fixedLayout="Strict" class="sapMDMFormalTable" alternateRowColors="true"
                                    noDataText="No fields yet. Choose Upload to load the search help fields of the selected value table.">
                                 <columns>
                                     <Column width="11rem"><Label text="Technical Name" design="Bold"/></Column>
@@ -89,7 +87,7 @@
                                     <Column width="16rem"><Label text="Ref screen field" design="Bold"/></Column>
                                 </columns>
                                 <items>
-                                    <ColumnListItem>
+                                    <ColumnListItem vAlign="Middle">
                                         <cells>
                                             <Text text="{sh>technical_name}" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{sh>description}" wrapping="false"/>
@@ -102,12 +100,14 @@
                             </Table>
 
                             
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 2 - Usage -->
-                    <IconTabFilter id="tabUsage" text="Usage" key="usage" count="{view>/usageCount}" icon="sap-icon://connected">
-                        <Table class="sapUiSmallMarginTop" noDataText="Not used by any screen field yet."
+                    <IconTabFilter id="tabUsage" text="Usage" key="usage" count="{view>/usageCount}">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Usage" level="H4"/></Toolbar></headerToolbar><content>
+                        <Table id="usageTable" class="sapMDMFormalTable" noDataText="Not used by any screen field yet."
                                fixedLayout="true" alternateRowColors="true" items="{usage>/items}">
                             <columns>
                                 <Column width="10rem"><Label text="Field ID" design="Bold"/></Column>
@@ -116,7 +116,7 @@
                                 <Column width="9rem"><Label text="Display Type" design="Bold"/></Column>
                             </columns>
                             <items>
-                                <ColumnListItem type="Navigation" press=".onUsageRowPress">
+                                <ColumnListItem type="Inactive">
                                     <cells>
                                         <Text text="{usage>field_id}" wrapping="false"/>
                                         <Text text="{usage>description}" wrapping="false"/>
@@ -126,7 +126,8 @@
                                 </ColumnListItem>
                             </items>
                         </Table>
-                    </IconTabFilter>
+                    </content></Panel>
+</IconTabFilter>
 
                 </items>
             </IconTabBar>
@@ -135,9 +136,7 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
-                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} }"/>
-                <Button id="btnCopy" text="Copy" icon="sap-icon://copy" type="Transparent" press=".onCopy"
-                        visible="{= ${view>/editMode} &amp;&amp; !${view>/isNew} }"/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
                 <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
                 <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>

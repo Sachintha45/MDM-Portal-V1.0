@@ -29,11 +29,11 @@ sap.ui.define([
                 storageKey: "mdmportal.valueTables.columnVisibility.v6",
                 columns: [
                     { id: "colDescription", label: "Description" },
-                    { id: "colBackend",     label: "Backend Table" },
+                    { id: "colBackend",     label: "SAP Reference Table" },
                     { id: "colSource",      label: "Source", defaultHidden: true },
                     { id: "colSearchHelps", label: "Search Helps", defaultHidden: true },
-                    { id: "colLoaded",      label: "Last Upload" },
-                    { id: "colActive",      label: "Active" }
+                    { id: "colLoaded",      label: "Last Updated" },
+                    { id: "colActive",      label: "Status" }
                 ]
             });
             this._oColumnSettings.init();
@@ -65,7 +65,7 @@ sap.ui.define([
             var oHeaderCtx = oBinding && oBinding.getHeaderContext && oBinding.getHeaderContext();
             if (oHeaderCtx) {
                 oHeaderCtx.requestProperty("$count").then(function (iTotal) {
-                    this.byId("tableTitle").setText("Value Tables (" + (iTotal || 0) + ")");
+                    this.byId("tableTitle").setText("Reference Data (" + (iTotal || 0) + ")");
                     this.getView().getModel("ui").setProperty("/totalCount", iTotal || 0);
                 }.bind(this));
             }
@@ -122,7 +122,6 @@ sap.ui.define([
             var fn = function (b) { return aItems.some(function (o) { return o.getBindingContext().getProperty("is_active") === b; }); };
             this.byId("bulkActivateBtn").setVisible(fn(false));
             this.byId("bulkDeactivateBtn").setVisible(fn(true));
-            this.byId("bulkDeleteBtn").setVisible(bAny);
             this.byId("bulkSeparator").setVisible(bAny);
         },
 
@@ -203,8 +202,9 @@ sap.ui.define([
 
         onDownloadTemplate: function () { ValueTableIO.downloadCombinedTemplate(); },
         onDownload: function () {
+            var aIds = this.byId("valueTable").getSelectedContexts().map(function (c) { return c.getProperty("value_table_id"); });
             this.getView().setBusy(true);
-            ValueTableIO.downloadCombined(this.getOwnerComponent().getModel())
+            ValueTableIO.downloadCombined(this.getOwnerComponent().getModel(), aIds)
                 .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
                 .then(function () { this.getView().setBusy(false); }.bind(this));
         },
@@ -215,12 +215,12 @@ sap.ui.define([
             var oFile = (oEvent.getParameter("files") || [])[0];
             if (!oFile) { return; }
             ValueTableIO.parseCombinedFile(oFile).then(function (aRows) {
-                ValueTableIO.confirmCombinedUpload(aRows, function () {
+                ValueTableIO.confirmCombinedUpload(aRows, function (bFull) {
                     this.getView().setBusy(true);
                     ValueTableIO.uploadCombined(this.getOwnerComponent().getModel(), aRows, function (iDone, iAll) {
                         this.getView().setBusyIndicatorDelay(0);
                         console.info("[MDM] value table upload " + iDone + " / " + iAll);
-                    }.bind(this))
+                    }.bind(this), bFull)
                         .then(function (oRes) {
                             ValueTableIO.showCombinedResult(oRes);
                             var oB = this.byId("valueTable").getBinding("items");

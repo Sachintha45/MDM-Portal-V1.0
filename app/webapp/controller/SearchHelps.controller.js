@@ -14,15 +14,23 @@ sap.ui.define([
     // Search Helps list (Screen Setup > Search Helps)
     return Controller.extend("mdm.portal.controller.SearchHelps", {
 
+        onDownload: function () {
+            var aIds = this.byId("searchHelpTable").getSelectedContexts().map(function (c) { return c.getProperty("search_help_id"); });
+            this.getView().setBusy(true);
+            ValueTableIO.downloadSearchHelps(this.getOwnerComponent().getModel(), aIds)
+                .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
+                .then(function () { this.getView().setBusy(false); }.bind(this));
+        },
+
         // ── Upload Search Helps (header and fields in one file) ──
         onUploadFile: function (oEvent) {
             var oUploader = oEvent.getSource();
             var oFile = (oEvent.getParameter("files") || [])[0];
             if (!oFile) { return; }
             ValueTableIO.parseSearchHelpFile(oFile).then(function (aRows) {
-                ValueTableIO.confirmSearchHelpUpload(aRows, function () {
+                ValueTableIO.confirmSearchHelpUpload(aRows, function (bFull) {
                     this.getView().setBusy(true);
-                    ValueTableIO.uploadSearchHelps(this.getOwnerComponent().getModel(), aRows)
+                    ValueTableIO.uploadSearchHelps(this.getOwnerComponent().getModel(), aRows, bFull)
                         .then(function (oRes) {
                             ValueTableIO.showSearchHelpResult(oRes);
                             var oB = this.byId("searchHelpTable").getBinding("items");
@@ -42,13 +50,12 @@ sap.ui.define([
                 .attachPatternMatched(this._onRouteMatched, this);
 
             this._oColumnSettings = ColumnSettings(this, {
-                storageKey: "mdmportal.searchHelps.columnVisibility.v1",
+                storageKey: "mdmportal.searchHelps.columnVisibility.v2",
                 columns: [
                     { id: "colDescription", label: "Description" },
-                    { id: "colValueTable",  label: "Value Table" },
-                    { id: "colFields",      label: "No of Screen Fields Using It" },
+                    { id: "colValueTable",  label: "Reference Data Table" },
                     { id: "colMax",         label: "Max Results", defaultHidden: true },
-                    { id: "colActive",      label: "Active" }
+                    { id: "colActive",      label: "Status" }
                 ]
             });
             this._oColumnSettings.init();
@@ -123,7 +130,6 @@ sap.ui.define([
             var fn = function (b) { return aItems.some(function (o) { return o.getBindingContext().getProperty("is_active") === b; }); };
             this.byId("bulkActivateBtn").setVisible(fn(false));
             this.byId("bulkDeactivateBtn").setVisible(fn(true));
-            this.byId("bulkDeleteBtn").setVisible(aItems.length > 0);
             this.byId("bulkSeparator").setVisible(aItems.length > 0);
         },
 

@@ -24,6 +24,7 @@ sap.ui.define([
             this._oViewModel = new JSONModel({
                 busy        : false,
                 isNew       : false,
+                editMode    : false,
                 isDirty     : false,
                 selectedTab : "general",
                 usageCount  : "0"
@@ -41,7 +42,9 @@ sap.ui.define([
             var sId = (sRaw === "NEW") ? sRaw : sRaw.toUpperCase();
 
             this._mTyped = {};
+            this._oRouteArgs = oEvent.getParameter("arguments");
             this._oViewModel.setProperty("/isDirty", false);
+            this._oViewModel.setProperty("/editMode", false);
             this._oViewModel.setProperty("/selectedTab", "general");
             this._oViewModel.setProperty("/usageCount", "0");
             this.byId("detailTabs").setSelectedKey("general");
@@ -96,6 +99,7 @@ sap.ui.define([
         // ── Create new ───────────────────────────────────────────────
         _createNew: function () {
             this._oViewModel.setProperty("/isNew", true);
+            this._oViewModel.setProperty("/editMode", true);
             this._oViewModel.setProperty("/busy",  false);
 
             var oModel = this.getOwnerComponent().getModel();
@@ -516,6 +520,7 @@ sap.ui.define([
                         this._oCreateListBinding = null;
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
+                        this._oViewModel.setProperty("/editMode", false);
                         this._loadUsage();
                         oCtx.requestObject().then(function (oData) {
                             if (oData) { this._refreshHeader(oData); }
@@ -532,12 +537,17 @@ sap.ui.define([
                 }.bind(this));
         },
 
+        onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
+
         // ── Cancel ───────────────────────────────────────────────────
         onCancel: function () {
             var fnGoBack = function () {
                 this.getOwnerComponent().getModel().resetChanges("validationUpdate");
                 this._oViewModel.setProperty("/isDirty", false);
-                this.onNavBack();
+                if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
+                // existing record: discard the changes and go back to the read-only view
+                var oArgs = this._oRouteArgs;
+                this._onRouteMatched({ getParameter: function () { return oArgs; } });
             }.bind(this);
 
             if (this._oViewModel.getProperty("/isDirty")) {
@@ -581,6 +591,7 @@ sap.ui.define([
                 this.getView().unbindObject();
                 this.getView().setBindingContext(oNewCtx);
                 this._oViewModel.setProperty("/isNew",   true);
+                this._oViewModel.setProperty("/editMode", true);
                 this._oViewModel.setProperty("/isDirty", true);
                 this.byId("inId").setEditable(true);
 

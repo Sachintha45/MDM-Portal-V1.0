@@ -3,7 +3,7 @@
     xmlns:core="sap.ui.core"
     xmlns:l="sap.ui.layout">
 
-    <Dialog id="dlgEntry" title="{entry>/title}" contentWidth="30rem" draggable="true" resizable="true">
+    <Dialog id="dlgEntry" title="{entry>/title}" class="sapUiSizeCompact" contentWidth="30rem" draggable="true" resizable="true">
         <content>
             <l:Grid defaultSpan="L12 M12 S12" vSpacing="0.5" class="sapUiSmallMargin">
                 <l:content>

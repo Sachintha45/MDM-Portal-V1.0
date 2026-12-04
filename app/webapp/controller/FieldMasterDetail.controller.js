@@ -48,6 +48,7 @@ sap.ui.define(
       onInit: function () {
         // Role assignments added on the Usage tab, written when the field is saved
         this.getView().setModel(new JSONModel({ items: [], saved: [], rows: [] }), "pend");
+        this.getView().setModel(new JSONModel({ items: [] }), "history");
         // Grid columns added to a field that is not saved yet - written with the field
         this.getView().setModel(new JSONModel({ items: [] }), "pendCols");
         // Dropdown values and Search Help wiring being edited on the detail page
@@ -56,6 +57,7 @@ sap.ui.define(
         this._oViewModel = new JSONModel({
           busy: false,
           isNew: false,
+          editMode: false,
           isDirty: false,
           selectedTab: "general",
         });
@@ -110,10 +112,7 @@ sap.ui.define(
               aCtx.map(function (c) {
                 return {
                   key: c.getProperty("code"),
-                  text:
-                    c.getProperty("code") +
-                    " — " +
-                    c.getProperty("description"),
+                  text: c.getProperty("code"),
                 };
               }),
             );
@@ -145,10 +144,7 @@ sap.ui.define(
               aItems.push({
                 key: c.getProperty("validation_id"),
                 fn: c.getProperty("function_name"),
-                text:
-                  c.getProperty("validation_id") +
-                  " — " +
-                  c.getProperty("function_name"),
+                text: c.getProperty("validation_id"),
               });
             });
             oLookupsModel.setProperty("/validationRulesAll", aItems);
@@ -184,6 +180,7 @@ sap.ui.define(
       _onRouteMatched: function (oEvent) {
         var sRaw     = decodeURIComponent(oEvent.getParameter("arguments").fieldId);
         var sFieldId = sRaw === "NEW" ? "NEW" : sRaw.toUpperCase();
+        this._oRouteArgs = oEvent.getParameter("arguments");
         // Coming back from a screen opened out of the Usage tab (a BP role): the
         // field is still bound with whatever was being edited - keep it as it is.
         var bBack = this._bOpenedFromUsage;
@@ -195,8 +192,9 @@ sap.ui.define(
         if (bBack && sFieldId !== "NEW" && this.getView().getBindingContext()) {
           return;
         }
-        // Reset dirty flag on every navigation
+        // Reset dirty flag on every navigation; an existing field opens read-only
         this._oViewModel.setProperty("/isDirty", false);
+        this._oViewModel.setProperty("/editMode", false);
         this.getView().getModel("pend").setProperty("/items", []);
         this.getView().getModel("pendCols").setProperty("/items", []);
         this._oViewModel.setProperty("/gridColumnCount", "");
@@ -309,6 +307,7 @@ sap.ui.define(
 
       _createNewField: function () {
         this._oViewModel.setProperty("/isNew", true);
+        this._oViewModel.setProperty("/editMode", true);
         this._oViewModel.setProperty("/busy", true);
 
         var oModel = this.getView().getModel();
@@ -407,6 +406,8 @@ sap.ui.define(
             (oData.description ? " — " + oData.description : "")
           : "New Field";
         oTitle.setText(sTitle);
+        var oCrumb = this.byId("pageBreadcrumb");
+        if (oCrumb) { oCrumb.setCurrentLocationText(oData.field_id || "New Field"); }
 
         var oStatus = this.byId("attrStatus");
         if (oStatus) { oStatus.setText(oData.active ? "Active" : "Inactive"); }
@@ -430,6 +431,15 @@ sap.ui.define(
       },
 
       // ── Dirty flag ───────────────────────────────────────────────
+
+      // Length / Decimals take digits only (no e, +, - or decimal point)
+      onDigitsChange: function (oEvent) {
+        var oIn = oEvent.getSource();
+        var sVal = oIn.getValue();
+        var sClean = sVal.replace(/\D/g, "");
+        if (sClean !== sVal) { oIn.setValue(sClean); }
+        this.onFieldChange();
+      },
 
       onFieldChange: function () {
         this._oViewModel.setProperty("/isDirty", true);
@@ -929,10 +939,6 @@ sap.ui.define(
         });
         var aRows = aSaved.concat(aPending);
         oPend.setProperty("/rows", aRows);
-        var oTxt = this.byId("usageCount");
-        if (oTxt) {
-          oTxt.setText(aRows.length + " role assignment" + (aRows.length !== 1 ? "s" : ""));
-        }
       },
 
       // Opens the "Assign to BP Role" dialog. Works for new and existing fields:
@@ -1245,6 +1251,7 @@ sap.ui.define(
                     // once we're there.
                     setTimeout(this.onNavBack.bind(this), 300);
                   } else {
+                    this._oViewModel.setProperty("/editMode", false);
                     var oCtx2 = this.getView().getBindingContext();
                     if (oCtx2) {
                       oCtx2.requestObject().then(
@@ -1295,11 +1302,16 @@ sap.ui.define(
 
       // ── Cancel ───────────────────────────────────────────────────
 
+      onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
+
       onCancel: function () {
         var fnGoBack = function () {
           this.getView().getModel().resetChanges("fieldMasterUpdate");
           this._oViewModel.setProperty("/isDirty", false);
-          this.onNavBack();
+          if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
+          // existing field: discard the changes and go back to the read-only view
+          var oArgs = this._oRouteArgs;
+          this._onRouteMatched({ getParameter: function () { return oArgs; } });
         }.bind(this);
 
         if (this._oViewModel.getProperty("/isDirty")) {
@@ -1369,6 +1381,7 @@ sap.ui.define(
 
             // Reset state flags
             this._oViewModel.setProperty("/isNew", true);
+            this._oViewModel.setProperty("/editMode", true);
             this._oViewModel.setProperty("/isDirty", true);
 
             // Update header to show copy mode
@@ -1444,33 +1457,20 @@ sap.ui.define(
         }.bind(this)).catch(function () {});
       },
 
+      // Change History tab: created / last changed, taken from the record itself
       _loadChangeLog: function () {
         var oCtx = this.getView().getBindingContext();
         if (!oCtx) { return; }
-        // A new, unsaved field has no id yet: filter on a key nothing matches, so
-        // the log is empty instead of still showing the previous field's rows.
-        var sFieldId = oCtx.getProperty("field_id") || "__NEW__";
-
-        // Populate managed-field strip
-        var oVm = this._oViewModel;
-        oVm.setProperty("/clCreatedAt",  this._fmtDate(oCtx.getProperty("createdAt")));
-        oVm.setProperty("/clCreatedBy",  oCtx.getProperty("createdBy")  || "—");
-        oVm.setProperty("/clModifiedAt", this._fmtDate(oCtx.getProperty("modifiedAt")));
-        oVm.setProperty("/clModifiedBy", oCtx.getProperty("modifiedBy") || "—");
-
-        var oTable = this.byId("logTable");
-        var oBinding = oTable && oTable.getBinding("items");
-        if (!oBinding) { return; }
-        // Newest change first, and always re-read from the server: with an
-        // unchanged filter the list binding would otherwise keep serving the
-        // rows it loaded the first time, so later changes never appeared.
-        oBinding.sort(new Sorter("acted_at", true));
-        oBinding.filter([
-          new Filter("entity_name", FilterOperator.EQ, "FieldMaster"),
-          new Filter("entity_key",  FilterOperator.EQ, sFieldId),
-        ]);
-        if (oBinding.isSuspended && oBinding.isSuspended()) { oBinding.resume(); }
-        else { oBinding.refresh(); }
+        var oHist = this.getView().getModel("history");
+        var fmt = function (v) { return v ? oDateFmt.format(new Date(v)) : "—"; };
+        var oB = oCtx.getModel().bindContext(oCtx.getPath(), null, { $select: "createdAt,createdBy,modifiedAt,modifiedBy" });
+        oB.requestObject().then(function (o) {
+          o = o || {};
+          var aHist = [];
+          if (o.createdAt) { aHist.push({ event: "Created", by: o.createdBy || "—", on: fmt(o.createdAt) }); }
+          if (o.modifiedAt && o.modifiedAt !== o.createdAt) { aHist.push({ event: "Last changed", by: o.modifiedBy || "—", on: fmt(o.modifiedAt) }); }
+          oHist.setProperty("/items", aHist);
+        });
       },
 
       // ── Change Log cell text: show only what actually changed ──────
@@ -1578,6 +1578,7 @@ sap.ui.define(
       // ── Grid columns of a field that is not saved yet ──────────────
       // Kept in the "pendCols" model and written together with the field.
       onPendingColumnRowPress: function (oEvent) {
+        if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
         this._openGridColumnDialog(oEvent.getSource().getBindingContext("pendCols"));
       },
 
@@ -1642,6 +1643,7 @@ sap.ui.define(
       },
 
       onGridColumnRowPress: function (oEvent) {
+        if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
         this._openGridColumnDialog(oEvent.getSource().getBindingContext());
       },
 
@@ -1667,9 +1669,9 @@ sap.ui.define(
             selectionChange: function () { this._onGridDataTypeChange(true); }.bind(this)
           });
           var oLengthLabel   = new Label({ text: "Length" });
-          var oLengthInput   = new Input({ type: "Number", placeholder: "Max length" });
+          var oLengthInput   = new Input({ placeholder: "Max length", liveChange: function (oEv) { var o = oEv.getSource(), v = o.getValue(), c = v.replace(/\D/g, ""); if (c !== v) { o.setValue(c); } } });
           var oDecimalsLabel = new Label({ text: "Decimals" });
-          var oDecimalsInput = new Input({ type: "Number", placeholder: "Decimal places" });
+          var oDecimalsInput = new Input({ placeholder: "Decimal places", liveChange: function (oEv) { var o = oEv.getSource(), v = o.getValue(), c = v.replace(/\D/g, ""); if (c !== v) { o.setValue(c); } } });
           var oValueTableLabel = new Label({ text: "Search Help" });
           var oValueTable    = new SearchComboBox({
             width: "100%",

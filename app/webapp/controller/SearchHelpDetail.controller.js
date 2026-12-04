@@ -18,7 +18,7 @@ sap.ui.define([
 
         onInit: function () {
             this._oSh = new JSONModel(this._blank());
-            this._oView = new JSONModel({ busy: false, isNew: false, editMode: false, isDirty: false, title: "", usageCount: "0" });
+            this._oView = new JSONModel({ busy: false, isNew: false, editMode: false, isDirty: false, title: "", usageCount: "0", selectedTab: "general" });
             this.getView().setModel(this._oSh, "sh");
             this.getView().setModel(this._oView, "view");
             var oVtM = new JSONModel({ items: [] }); oVtM.setSizeLimit(10000);   // default 100 would hide value tables beyond the 100th

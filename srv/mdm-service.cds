@@ -129,7 +129,9 @@ service MDMPortalService {
             field5        : String(100);
             text          : String(300);
             is_active     : Boolean;
-        }
+        },
+        // Full refresh: keys ("backend|description", lower case) of tables whose existing entries are deleted first
+        refreshTables : array of String(200)
     ) returns {
         success         : Boolean;
         message         : String;
@@ -201,7 +203,9 @@ service MDMPortalService {
             is_export         : Boolean;
             ref_field         : String(100);
             is_active         : Boolean;
-        }
+        },
+        // Full: search helps of the touched reference data tables that are not in the file are deleted
+        fullRefresh : Boolean
     ) returns {
         success        : Boolean;
         message        : String;

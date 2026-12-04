@@ -16,35 +16,32 @@
                     <contentLeft>
                         <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
                         <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
-                            <Link text="Configuration" press=".onNavBack"/>
-                            <Link text="Value Tables"  press=".onNavBack"/>
+                            <Link text="Screen Setup" press=".onNavBack"/>
+                            <Link text="Reference Data"  press=".onNavBack"/>
                         </Breadcrumbs>
                     </contentLeft>
                 </Bar>
             </VBox>
 
-            <VBox class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop">
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
                 <HBox alignItems="Center">
-                    <core:Icon src="sap-icon://table-view" size="2rem" color="Accent8" class="sapUiSmallMarginEnd"/>
+                    <core:Icon src="sap-icon://table-view" size="2rem" visible="false" color="Accent8" class="sapUiSmallMarginEnd"/>
                     <Title id="pageTitle" text="" level="H2" wrapping="false"/>
                 </HBox>
             </VBox>
 
-            <HBox class="sapUiTinyMarginTop sapUiMediumMarginBeginEnd">
-                <core:HTML content="&lt;hr style='border:none;border-top:1px solid var(--sapGroup_TitleBorderColor);margin:0 0 0.5rem 0;width:100%'/&gt;"/>
-            </HBox>
-
-            <IconTabBar id="detailTabs" select=".onTabSelect" expanded="true" class="sapUiResponsiveContentPadding">
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true" class="sapUiResponsiveContentPadding mdmDetailTabs">
                 <items>
 
                     <!-- TAB 1 - General + field configuration -->
-                    <IconTabFilter text="General" key="general" icon="sap-icon://hint">
+                    <IconTabFilter text="General" key="general">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Title text="General" level="H4" class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="General Information" level="H4"/></Toolbar></headerToolbar><content>
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
-                                        <Label text="Value Table ID" labelFor="inId"/>
+                                        <Label text="Reference Data Table ID" labelFor="inId"/>
                                         <Input id="inId" value="{path: 'value_table_id', mode: 'OneWay'}"
                                                placeholder="Generated on save" editable="false"/>
                                     </VBox>
@@ -54,7 +51,7 @@
                                                maxLength="100" editable="{view>/editMode}" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
-                                        <Label text="Backend Table" labelFor="inBackend"/>
+                                        <Label text="SAP Reference Table" labelFor="inBackend"/>
                                         <Input id="inBackend" value="{backend_table}" placeholder="e.g. TVTA + TVKO"
                                                maxLength="60" editable="{= ${view>/editMode} &amp;&amp; !${view>/isSap} }" liveChange=".onFieldChange"/>
                                     </VBox>
@@ -62,18 +59,18 @@
                             </l:Grid>
 
                             <!-- Header-level field configuration: Field 1 - 5 with technical name and description -->
-                            <Table id="fieldsTable" class="sapUiMediumMarginTop sapMDMFormalTable"
-                                   items="{fields>/items}" fixedLayout="Strict" alternateRowColors="true"
-                                   noDataText="No fields assigned yet. Choose Edit and add a field, or upload the value tables file.">
-                                
-                                <headerToolbar>
-                                    <OverflowToolbar style="Clear">
+                            </content></Panel>
+
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><OverflowToolbar style="Clear">
                                         <Title text="{view>/fieldsTitle}" level="H4"/>
                                         <ToolbarSpacer/>
                                         <Button text="Add Field" icon="sap-icon://add" press=".onAddField"
                                                 visible="{= ${view>/editMode} &amp;&amp; ${view>/canAddField} }"/>
-                                    </OverflowToolbar>
-                                </headerToolbar>
+                                    </OverflowToolbar></headerToolbar><content><Table id="fieldsTable" class="sapUiMediumMarginTop sapMDMFormalTable"
+                                   items="{fields>/items}" fixedLayout="Strict" alternateRowColors="true"
+                                   noDataText="No fields assigned yet. Choose Edit and add a field, or upload the value tables file.">
+                                
+                                
                                 <columns>
                                     <Column width="6rem"><Label text="Position" design="Bold"/></Column>
                                     <Column><Label text="Field" design="Bold"/></Column>
@@ -101,40 +98,41 @@
                                         </cells>
                                     </ColumnListItem>
                                 </items>
-                            </Table>
+                            </Table></content></Panel>
                         </VBox>
                     </IconTabFilter>
 
-                    <!-- TAB 2 - Value Table Entries -->
-                    <IconTabFilter id="tabEntries" text="Value Table Entries" key="entries"
-                                   count="{view>/entryCount}" icon="sap-icon://table-view">
+                    <!-- TAB 2 - Data Set Entries -->
+                    <IconTabFilter id="tabEntries" text="Data Set Entries" key="entries"
+                                   count="{view>/entryCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
                             
                             <MessageStrip text="The columns follow the fields defined on the General tab. Add or upload the values now and check them here; they are saved together with the value table when you choose Save."
                                           type="Information" showIcon="true" class="sapUiMediumMarginTop"
                                           visible="{view>/isNew}"/>
                             <VBox>
-                                <OverflowToolbar style="Clear" class="sapUiSmallMarginTop">
+                                
+<Panel expandable="true" expanded="true" class="mdmSection mdmEntriesPanel"><headerToolbar><OverflowToolbar style="Clear">
                                     <Title text="{view>/valuesTitle}" level="H4"/>
                                     <ToolbarSpacer/>
                                     <SearchField width="14rem" placeholder="Search…" liveChange=".onEntrySearch" visible="{= !${view>/isNew} }"/>
                                     <Button text="Add" class="mdmUploadBtn" icon="sap-icon://add" type="Default" press=".onAddEntry"
-                                            visible="{= !${view>/isSap} &amp;&amp; ${view>/hasNames} }"/>
-                                    <u:FileUploader id="entryUploader" class="mdmUploadBtn mdmTbUpload" style="Default" buttonOnly="true" buttonText="Upload"
+                                            visible="{= ${view>/isNew} &amp;&amp; ${view>/editMode} &amp;&amp; !${view>/isSap} &amp;&amp; ${view>/hasNames} }"/>
+                                    <u:FileUploader id="entryUploader" class="mdmUploadBtn mdmTbUpload" visible="{= ${view>/isNew} &amp;&amp; ${view>/editMode} }" style="Default" buttonOnly="true" buttonText="Upload"
                                                     icon="sap-icon://upload" fileType="xlsx,xls,csv" multiple="false"
                                                     sameFilenameAllowed="true" change=".onUploadFile"/>
-                                    <Button text="Download" class="mdmUploadBtn" icon="sap-icon://download" type="Default" press=".onDownloadValues"/>
-                                </OverflowToolbar>
+                                    <Button text="Download" class="mdmUploadBtn" icon="sap-icon://download" type="Default" press=".onDownloadValues" visible="{view>/isNew}"/>
+                                </OverflowToolbar></headerToolbar><content>
                                 <Table id="entriesTable" visible="{= !${view>/isNew} }"
                                        class="sapMDMFormalTable"
                                        items="{
                                            path: '/ValueTableEntries',
                                            suspended: true,
                                            parameters: { $count: true, $orderby: 'field1,field2,field3,field4,field5' },
-                                           startIndex: 0, length: 25
+                                           startIndex: 0, length: 10
                                        }"
                                        fixedLayout="Strict" alternateRowColors="true" updateFinished=".onEntriesUpdated"
-                                       noDataText="No values yet. Choose Add or Upload.">
+                                       noDataText="No data sets available.">
                                     
                                     <columns>
                                         <Column visible="{view>/v1}"><Label text="{view>/h1}" design="Bold"/></Column>
@@ -143,11 +141,9 @@
                                         <Column visible="{view>/v4}"><Label text="{view>/h4}" design="Bold"/></Column>
                                         <Column visible="{view>/v5}"><Label text="{view>/h5}" design="Bold"/></Column>
                                         <Column minScreenWidth="Tablet" demandPopin="true"><Label text="Text" design="Bold"/></Column>
-                                        <Column width="6rem"><Label text="Active" design="Bold"/></Column>
-                                        <Column width="5rem" hAlign="End"/>
-                                    </columns>
+                                        </columns>
                                     <items>
-                                        <ColumnListItem type="Active" press=".onEditEntry">
+                                        <ColumnListItem type="Inactive">
                                             <cells>
                                                 <Text text="{field1}" wrapping="false"/>
                                                 <Text text="{field2}" wrapping="false"/>
@@ -155,10 +151,6 @@
                                                 <Text text="{field4}" wrapping="false"/>
                                                 <Text text="{field5}" wrapping="false"/>
                                                 <Text text="{text}" wrapping="false"/>
-                                                <ObjectStatus text="{= ${path:'is_active',targetType:'any'} ? 'Active' : 'Inactive'}"
-                                                              state="{= ${path:'is_active',targetType:'any'} ? 'Success' : 'Error'}"/>
-                                                <Button icon="sap-icon://delete" type="Transparent" tooltip="Delete value"
-                                                        visible="{= !${view>/isSap} }" press=".onDeleteEntry"/>
                                             </cells>
                                         </ColumnListItem>
                                     </items>
@@ -168,7 +160,7 @@
                                        class="sapMDMFormalTable"
                                        items="{staged>/items}"
                                        fixedLayout="Strict" alternateRowColors="true"
-                                       noDataText="No values yet. Choose Add or Upload.">
+                                       noDataText="No data sets yet. Choose Add or Upload.">
                                     
                                     <columns>
                                         <Column visible="{view>/v1}"><Label text="{view>/h1}" design="Bold"/></Column>
@@ -177,7 +169,6 @@
                                         <Column visible="{view>/v4}"><Label text="{view>/h4}" design="Bold"/></Column>
                                         <Column visible="{view>/v5}"><Label text="{view>/h5}" design="Bold"/></Column>
                                         <Column minScreenWidth="Tablet" demandPopin="true"><Label text="Text" design="Bold"/></Column>
-                                        <Column width="6rem"><Label text="Active" design="Bold"/></Column>
                                         <Column width="5rem" hAlign="End"/>
                                     </columns>
                                     <items>
@@ -189,8 +180,6 @@
                                                 <Text text="{staged>field4}" wrapping="false"/>
                                                 <Text text="{staged>field5}" wrapping="false"/>
                                                 <Text text="{staged>text}" wrapping="false"/>
-                                                <ObjectStatus text="{= ${staged>is_active} ? 'Active' : 'Inactive'}"
-                                                              state="{= ${staged>is_active} ? 'Success' : 'Error'}"/>
                                                 <Button icon="sap-icon://delete" type="Transparent" tooltip="Delete value"
                                                         visible="true" press=".onDeleteStaged"/>
                                             </cells>
@@ -214,14 +203,16 @@
                                     <Button icon="sap-icon://navigation-right-arrow" type="Transparent" tooltip="Next page" enabled="{view>/canNext}" press=".onPageNext"/>
                                     <Button icon="sap-icon://open-command-field" type="Transparent" tooltip="Last page" enabled="{view>/canNext}" press=".onPageLast"/>
                                 </OverflowToolbar>
-                            </VBox>
+                            </content></Panel>
+</VBox>
                         </VBox>
                     </IconTabFilter>
 
                     <!-- TAB 3 - Used by Search Helps -->
                     <IconTabFilter id="tabUsage" text="Used by Search Helps" key="usage"
-                                   count="{view>/usageCount}" icon="sap-icon://connected">
-                        <Table id="usageTable" class="sapUiSmallMarginTop" noDataText="Not used by any search help yet."
+                                   count="{view>/usageCount}">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Used by Search Helps" level="H4"/></Toolbar></headerToolbar><content>
+                        <Table id="usageTable" class="sapMDMFormalTable" noDataText="Not used by any search help yet."
                                fixedLayout="true" alternateRowColors="true" items="{usage>/items}">
                             <columns>
                                 <Column width="9rem"><Label text="Search Help ID" design="Bold"/></Column>
@@ -230,9 +221,9 @@
                                 <Column width="6rem"><Label text="Active" design="Bold"/></Column>
                             </columns>
                             <items>
-                                <ColumnListItem type="Navigation" press=".onUsageRowPress">
+                                <ColumnListItem type="Inactive">
                                     <cells>
-                                        <Link text="{usage>search_help_id}" press=".onUsageLinkPress" wrapping="false"/>
+                                        <Text text="{usage>search_help_id}" wrapping="false"/>
                                         <Text text="{usage>description}" wrapping="false"/>
                                         <Text text="{usage>field_count}"/>
                                         <ObjectStatus text="{= ${usage>is_active} ? 'Active' : 'Inactive'}"
@@ -241,11 +232,13 @@
                                 </ColumnListItem>
                             </items>
                         </Table>
-                    </IconTabFilter>
+                    </content></Panel>
+</IconTabFilter>
 
                     <!-- TAB 4 - Change History -->
-                    <IconTabFilter id="tabHistory" text="Change History" key="history" icon="sap-icon://history">
-                        <Table class="sapUiSmallMarginTop" noDataText="No history." fixedLayout="true"
+                    <IconTabFilter id="tabHistory" text="Change History" key="history">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change History" level="H4"/></Toolbar></headerToolbar><content>
+                        <Table id="historyTable" class="sapMDMFormalTable" noDataText="No history." fixedLayout="true"
                                alternateRowColors="true" items="{history>/items}">
                             <columns>
                                 <Column width="12rem"><Label text="Event" design="Bold"/></Column>
@@ -262,7 +255,8 @@
                                 </ColumnListItem>
                             </items>
                         </Table>
-                    </IconTabFilter>
+                    </content></Panel>
+</IconTabFilter>
 
                 </items>
             </IconTabBar>
@@ -271,7 +265,7 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
-                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} }"/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 &amp;&amp; (${view>/selectedTab} !== 'entries' || ${view>/isNew}) }"/>
                 <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
                 <Button id="btnCopy" text="Copy" icon="sap-icon://copy" type="Transparent" press=".onCopy"
                         visible="{= ${view>/editMode} &amp;&amp; !${view>/isNew} }"/>

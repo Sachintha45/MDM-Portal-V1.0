@@ -3,7 +3,8 @@ sap.ui.define([
     "sap/ui/model/odata/v4/ODataModel"
     ,"mdm/portal/util/TruncationTooltip"
     ,"mdm/portal/util/ColumnResizing"
-], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing) {
+    ,"mdm/portal/util/TablePager"
+], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager) {
     "use strict";
 
     // Update groups used by each detail screen. A failed Save leaves the new
@@ -43,6 +44,7 @@ sap.ui.define([
                 }
                 sPrev = sName;
             }, this);
+            TablePager.install(oRouter);
             oRouter.initialize();
         }
     });

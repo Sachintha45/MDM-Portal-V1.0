@@ -9,8 +9,8 @@ sap.ui.define([
      *
      * The grab area is the right 10px of a header cell. It is handled for the whole page (no per-table
      * code), so it also works for tables in dialogs, for tables that are rendered again, and for tables
-     * built in controller code. The last visible column has no grab area, because its right edge is the
-     * edge of the table.
+     * built in controller code. The last visible column has no grab area: it always fills the space that
+     * is left, so the table never shows empty space on its right.
      */
     var EDGE = 10;          // grab area in px
     var MIN_WIDTH = 48;
@@ -32,14 +32,10 @@ sap.ui.define([
         var aVis = oTable && oTable.getColumns ? oTable.getColumns().filter(function (c) { return c.getVisible() && !c.isPopin() && !c.isHidden(); }) : [];
         if (!aVis.length) { return null; }
         var oNav = null;
-        if (aVis[aVis.length - 1] === oCol) {
-            // The last column can only be resized when a navigation column follows it (its right edge
-            // is then not the edge of the table); that column takes the space that is left.
-            Array.prototype.forEach.call(th.parentElement.children, function (c) {
-                if (c.classList.contains("sapMListTblNavCol") && c.getBoundingClientRect().width > 0) { oNav = c; }
-            });
-            if (!oNav) { return null; }
-        }
+        // The last column always takes whatever width is left, so the table is never wider or
+        // narrower than its container (no empty space on the right). That is why its own right
+        // edge cannot be dragged; drag the edge of any other column instead.
+        if (aVis[aVis.length - 1] === oCol) { return null; }
         return { th: th, oCol: oCol, aVis: aVis, nav: oNav };
     }
 
@@ -83,7 +79,8 @@ sap.ui.define([
         var oTbl = z.th.closest("table");
         var oLast = z.aVis[z.aVis.length - 1];
         var oLastTh = z.nav || document.getElementById(oLast.getId());
-        var iLastW = Math.max(z.nav ? 20 : 60, Math.round(oLastTh.getBoundingClientRect().width));
+        // the last column only needs its minimum width: it shrinks when another column is made wider
+        var iLastW = z.nav ? 20 : 60;
         var aFrozen = [];
         var iOthers = 0;      // widths of every header cell except the dragged one and the last column
         Array.prototype.forEach.call(oTbl.querySelectorAll("thead th"), function (th) {

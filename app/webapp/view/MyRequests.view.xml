@@ -70,12 +70,12 @@
                        alternateRowColors="true"
                        sticky="ColumnHeaders"
                        class="sapMDMFormalTable"
-                       fixedLayout="false"
+                       fixedLayout="true"
                        busy="{view>/busy}"
                        items="{
                            path: '/ChangeRequests',
                            startIndex: 0,
-                           length: 25,
+                           length: 10,
                            sorter: { path: 'createdAt', descending: true },
                            parameters: {
                                $select: 'cr_id,request_type,scenario_code,bp_category_category_id,account_group_account_group_id,status,requester,priority,createdAt,submitted_at,posted_object_no,posting_error'

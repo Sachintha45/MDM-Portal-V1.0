@@ -120,12 +120,12 @@
                 },
                 {
                     "name": "valueTables",
-                    "pattern": "valuetables",
+                    "pattern": "referencedata",
                     "target": "valueTables"
                 },
                 {
                     "name": "valueTableDetail",
-                    "pattern": "valuetables/{valueTableId}:?query:",
+                    "pattern": "referencedata/{valueTableId}:?query:",
                     "target": "valueTableDetail"
                 },
                 {

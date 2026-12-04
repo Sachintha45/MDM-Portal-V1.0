@@ -28,12 +28,13 @@ sap.ui.define([
     "sap/ui/core/Icon",
     "sap/ui/layout/form/SimpleForm",
     "sap/ui/core/Fragment",
-    "sap/m/Dialog"
+    "sap/m/Dialog",
+    "sap/ui/core/ListItem"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
     MessageToast, MessageBox, IconTabFilter, IconTabBar, Input, ComboBox, CheckBox, DatePicker,
     Label, Panel, VBox, HBox, Text, Table, Column, ColumnListItem, Button, SegmentedButton, SegmentedButtonItem,
-    FileUploader, Item, CoreIcon, SimpleForm, Fragment, Dialog
+    FileUploader, Item, CoreIcon, SimpleForm, Fragment, Dialog, ListItem
 ) {
     "use strict";
 
@@ -2205,15 +2206,24 @@ sap.ui.define([
 
                 // ── DROPDOWN: render as ComboBox (inline list) ────────
                 if (f.display === "DROPDOWN") {
+                    // No source table / search help: use the values typed on the
+                    // field's own Dropdown Values tab ("FO:<field id>").
+                    if (!sEntitySet) {
+                        sEntitySet = "FO:" + f.field_id;
+                        this._mFieldEntitySet = this._mFieldEntitySet || {};
+                        this._mFieldEntitySet[f.field_id] = sEntitySet;
+                    }
                     var oCombo = new ComboBox({
                         selectedKey: sPath, editable: bEditable, width: "100%",
-                        placeholder: sEntitySet ? "Select\u2026" : "No value list configured"
+                        showSecondaryValues: true,
+                        placeholder: "Select\u2026"
                     });
                     if (sEntitySet) {
                         this._loadValueList(sEntitySet).then(function (aVals) {
                             aVals.forEach(function (v) {
-                                oCombo.addItem(new Item({ key: v.code, text: v.text }));
+                                oCombo.addItem(v.desc ? new ListItem({ key: v.code, text: v.text, additionalText: v.desc }) : new Item({ key: v.code, text: v.text }));
                             });
+                            if (!aVals.length) { oCombo.setPlaceholder("No value list configured"); }
                         }).catch(function () {});
                     }
                     if (f.status === "REQUIRED") {
@@ -3203,6 +3213,22 @@ sap.ui.define([
                 }.bind(this));
                 this._mValueCache[sEntitySet] = pSh;
                 return pSh;
+            }
+
+            // "FO:<field id>" = the values typed on the field's Dropdown Values tab
+            if (String(sEntitySet).indexOf("FO:") === 0) {
+                var pFo = oModel.bindList("/FieldOptions", null, [new Sorter("sequence")],
+                    [new Filter("field_field_id", FilterOperator.EQ, sEntitySet.slice(3))])
+                    .requestContexts(0, 2000).then(function (aCtx) {
+                        var aVals = aCtx.map(function (c) {
+                            var sKey = c.getProperty("option_key");
+                            return { code: sKey, text: sKey, desc: c.getProperty("option_text") || "" };
+                        });
+                        this._mValueListCache[sEntitySet] = aVals;
+                        return aVals;
+                    }.bind(this));
+                this._mValueCache[sEntitySet] = pFo;
+                return pFo;
             }
 
             var p = oModel.bindList("/" + sEntitySet, null, [new Sorter("code")], [

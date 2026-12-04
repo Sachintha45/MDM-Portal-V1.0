@@ -1,7 +1,9 @@
 sap.ui.define([
     "sap/m/MessageBox",
-    "sap/ui/dom/includeScript"
-], function (MessageBox, includeScript) {
+    "sap/ui/dom/includeScript",
+    "sap/m/Dialog", "sap/m/Button", "sap/m/Text", "sap/m/Label", "sap/m/VBox",
+    "sap/m/RadioButtonGroup", "sap/m/RadioButton", "sap/m/MessageStrip"
+], function (MessageBox, includeScript, Dialog, Button, Text, Label, VBox, RadioButtonGroup, RadioButton, MessageStrip) {
     "use strict";
 
     // Excel / CSV handling shared by the Value Tables list (upload for any table)
@@ -179,7 +181,7 @@ sap.ui.define([
         },
 
         // all value tables and their values in the upload layout
-        downloadCombined: function (oModel) {
+        downloadCombined: function (oModel, aIds) {
             var that = this;
             var get = function (sPath, aSel, aSort) {
                 return oModel.bindList(sPath, null, aSort || [], [], { $select: aSel.join(",") }).requestContexts(0, 200000)
@@ -192,6 +194,7 @@ sap.ui.define([
                 get("/ValueTableEntries", ["value_table_value_table_id", "field1", "field2", "field3", "field4", "field5", "text", "is_active"])
             ]).then(function (a) {
                 var aVt = a[0], mE = {};
+                if (aIds && aIds.length) { aVt = aVt.filter(function (v) { return aIds.indexOf(v.value_table_id) >= 0; }); }
                 a[1].forEach(function (e) { (mE[e.value_table_value_table_id] = mE[e.value_table_value_table_id] || []).push(e); });
                 aVt.sort(function (x, y) { return String(x.value_table_id).localeCompare(String(y.value_table_id)); });
                 var aoa = [that._combinedHead];
@@ -205,38 +208,74 @@ sap.ui.define([
                     });
                 });
                 var d = new Date(), p2 = function (n) { return (n < 10 ? "0" : "") + n; };
-                return that._writeCombined(aoa, "Value_Table_Download_" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + ".xlsx");
+                return that._writeCombined(aoa, "Reference_Data_Download_" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + ".xlsx");
             });
         },
 
         confirmCombinedUpload: function (aRows, fnGo) {
+            // fnGo(bFull) is called with true for Full Upload
             var m = {}; var iVals = 0;
             aRows.forEach(function (r) {
                 m[(r.backend_table + "|" + r.description).toLowerCase()] = true;
                 if (r.field1 || r.field2 || r.field3 || r.field4 || r.field5 || r.text) { iVals++; }
             });
-            MessageBox.confirm(Object.keys(m).length + " value table(s) and " + iVals + " value row(s) found in the file.\n\n" +
-                "The rows are split into the value table (header) and its values. New value tables are created (active); " +
-                "existing ones (same backend table and description) are updated. Nothing is deleted.", {
-                title: "Upload value tables", emphasizedAction: MessageBox.Action.OK,
-                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
+            var nTab = Object.keys(m).length;
+            this._uploadTypeDialog({
+                title: "Upload Reference Data",
+                found: nTab + " reference data table(s) and " + iVals + " value row(s) found in the file.",
+                delta: "Delta: adds new tables and values and updates existing ones. Nothing is deleted.",
+                full: "Full: the existing entries of the tables in the file are deleted and replaced by the file.",
+                confirm: "Full Upload deletes the existing entries of " + nTab + " reference data table(s). Continue?"
+            }, fnGo);
+        },
+
+        // Popup with the Delta / Full radio buttons shared by the reference data and search help uploads
+        _uploadTypeDialog: function (o, fnGo) {
+            var oRb = new RadioButtonGroup({ selected: 0, columns: 1, buttons: [
+                new RadioButton({ text: "Delta Upload" }),
+                new RadioButton({ text: "Full Upload" })
+            ] });
+            var oHelp = new Text({ text: o.delta });
+            oRb.attachSelect(function () { oHelp.setText(oRb.getSelectedIndex() === 1 ? o.full : o.delta); });
+            var oDlg = new Dialog({
+                title: o.title, contentWidth: "30rem",
+                content: [new VBox({ items: [
+                    new Text({ text: o.found }).addStyleClass("sapUiSmallMarginBottom"),
+                    new Label({ text: "Upload type", design: "Bold" }), oRb, oHelp.addStyleClass("sapUiTinyMarginBottom") ] }).addStyleClass("sapUiSmallMargin")],
+                beginButton: new Button({ text: "Upload", type: "Emphasized", press: function () {
+                    var bFull = oRb.getSelectedIndex() === 1;
+                    oDlg.close();
+                    if (!bFull) { fnGo(false); return; }
+                    MessageBox.warning(o.confirm, {
+                        title: "Confirm Full Upload", emphasizedAction: MessageBox.Action.OK,
+                        actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+                        onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(true); } }
+                    });
+                } }),
+                endButton: new Button({ text: "Cancel", press: function () { oDlg.close(); } }),
+                afterClose: function () { oDlg.destroy(); }
             });
+            oDlg.addStyleClass("sapUiSizeCompact");
+            oDlg.open();
         },
 
         // Large files are sent in chunks (a request has a size limit). Entries are merged,
         // so a value table that continues in the next chunk is simply updated again.
-        uploadCombined: function (oModel, aRows, fnProgress) {
+        uploadCombined: function (oModel, aRows, fnProgress, bFull) {
             var CHUNK = 1500;
-            var tab = function (r) { return (r.backend_table + "|" + r.description).toLowerCase(); };
+            var tab = function (r) { return (String(r.backend_table || "").trim() + "|" + String(r.description || "").trim()).toLowerCase(); };
+            var mDone = {};
             var mAll = {}; aRows.forEach(function (r) { mAll[tab(r)] = true; });
             var oTot = { success: true, tablesCreated: 0, tablesUpdated: 0, tablesSkipped: 0, entriesCreated: 0, entriesUpdated: 0, errors: [] };
             var mBad = {};
             var send = function (iFrom) {
                 if (iFrom >= aRows.length) { return Promise.resolve(); }
                 var aPart = aRows.slice(iFrom, iFrom + CHUNK);
+                var aRefresh = [];
+                if (bFull) { aPart.forEach(function (r) { var k = tab(r); if (!mDone[k]) { mDone[k] = true; aRefresh.push(k); } }); }
                 if (fnProgress) { fnProgress(Math.min(iFrom + CHUNK, aRows.length), aRows.length); }
                 var oOp = oModel.bindContext("/UploadValueTableCombined(...)");
+                oOp.setParameter("refreshTables", aRefresh);
                 oOp.setParameter("rows", aPart.map(function (r) {
                     return { backend_table: r.backend_table, description: r.description,
                              name1: r.name1, name2: r.name2, name3: r.name3, name4: r.name4, name5: r.name5,
@@ -309,7 +348,7 @@ sap.ui.define([
             var col = { vt: -1, desc: -1, pos: -1, tech: -1, fdesc: -1, imp: -1, exp: -1, ref: -1, active: -1 };
             aoa[0].forEach(function (h, i) {
                 var s = String(h || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-                if (/^valuetable(id)?$|^backendtable$/.test(s)) { col.vt = i; }
+                if (/^valuetable(id)?$|^backendtable$|^referencedatatable(id)?$/.test(s)) { col.vt = i; }
                 else if (s === "description") { col.desc = i; }
                 else if (/^(field|fieldno|fieldnumber|fieldseq|fieldsequence|seq|position)$/.test(s)) { col.pos = i; }
                 else if (/^(technicalname|techname|fieldtechnicalname)$/.test(s)) { col.tech = i; }
@@ -345,20 +384,56 @@ sap.ui.define([
             return aOut;
         },
 
-        confirmSearchHelpUpload: function (aRows, fnGo) {
-            var m = {};
-            aRows.forEach(function (r) { m[(r.value_table + "|" + r.description).toLowerCase()] = true; });
-            MessageBox.confirm(Object.keys(m).length + " search help(s) and " + aRows.length + " field row(s) found in the file.\n\n" +
-                "The rows are split into the search help (header) and its fields. New search helps are created (active); " +
-                "existing ones (same value table and description) are updated. Nothing is deleted.", {
-                title: "Upload search helps", emphasizedAction: MessageBox.Action.OK,
-                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
+        // search helps and their fields in the upload layout (selected ones, or all)
+        downloadSearchHelps: function (oModel, aIds) {
+            var that = this;
+            var get = function (sPath, aSel) {
+                return oModel.bindList(sPath, null, [], [], { $select: aSel.join(",") }).requestContexts(0, 200000)
+                    .then(function (a) { return a.map(function (c) { return c.getObject(); }); });
+            };
+            return Promise.all([
+                get("/SearchHelps", ["search_help_id", "description", "value_table_value_table_id", "is_active"]),
+                get("/SearchHelpFields", ["search_help_search_help_id", "position", "technical_name", "description", "is_import", "is_export", "ref_field_field_id"])
+            ]).then(function (a) {
+                var aSh = a[0], mF = {};
+                if (aIds && aIds.length) { aSh = aSh.filter(function (h) { return aIds.indexOf(h.search_help_id) >= 0; }); }
+                a[1].forEach(function (f) { (mF[f.search_help_search_help_id] = mF[f.search_help_search_help_id] || []).push(f); });
+                aSh.sort(function (x, y) { return String(x.search_help_id).localeCompare(String(y.search_help_id)); });
+                var aoa = [["Reference Data Table", "Description", "Field", "Technical name", "Field description", "Import", "Export", "Ref screen field", "Active"]];
+                aSh.forEach(function (h) {
+                    (mF[h.search_help_id] || []).sort(function (x, y) { return x.position - y.position; }).forEach(function (f) {
+                        aoa.push([h.value_table_value_table_id, h.description, f.position, f.technical_name || "", f.description || "",
+                            f.is_import ? "Yes" : "No", f.is_export ? "Yes" : "No", f.ref_field_field_id || "", h.is_active === false ? "No" : "Yes"]);
+                    });
+                });
+                var d = new Date(), p2 = function (n) { return (n < 10 ? "0" : "") + n; };
+                return that.loadXlsx().then(function (X) {
+                    var ws = X.utils.aoa_to_sheet(aoa);
+                    ws["!cols"] = [{ wch: 22 }, { wch: 34 }, { wch: 8 }, { wch: 18 }, { wch: 28 }, { wch: 9 }, { wch: 9 }, { wch: 18 }, { wch: 8 }];
+                    var wb = X.utils.book_new();
+                    X.utils.book_append_sheet(wb, ws, "Search_Helps");
+                    X.writeFile(wb, "Search_Help_Download_" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + ".xlsx");
+                });
             });
         },
 
-        uploadSearchHelps: function (oModel, aRows) {
+        confirmSearchHelpUpload: function (aRows, fnGo) {
+            var m = {};
+            aRows.forEach(function (r) { m[(r.value_table + "|" + r.description).toLowerCase()] = true; });
+            var mVt = {}; aRows.forEach(function (r) { mVt[String(r.value_table).toLowerCase()] = true; });
+            this._uploadTypeDialog({
+                title: "Upload Search Helps",
+                found: Object.keys(m).length + " search help(s) and " + aRows.length + " field row(s) found in the file.",
+                delta: "Delta: adds new search helps and updates existing ones. Nothing is deleted.",
+                full: "Full: search helps of the reference data tables in the file that are not in the file are deleted (unless a screen field uses them).",
+                confirm: "Full Upload deletes the search helps of " + Object.keys(mVt).length + " reference data table(s) that are not in the file. Continue?"
+            }, fnGo);
+        },
+
+        uploadSearchHelps: function (oModel, aRows, bFull) {
+            // bFull: search helps of the touched reference data tables that are not in the file are deleted
             var oOp = oModel.bindContext("/UploadSearchHelps(...)");
+            oOp.setParameter("fullRefresh", !!bFull);
             oOp.setParameter("rows", aRows.map(function (r) {
                 var o = { value_table: r.value_table, description: r.description, position: r.position, technical_name: r.technical_name,
                           field_description: r.field_description, is_import: r.is_import, is_export: r.is_export, ref_field: r.ref_field };

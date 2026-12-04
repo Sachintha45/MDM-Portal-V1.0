@@ -24,8 +24,8 @@ sap.ui.define([
 
         onInit: function () {
             this._oViewModel = new JSONModel({
-                busy: false, editMode: false, canAddField: true, pageSize: "25", pageRange: "0–0 of 0", pageText: "Page 1 of 1", canPrev: false, canNext: false, isNew: false, isDirty: false, isSap: false, hasNames: false,
-                usageCount: "0", entryCount: "0", fieldsTitle: "Field Configuration", valuesTitle: "Values",
+                busy: false, editMode: false, canAddField: true, selectedTab: "general", pageSize: "10", pageRange: "0–0 of 0", pageText: "Page 1 of 1", canPrev: false, canNext: false, isNew: false, isDirty: false, isSap: false, hasNames: false,
+                usageCount: "0", entryCount: "0", fieldsTitle: "Field Mapping", valuesTitle: "Data Sets",
                 h1: "Field 1", h2: "Field 2", h3: "Field 3", h4: "Field 4", h5: "Field 5",
                 v1: true, v2: false, v3: false, v4: false, v5: false
             });
@@ -51,7 +51,7 @@ sap.ui.define([
             this.getView().getModel("usage").setProperty("/items", []);
             this._oViewModel.setProperty("/usageCount", "0");
             this._oViewModel.setProperty("/entryCount", "0");
-            this._oViewModel.setProperty("/valuesTitle", "Values");
+            this._oViewModel.setProperty("/valuesTitle", "Data Sets");
 
             if (sId === "NEW") {
                 this._createNew(oArgs["?query"] && oArgs["?query"].copyFrom);
@@ -169,12 +169,19 @@ sap.ui.define([
             this.getView().getModel("history").setProperty("/items", aHist);
         },
 
+        // "Field 1 (Company Code)": the description; the technical name only when there is none
+        _hdr: function (i, sName, sDesc) {
+            sDesc = (sDesc || "").trim();
+            return "Field " + i + (sName ? " (" + (sDesc || sName) + ")" : "");
+        },
+
         // Column headers of the values table follow the technical names; the field table lists name + description
         _applyNames: function (aNames, aDescs) {
             var m = this._oViewModel;
+            this._aDescs = (aDescs || []).slice();
             for (var i = 0; i < 5; i++) {
                 var n = aNames[i];
-                m.setProperty("/h" + (i + 1), "Field " + (i + 1) + (n ? " (" + n + ")" : ""));
+                m.setProperty("/h" + (i + 1), this._hdr(i + 1, n, aDescs && aDescs[i]));
                 m.setProperty("/v" + (i + 1), i === 0 || !!n);
             }
             m.setProperty("/hasNames", !!aNames[0]);
@@ -190,7 +197,7 @@ sap.ui.define([
             aF.forEach(function (f, i) { f.pos = i + 1; f.label = "Field " + (i + 1); f.last = i === aF.length - 1; });
             this.getView().getModel("fields").setProperty("/items", aF);
             this._syncHeaders(aF);
-            this._oViewModel.setProperty("/fieldsTitle", "Field Configuration (" + aF.length + ")");
+            this._oViewModel.setProperty("/fieldsTitle", "Field Mapping (" + aF.length + ")");
             this._oViewModel.setProperty("/canAddField", aF.length < 5);
         },
 
@@ -203,7 +210,7 @@ sap.ui.define([
             }
             for (var i = 0; i < 5; i++) {
                 var n = aF[i] && (aF[i].tech || "").trim().toUpperCase();
-                m.setProperty("/h" + (i + 1), "Field " + (i + 1) + (n ? " (" + n + ")" : ""));
+                m.setProperty("/h" + (i + 1), this._hdr(i + 1, n, aF[i] && aF[i].desc));
                 m.setProperty("/v" + (i + 1), i === 0 || !!aF[i]);
             }
         },
@@ -301,7 +308,7 @@ sap.ui.define([
             return new Filter({ filters: a, and: true });
         },
 
-        _pageSize: function () { return parseInt(this._oViewModel.getProperty("/pageSize"), 10) || 25; },
+        _pageSize: function () { return parseInt(this._oViewModel.getProperty("/pageSize"), 10) || 10; },
 
         // the table shows one page: startIndex / length are applied to the list binding before it is read
         _applyPage: function () {
@@ -323,7 +330,7 @@ sap.ui.define([
         _clearEntries: function () {
             this.getView().getModel("staged").setProperty("/items", []);
             this._iPage = 1; this._iTotal = 0;
-            this._oViewModel.setProperty("/valuesTitle", "Values");
+            this._oViewModel.setProperty("/valuesTitle", "Data Sets");
             this._oViewModel.setProperty("/entryCount", "0");
             this._syncPager();
             var oB = this.byId("entriesTable").getBinding("items");
@@ -374,7 +381,7 @@ sap.ui.define([
             if (oH) {
                 oH.requestProperty("$count").then(function (n) {
                     this._iTotal = n || 0;
-                    this._oViewModel.setProperty("/valuesTitle", "Values (" + this._iTotal + ")");
+                    this._oViewModel.setProperty("/valuesTitle", "Data Sets (" + this._iTotal + ")");
                     this._oViewModel.setProperty("/entryCount", String(this._iTotal));
                     // rows were deleted from the last page: step back
                     var iPages = Math.max(1, Math.ceil(this._iTotal / this._pageSize()));
@@ -389,7 +396,7 @@ sap.ui.define([
 
         _stagedChanged: function () {
             var n = this._stagedItems().length;
-            this._oViewModel.setProperty("/valuesTitle", "Values (" + n + ")");
+            this._oViewModel.setProperty("/valuesTitle", "Data Sets (" + n + ")");
             this._oViewModel.setProperty("/entryCount", String(n));
             this._oViewModel.setProperty("/isDirty", true);
         },
@@ -444,7 +451,7 @@ sap.ui.define([
             var n = oB && oB.getCount && oB.getCount();
             if (n === undefined || n === null || this._oViewModel.getProperty("/isNew")) { return; }
             this._iTotal = n;
-            this._oViewModel.setProperty("/valuesTitle", "Values (" + n + ")");
+            this._oViewModel.setProperty("/valuesTitle", "Data Sets (" + n + ")");
             this._oViewModel.setProperty("/entryCount", String(n));
             this._syncPager();
         },
@@ -461,7 +468,7 @@ sap.ui.define([
                 title: oCtx ? "Edit Value" : "Add Value", field1: "", field2: "", field3: "", field4: "", field5: "", text: "", is_active: true
             }, oData);
             for (var i = 1; i <= 5; i++) {
-                o["h" + i] = "Field " + i + (names[i - 1] ? " (" + names[i - 1] + ")" : "");
+                o["h" + i] = this._hdr(i, names[i - 1], (this._aDescs || [])[i - 1]);
                 o["v" + i] = i === 1 || !!names[i - 1];
                 o["r" + i] = !!names[i - 1];
                 o["s" + i] = "None";
@@ -474,10 +481,10 @@ sap.ui.define([
                 .then(function (oDlg) { this._oEntryDialog = oDlg; this.getView().addDependent(oDlg); fnOpen(); }.bind(this));
         },
 
-        onAddEntry: function () { this._iStageEdit = null; this._openEntryDialog({}, null); },
+        onAddEntry: function () { if (!this._oViewModel.getProperty("/editMode")) { return; } this._iStageEdit = null; this._openEntryDialog({}, null); },
 
         onEditEntry: function (oEvent) {
-            if (this._oViewModel.getProperty("/isSap")) { return; }
+            if (this._oViewModel.getProperty("/isSap") || !this._oViewModel.getProperty("/editMode")) { return; }
             var oCtx = oEvent.getSource().getBindingContext();
             this._openEntryDialog({
                 field1: oCtx.getProperty("field1") || "", field2: oCtx.getProperty("field2") || "",

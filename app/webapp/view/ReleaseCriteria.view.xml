@@ -24,7 +24,7 @@
                     <Title text="Release Criteria" level="H3" wrapping="false"/>
                 </f:snappedHeading>
                 <f:actions>
-                    <OverflowToolbar style="Clear">
+                    <OverflowToolbar style="Clear" class="mdmTitleActions">
                         <Button id="exportBtn" text="Export" icon="sap-icon://download"
                                 type="Transparent" press=".onExport">
                             <layoutData><OverflowToolbarLayoutData priority="Low" overflowText="Export"/></layoutData>
@@ -71,11 +71,6 @@
                             </VBox>
                         </l:content>
                     </l:Grid>
-                    <Toolbar style="Clear" class="sapUiSmallMarginTop">
-                        <ToolbarSpacer/>
-                        <Button text="Clear" type="Transparent" press=".onClearFilters"/>
-                        <Button text="Go" type="Emphasized" press=".onGo"/>
-                    </Toolbar>
                 </VBox>
             </f:DynamicPageHeader>
         </f:header>
@@ -86,7 +81,7 @@
                     items="{
                         path: '/StrategyCharacteristics',
                         startIndex: 0,
-                        length: 25,
+                        length: 10,
                         key: 'characteristic_id',
                         parameters: {
                             $count: true,
