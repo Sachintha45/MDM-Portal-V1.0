@@ -18,6 +18,18 @@ sap.ui.define(
     "sap/ui/core/Item",
     "sap/ui/layout/form/SimpleForm",
     "mdm/portal/util/TechnicalName",
+    "sap/m/Text",
+    "sap/m/Table",
+    "sap/m/Column",
+    "sap/m/ColumnListItem",
+    "sap/m/VBox",
+    "sap/m/Toolbar",
+    "sap/m/Title",
+    "sap/m/ToolbarSpacer",
+    "sap/m/HBox",
+    "sap/ui/layout/Grid",
+    "sap/ui/layout/GridData",
+    "sap/m/FlexItemData",
   ],
   function (
     Controller,
@@ -37,6 +49,18 @@ sap.ui.define(
     Item,
     SimpleForm,
     TechnicalName,
+    Text,
+    Table,
+    Column,
+    ColumnListItem,
+    VBox,
+    Toolbar,
+    Title,
+    ToolbarSpacer,
+    HBox,
+    Grid,
+    GridData,
+    FlexItemData,
   ) {
     "use strict";
 
@@ -60,6 +84,7 @@ sap.ui.define(
           editMode: false,
           isDirty: false,
           selectedTab: "general",
+          displayKey: "",
         });
         this.getView().setModel(this._oViewModel, "view");
 
@@ -79,10 +104,12 @@ sap.ui.define(
         var oModel = this.getOwnerComponent().getModel();
         var oLookupsModel = new JSONModel({
           displayTypes: [],
+          displayTypesField: [],
           valueTables: [],
           validationRules: [],
           validationRulesAll: [],
           dataTypes: [],
+          masterDataTypes: [],
           mainGroups: [],
         });
         oLookupsModel.setSizeLimit(10000);   // the default of 100 hides search helps beyond the 100th
@@ -92,12 +119,27 @@ sap.ui.define(
           .bindList("/MetaDisplayTypes", null, [new Sorter("sequence")])
           .requestContexts(0, 50)
           .then(function (aCtx) {
+            var aTypes = aCtx.map(function (c) {
+              return {
+                key: c.getProperty("display_type_id"),
+                text: c.getProperty("display_type_name"),
+              };
+            });
+            oLookupsModel.setProperty("/displayTypes", aTypes);
+            // the field's own Display Type list also offers Grid (stored as the field's grid flag)
+            oLookupsModel.setProperty("/displayTypesField", aTypes.concat([{ key: "GRID", text: "Grid" }]));
+          });
+
+        oModel
+          .bindList("/MasterDataTypes", null, [new Sorter("sequence")], [new Filter("active", FilterOperator.EQ, true)])
+          .requestContexts(0, 100)
+          .then(function (aCtx) {
             oLookupsModel.setProperty(
-              "/displayTypes",
+              "/masterDataTypes",
               aCtx.map(function (c) {
                 return {
-                  key: c.getProperty("display_type_id"),
-                  text: c.getProperty("display_type_name"),
+                  key: c.getProperty("master_data_type_id"),
+                  text: c.getProperty("description"),
                 };
               }),
             );
@@ -118,8 +160,10 @@ sap.ui.define(
             );
           });
 
+        // Same source as the Maintain Search Helps list
         oModel
-          .bindList("/SearchHelpOverview", null, [new Sorter("search_help_id")])
+          .bindList("/SearchHelps", null, [new Sorter("search_help_id")], [],
+            { $select: "search_help_id,description" })
           .requestContexts(0, 5000)
           .then(function (aCtx) {
             var aItems = [{ key: "", text: "\u2014 None \u2014" }];
@@ -128,11 +172,14 @@ sap.ui.define(
                 key: c.getProperty("search_help_id"),
                 text:
                   c.getProperty("search_help_id") +
-                  " \u2014 " + c.getProperty("description") +
-                  " (" + c.getProperty("value_table_id") + ")",
+                  " \u2014 " + c.getProperty("description"),
               });
             });
             oLookupsModel.setProperty("/searchHelps", aItems);
+            oLookupsModel.setProperty("/searchHelpsList", aItems.slice(1));   // without "None" (Add Grid Column dialog)
+          })
+          .catch(function (oErr) {
+            MessageToast.show("Could not load Search Helps: " + oErr.message);
           });
 
         oModel
@@ -253,7 +300,7 @@ sap.ui.define(
           parameters: {
             $select: [
               "field_id", "technical_name", "description", "data_type", "length", "decimals",
-              "display_type", "active", "grid", "source_table", "source_field",
+              "master_data_type_master_data_type_id", "display_type", "active", "grid", "source_table", "source_field",
               "main_group_group_id", "sub_group_group_id",
               "search_help_search_help_id", "validation_validation_id"
             ].join(","),
@@ -337,6 +384,7 @@ sap.ui.define(
               this._oCreateListBinding = oListBinding;
               var oContext = oListBinding.create({
                 technical_name: "",
+                master_data_type_master_data_type_id: null,
                 description: "",
                 data_type: sDefaultDataType,
                 length: 10,
@@ -445,6 +493,32 @@ sap.ui.define(
         this._oViewModel.setProperty("/isDirty", true);
       },
 
+      // Decimals: digits only, and fewer than the Length (a 30-long decimal can have 0-29 decimals)
+      _decimalsError: function () {
+        var sDec = (this.byId("inDecimals").getValue() || "").trim();
+        if (sDec === "") { return ""; }
+        var iDec = Number(sDec);
+        var sLen = (this.byId("inLength").getValue() || "").trim();
+        if (!Number.isInteger(iDec) || iDec < 0) { return "Decimals must be a whole number of 0 or more."; }
+        if (sLen === "") { return "Enter a Length when Decimals are set."; }
+        if (iDec >= Number(sLen)) { return "Decimals must be smaller than the Length (" + sLen + ")."; }
+        return "";
+      },
+      onDecimalsChange: function (oEvent) {
+        this.onDigitsChange(oEvent);
+        var sErr = this._decimalsError();
+        var oIn = this.byId("inDecimals");
+        oIn.setValueState(sErr ? "Error" : "None");
+        oIn.setValueStateText(sErr);
+      },
+      onLengthChange: function (oEvent) {
+        this.onDigitsChange(oEvent);
+        var sErr = this._decimalsError();
+        var oIn = this.byId("inDecimals");
+        oIn.setValueState(sErr ? "Error" : "None");
+        oIn.setValueStateText(sErr);
+      },
+
       // Decimals only make sense for DECIMAL: the input is enabled by an
       // expression binding in the view (enabled="{= ${data_type} === 'DECIMAL' }");
       // here we clear any leftover decimals when switching to another type so
@@ -459,6 +533,9 @@ sap.ui.define(
         var oCtx = this.getView().getBindingContext();
         var sType = oSel.getSelectedKey() || (oCtx && oCtx.getProperty("data_type")) || "";
         oIn.setEnabled(sType === "DECIMAL");
+        // Decimals sits beside Length, and only for the Decimal data type
+        var oVbDec = this.byId("vbDecimals");
+        if (oVbDec) { oVbDec.setVisible(sType === "DECIMAL"); }
         this._syncValidationRules();
         this._syncValueHelp();
       },
@@ -543,25 +620,98 @@ sap.ui.define(
         this._syncValidationRules();
       },
 
+      _isGrid: function () {
+        var oCtx = this.getView().getBindingContext();
+        return !!(oCtx && oCtx.getProperty("grid") === true);
+      },
+
       _syncValueHelp: function () {
         this._refreshVtPreview();
+        // Display Type box: "Grid" stands for the field's grid flag
+        var oCtxK = this.getView().getBindingContext();
+        if (oCtxK) {
+          this._oViewModel.setProperty("/displayKey",
+            oCtxK.getProperty("grid") === true ? "GRID" : (oCtxK.getProperty("display_type") || ""));
+        }
         var oSel = this.byId("selDisplayType");
         var oVb = this.byId("vbValueTable");
         var oPn = this.byId("pnlValueTablePreview");
         if (!oSel || !oVb) { return; }
         var oCtx = this.getView().getBindingContext();
         var sType = oSel.getSelectedKey() || (oCtx && oCtx.getProperty("display_type")) || "";
-        var bShow = sType === "SEARCH_HELP";
+        var bShow = sType === "SEARCH_HELP" && !this._isGrid();
         oVb.setVisible(bShow);
         if (oPn) { oPn.setVisible(bShow); }
       },
 
       onDisplayTypeChange: function () {
+        var bGridSel = this.byId("selDisplayType").getSelectedKey() === "GRID";
+        var oCtx0 = this.getView().getBindingContext();
+        // A field that is not a grid yet may still carry grid columns from an earlier setup.
+        // Switching it to Grid must start empty, so the old ones are removed (after asking).
+        if (bGridSel && oCtx0 && !this._oViewModel.getProperty("/isNew") && oCtx0.getProperty("grid") !== true) {
+          var sFieldId = oCtx0.getProperty("field_id");
+          this._staleGridColumns(sFieldId).then(function (aCtx) {
+            if (!aCtx.length) { this._applyDisplayType(); return; }
+            MessageBox.confirm(
+              "This field still has " + aCtx.length + " grid column(s) from an earlier setup. " +
+              "Switching to Grid removes them so you start with an empty grid. Continue?", {
+                title: "Remove old grid columns",
+                onClose: function (sAction) {
+                  if (sAction !== MessageBox.Action.OK) {
+                    // keep the previous display type
+                    this._oViewModel.setProperty("/displayKey", oCtx0.getProperty("display_type") || "");
+                    return;
+                  }
+                  this._purgeGridColumns(sFieldId, aCtx).then(function () { this._applyDisplayType(); }.bind(this));
+                }.bind(this)
+              });
+          }.bind(this));
+          return;
+        }
+        this._applyDisplayType();
+      },
+
+      _staleGridColumns: function (sFieldId) {
+        return this.getView().getModel()
+          .bindList("/GridColumns", null, [], [new Filter("field_field_id", FilterOperator.EQ, sFieldId)],
+            { $select: "column_name", $$groupId: "$direct" })
+          .requestContexts(0, 1000)
+          .catch(function () { return []; });
+      },
+
+      _purgeGridColumns: function (sFieldId, aCtx) {
+        var oModel = this.getView().getModel();
+        var aNames = aCtx.map(function (c) { return c.getProperty("column_name"); });
+        return Promise.all(aCtx.map(function (c) { return c.delete("purgeGrid"); }).concat([oModel.submitBatch("purgeGrid")]))
+          .then(function () {
+            return aNames.reduce(function (p, n) {
+              return p.then(function () { return this._saveGridColOptions(sFieldId, n, []); }.bind(this));
+            }.bind(this), Promise.resolve());
+          }.bind(this))
+          .then(function () {
+            var oT = this.byId("gridColumnsTable");
+            var oB = oT && oT.getBinding("items");
+            if (oB) { oB.refresh(); }
+            this._loadGridColumnCount();
+          }.bind(this))
+          .catch(function (e) {
+            MessageBox.error("Could not remove the old grid columns: " + ((e && e.message) || "Unknown error"));
+          });
+      },
+
+      _applyDisplayType: function () {
         var sType = this.byId("selDisplayType").getSelectedKey();
-        // clearing the box must reach the record too, or the extra tab stays
+        var bGridSel = sType === "GRID";
+        // "Grid" sets the field's grid flag; any other choice is the display type itself
         var oCtxDt = this.getView().getBindingContext();
-        if (oCtxDt && (oCtxDt.getProperty("display_type") || "") !== sType) {
-          oCtxDt.setProperty("display_type", sType);
+        if (oCtxDt) {
+          if ((oCtxDt.getProperty("grid") === true) !== bGridSel) { oCtxDt.setProperty("grid", bGridSel); }
+          if (!bGridSel && (oCtxDt.getProperty("display_type") || "") !== sType) {
+            oCtxDt.setProperty("display_type", sType);
+          } else if (bGridSel && !oCtxDt.getProperty("display_type")) {
+            oCtxDt.setProperty("display_type", "INPUT");   // not null; unused while the field is a grid
+          }
         }
         if (sType !== "SEARCH_HELP") {
           // drop any previously chosen value table so a stale link is not saved
@@ -575,7 +725,8 @@ sap.ui.define(
         this._syncValueHelp();
         // the extra tab belongs to the chosen display type; leave a tab that just vanished
         var sTab = this._oViewModel.getProperty("/selectedTab");
-        if ((sTab === "dropdown" && sType !== "DROPDOWN") || (sTab === "valuehelp" && sType !== "SEARCH_HELP")) {
+        if ((sTab === "dropdown" && sType !== "DROPDOWN") || (sTab === "valuehelp" && sType !== "SEARCH_HELP") ||
+            (sTab === "gridcolumns" && !bGridSel)) {
           this._oViewModel.setProperty("/selectedTab", "general");
           this.byId("detailTabs").setSelectedKey("general");
         }
@@ -654,7 +805,7 @@ sap.ui.define(
       _saveDataEntry: function (sFieldId) {
         var oModel = this.getView().getModel();
         var oDd = this.getView().getModel("dd");
-        var bGrid = this.byId("swGrid").getState();
+        var bGrid = this._isGrid();
         var sType = this.byId("selDisplayType").getSelectedKey();
         var aOpts = (!bGrid && sType === "DROPDOWN") ? oDd.getProperty("/options") : [];
         var aFilter = [new Filter("field_field_id", FilterOperator.EQ, sFieldId)];
@@ -699,14 +850,14 @@ sap.ui.define(
       // bFromUser: the user just changed data type / display type, so defaults
       // may be applied. When the dialog is only being filled (false) the
       // stored values are kept and only the visibility is updated.
-      _syncGridDialog: function (bFromUser) {
+      _syncGridDialog: function (bFromUser, bDspPicked) {
         var oD = this._oGridColumnDialog;
         if (!oD) { return; }
         var sType = oD._oDataType.getSelectedKey();
         var sDsp  = oD._oDisplayType.getSelectedKey();
 
         // --- display type defaults that follow the data type ---------------
-        if (bFromUser) {
+        if (bFromUser && !bDspPicked) {
           if (sType === "DATE" && (!sDsp || sDsp === "INPUT" || sDsp === "CHECKBOX")) { sDsp = "DATEPICKER"; }
           else if (sType === "BOOLEAN") { sDsp = "CHECKBOX"; }
           else if (sType && sType !== "DATE" && (sDsp === "DATEPICKER" || (sType !== "BOOLEAN" && sDsp === "CHECKBOX"))) { sDsp = "INPUT"; }
@@ -715,8 +866,10 @@ sap.ui.define(
         }
 
         // --- length / decimals ------------------------------------------------
-        var bLen = sType === "STRING" || sType === "INTEGER" || sType === "DECIMAL" || sType === "DATE";
+        var bLen = !sType || sType === "STRING" || sType === "INTEGER" || sType === "DECIMAL" || sType === "DATE";   // shown from the start
         var bDec = sType === "DECIMAL";
+        oD._oLenBox.setVisible(bLen);
+        oD._oDecBox.setVisible(bDec);
         oD._oLengthLabel.setVisible(bLen);
         oD._oLengthInput.setVisible(bLen);
         oD._oLengthInput.setEditable(sType !== "DATE");     // a date is always 8
@@ -729,12 +882,20 @@ sap.ui.define(
         oD._sPrevGridType = sType;
 
         // --- value table + source fields only for lists ------------------------
-        var bList = sDsp === "SEARCH_HELP" || sDsp === "DROPDOWN";
-        [oD._oValueTableLabel, oD._oValueTable, oD._oSourceTableLabel, oD._oSourceTable,
-         oD._oSourceFieldLabel, oD._oSourceField].forEach(function (o) { o.setVisible(bList); });
+        var bList = sDsp === "SEARCH_HELP";
+        [oD._oValueTableLabel, oD._oValueTable].forEach(function (o) { o.setVisible(bList); });
+        var bSh = sDsp === "SEARCH_HELP";
+        // a Dropdown column carries its own key / description values
+        oD._oOptBox.setVisible(sDsp === "DROPDOWN");
+        if (sDsp === "DROPDOWN" && (bFromUser || bDspPicked) && !oD._oOptModel.getProperty("/options").length) {
+          oD._oOptModel.setProperty("/options", [{ key: "", text: "" }]);
+        }
+        [oD._oRefLabel, oD._oRefText, oD._oSapLabel, oD._oSapText].forEach(function (o) { o.setVisible(bSh); });
+        oD._oShBox.setVisible(bSh);
+        this._updateGridSearchHelpInfo();
         oD._oValueTableLabel.setRequired(bList);
         if (!bList) {
-          oD._oValueTable.setSelectedKey("");
+          this._setGridSearchHelp("");
           oD._oSourceTable.setValue("");
           oD._oSourceField.setValue("");
         }
@@ -753,6 +914,35 @@ sap.ui.define(
             .filter(function (r) { return r.key === sRule; })[0];
           if (oRule && !this._ruleFits(oRule.fn, sType)) { oD._oValidation.setSelectedKey(""); }
         }
+      },
+
+      // Reference Data Table / SAP Reference Table of the search help chosen in the Add Grid Column dialog
+      _updateGridSearchHelpInfo: function () {
+        var oD = this._oGridColumnDialog;
+        if (!oD) { return; }
+        var sId = oD._oValueTable.getSelectedKey();
+        var fnSet = function (sRef, sSap) { oD._oRefText.setText(sRef || "\u2014"); oD._oSapText.setText(sSap || "\u2014"); };
+        fnSet("", "");
+        if (!sId) { return; }
+        var oB = this.getView().getModel().bindContext("/SearchHelps('" + sId + "')", null,
+          { $expand: "value_table($select=value_table_id,description,backend_table)", $$groupId: "$direct" });
+        oB.requestObject().then(function (o) {
+          if (oD._oValueTable.getSelectedKey() !== sId) { return; }   // changed meanwhile
+          var v = o && o.value_table;
+          fnSet(v ? v.value_table_id + (v.description ? " \u2014 " + v.description : "") : "", v && v.backend_table);
+        }).catch(function () { /* details stay as dashes */ });
+      },
+
+      // Active tick in the Grid Columns table: saved straight away (no need to open the row)
+      onGridColActiveToggle: function () {
+        if (this._oViewModel.getProperty("/isNew")) { return; }     // staged columns are written with the field
+        var oModel = this.getOwnerComponent().getModel();
+        oModel.submitBatch("gridColumnsUpdate")
+          .then(function () { MessageToast.show("Grid column updated."); })
+          .catch(function (e) {
+            try { oModel.resetChanges("gridColumnsUpdate"); } catch (x) { /* nothing pending */ }
+            MessageBox.error("Could not update grid column: " + ((e && e.message) || "Unknown error"));
+          });
       },
 
       onGridSwitchChange: function (oEvent) {
@@ -855,7 +1045,7 @@ sap.ui.define(
               var rf = f.ref_field;
               return {
                 position: f.position, technical_name: f.technical_name, description: f.description || "",
-                imp: f.is_import ? "Yes" : "No", exp: f.is_export ? "Yes" : "No",
+                imp: !!f.is_import, exp: !!f.is_export,
                 ref: rf ? (rf.technical_name || rf.field_id) + (rf.description ? " \u2014 " + rf.description : "") : "\u2014"
               };
             })
@@ -951,7 +1141,8 @@ sap.ui.define(
             new Item({ key: "OPTIONAL", text: "Optional" }),
             new Item({ key: "SUPPRESS", text: "Suppress" })
           ] });
-          var oSeq = new Input({ type: "Number", value: "10", width: "100%" });
+          // not shown: the next free sequence is assigned automatically
+          var oSeq = new Input({ type: "Number", value: "10" });
           this._oUsageDlg = new Dialog({
             title: "Assign Field to BP Role",
             contentWidth: "28rem",
@@ -959,8 +1150,7 @@ sap.ui.define(
               editable: true, layout: "ResponsiveGridLayout",
               content: [
                 new Label({ text: "BP Role", required: true }), oRole,
-                new Label({ text: "Field Status" }), oStatus,
-                new Label({ text: "Sequence" }), oSeq
+                new Label({ text: "Field Status" }), oStatus
               ]
             }),
             beginButton: new Button({ text: "Add", type: "Emphasized",
@@ -1129,6 +1319,14 @@ sap.ui.define(
         var sTechName = this.byId("inTechnicalName").getValue().trim().toUpperCase();
         var sDesc = this.byId("inDescription").getValue().trim();
 
+        // The Master Data Type decides the Field ID prefix; it is picked once, when the field is created.
+        if (this._oViewModel.getProperty("/isNew")) {
+          var oCtxM = this.getView().getBindingContext();
+          if (!oCtxM || !oCtxM.getProperty("master_data_type_master_data_type_id")) {
+            MessageBox.error("Master Data Type is required.");
+            return;
+          }
+        }
         if (!sTechName) {
           MessageBox.error("Technical Name is required.");
           return;
@@ -1136,6 +1334,19 @@ sap.ui.define(
         if (!sDesc) {
           MessageBox.error("Description is required.");
           return;
+        }
+
+        // Decimals must be a sensible number for the Length
+        if (this._currentDataType() === "DECIMAL") {
+          var sDecErr = this._decimalsError();
+          if (sDecErr) {
+            this.byId("inDecimals").setValueState("Error");
+            this.byId("inDecimals").setValueStateText(sDecErr);
+            MessageBox.error(sDecErr);
+            this._oViewModel.setProperty("/selectedTab", "general");
+            this.byId("detailTabs").setSelectedKey("general");
+            return;
+          }
         }
 
         // The validation rule must fit the data type (no date check on a decimal).
@@ -1160,8 +1371,8 @@ sap.ui.define(
         // once the field is maintained as a grid — the Data Entry tab is hidden
         // in that case (see visible="{= !${grid} }" in the view) and each grid
         // column carries its own display_type/value_table instead.
-        var bGrid = this.byId("swGrid").getState();
-        var sDisplayType = this.byId("selDisplayType").getSelectedKey();
+        var bGrid = this._isGrid();
+        var sDisplayType = this._isGrid() ? "GRID" : this.byId("selDisplayType").getSelectedKey();
         var sValueTable  = this.byId("selValueTable").getSelectedKey();
         if (!bGrid && sDisplayType === "SEARCH_HELP" && !sValueTable) {
           MessageBox.error("A Search Help is required when Display Type is Search Help. Select one on the Search Help tab before saving.");
@@ -1520,7 +1731,35 @@ sap.ui.define(
       // field's rows via the parent context, so it's cheap to load
       // up front the same way Users/Scope are on Release Code.
 
+      // Reference Table column of the Grid Columns tables: only shown while at
+      // least one column is a Search Help column.
+      _refreshGridRefColumn: function () {
+        ["gridColumnsTable", "gridColumnsPendingTable"].forEach(function (sId) {
+          var oT = this.byId(sId);
+          if (!oT) { return; }
+          var bSh = oT.getItems().some(function (oItem) {
+            var oC = oItem.getBindingContext() || oItem.getBindingContext("pendCols");
+            return !!oC && oC.getProperty("display_type") === "SEARCH_HELP";
+          });
+          var oCol = oT.getColumns()[4];
+          if (oCol) { oCol.setVisible(bSh); }
+        }.bind(this));
+      },
+      onGridTableUpdated: function () { this._refreshGridRefColumn(); },
+
+      // Active / Inactive status cell (same look as the Fields list); a click flips it while editing
+      formatGridColStatusText: function (vActive) { return this._isGridColActive(vActive) ? "Active" : "Inactive"; },
+      formatGridColStatusState: function (vActive) { return this._isGridColActive(vActive) ? "Success" : "Error"; },
+      onGridColStatusPress: function (oEvent) {
+        var oSrc = oEvent.getSource();
+        var oCtx = oSrc.getBindingContext() || oSrc.getBindingContext("pendCols");
+        if (!oCtx) { return; }
+        oCtx.setProperty("active", !this._isGridColActive(oCtx.getProperty("active")));
+        this.onGridColActiveToggle();
+      },
+
       _loadGridColumnCount: function () {
+        setTimeout(this._refreshGridRefColumn.bind(this), 300);
         if (this._oViewModel.getProperty("/isNew")) {
           this._oViewModel.setProperty("/gridColumnCount",
             String(this.getView().getModel("pendCols").getProperty("/items").length));
@@ -1612,8 +1851,7 @@ sap.ui.define(
       _savePendingGridColumns: function (sFieldId) {
         var oM = this.getView().getModel("pendCols");
         var aItems = oM.getProperty("/items") || [];
-        var oSw = this.byId("swGrid");
-        if (!aItems.length || (oSw && !oSw.getState())) { return Promise.resolve(); }
+        if (!aItems.length || !this._isGrid()) { return Promise.resolve(); }
         var oModel = this.getView().getModel();
         var oLB = oModel.bindList("/GridColumns", null, [], [], { $$updateGroupId: "gridColsCreate" });
         aItems.forEach(function (o) {
@@ -1633,6 +1871,13 @@ sap.ui.define(
           });
         });
         return oModel.submitBatch("gridColsCreate").then(function () {
+          // dropdown values of the new columns
+          return aItems.reduce(function (p, o) {
+            return (o.options && o.options.length)
+              ? p.then(function () { return this._saveGridColOptions(sFieldId, o.column_name, o.options); }.bind(this))
+              : p;
+          }.bind(this), Promise.resolve());
+        }.bind(this)).then(function () {
           oM.setProperty("/items", []);
           MessageToast.show(aItems.length + " grid column(s) saved.");
         }).catch(function (e) {
@@ -1663,10 +1908,10 @@ sap.ui.define(
         if (!this._oGridColumnDialog) {
           var oNameInput   = new Input({ placeholder: "e.g. AMOUNT, CURRENCY", maxLength: 40 });
           var oDescInput   = new Input({ placeholder: "Display label" });
-          var oDataType    = new SearchComboBox({
-            width: "100%",
+          var oDataType    = new Select({
+            width: "100%", forceSelection: false,
             items: { path: "lookups>/dataTypes", template: new Item({ key: "{lookups>key}", text: "{lookups>text}" }) },
-            selectionChange: function () { this._onGridDataTypeChange(true); }.bind(this)
+            change: function () { this._onGridDataTypeChange(true); }.bind(this)
           });
           var oLengthLabel   = new Label({ text: "Length" });
           var oLengthInput   = new Input({ placeholder: "Max length", liveChange: function (oEv) { var o = oEv.getSource(), v = o.getValue(), c = v.replace(/\D/g, ""); if (c !== v) { o.setValue(c); } } });
@@ -1675,12 +1920,18 @@ sap.ui.define(
           var oValueTableLabel = new Label({ text: "Search Help" });
           var oValueTable    = new SearchComboBox({
             width: "100%",
-            items: { path: "lookups>/searchHelps", template: new Item({ key: "{lookups>key}", text: "{lookups>text}" }) }
+            items: { path: "lookups>/searchHelpsList", template: new Item({ key: "{lookups>key}", text: "{lookups>text}" }) },
+            selectionChange: function () { this._updateGridSearchHelpInfo(); }.bind(this)
           });
-          var oDisplayType  = new SearchComboBox({
-            width: "100%",
+          // read-only details of the chosen search help (Search Help display type only)
+          var oRefLabel = new Label({ text: "Reference Data Table" });
+          var oRefText  = new Text({ text: "\u2014" });
+          var oSapLabel = new Label({ text: "SAP Reference Table" });
+          var oSapText  = new Text({ text: "\u2014" });
+          var oDisplayType  = new Select({
+            width: "100%", forceSelection: false,
             items: { path: "lookups>/displayTypes", template: new Item({ key: "{lookups>key}", text: "{lookups>text}" }) },
-            selectionChange: function () { this._syncGridDialog(true); }.bind(this)
+            change: function () { this._syncGridDialog(true, true); }.bind(this)
           });
           var oValidation   = new SearchComboBox({
             width: "100%",
@@ -1692,26 +1943,93 @@ sap.ui.define(
           var oSourceField = new Input({ placeholder: "Source SAP field (optional)" });
           var oActiveSwitch = new Switch({ state: true });
 
+          // key / description values of a Dropdown column (same idea as the Dropdown tab)
+          var oOptModel = new JSONModel({ options: [] });
+          var oOptTable = new Table({
+            fixedLayout: true, noDataText: "No values yet.",
+            columns: [
+              new Column({ width: "11rem", header: new Label({ text: "Key", design: "Bold" }) }),
+              new Column({ header: new Label({ text: "Description", design: "Bold" }) }),
+              new Column({ width: "3rem" })
+            ],
+            items: {
+              path: "gdd>/options",
+              template: new ColumnListItem({ cells: [
+                new Input({ value: "{gdd>key}", maxLength: 60, width: "100%" }),
+                new Input({ value: "{gdd>text}", maxLength: 100, width: "100%" }),
+                new Button({ icon: "sap-icon://decline", type: "Transparent", tooltip: "Remove",
+                  press: function (oEv) {
+                    var oC = oEv.getSource().getBindingContext("gdd");
+                    var iIx = parseInt(oC.getPath().split("/").pop(), 10);
+                    var a = oOptModel.getProperty("/options").slice();
+                    a.splice(iIx, 1);
+                    oOptModel.setProperty("/options", a);
+                  } })
+              ] })
+            }
+          });
+          var oOptBox = new VBox({
+            visible: false, width: "100%",
+            items: [
+              new Toolbar({ style: "Clear", content: [
+                new Title({ text: "Dropdown Values", level: "H5" }),
+                new ToolbarSpacer(),
+                new Button({ text: "Add Value", icon: "sap-icon://add", type: "Transparent",
+                  press: function () {
+                    var a = oOptModel.getProperty("/options").slice();
+                    a.push({ key: "", text: "" });
+                    oOptModel.setProperty("/options", a);
+                  } })
+              ] }),
+              oOptTable
+            ]
+          });
+          oOptBox.addStyleClass("mdmGcOpt");
+
+          // ── Layout: two compact columns; wide parts (search help, dropdown values) span both ──
+          var fnCell = function (aItems, iSpan, bBreak) {
+            var o = new VBox({ items: aItems, width: "100%" });
+            o.setLayoutData(new GridData({ span: "XL" + iSpan + " L" + iSpan + " M" + iSpan + " S12", linebreak: !!bBreak }));
+            return o;
+          };
+          var fnGrow = function (aItems, bGap) {
+            var o = new VBox({ items: aItems });
+            o.setLayoutData(new FlexItemData({ growFactor: 1, baseSize: "0" }));
+            if (bGap) { o.addStyleClass("sapUiSmallMarginBegin"); }
+            return o;
+          };
+          var oLenBox = fnGrow([oLengthLabel, oLengthInput]);
+          var oDecBox = fnGrow([oDecimalsLabel, oDecimalsInput], true);
+          var oShBox = fnCell([
+            oValueTableLabel, oValueTable,
+            new HBox({ width: "100%", items: [fnGrow([oRefLabel, oRefText]), fnGrow([oSapLabel, oSapText], true)] })
+          ], 12);
+          oShBox.setVisible(false);
+          oOptBox.setLayoutData(new GridData({ span: "XL12 L12 M12 S12" }));
+          var oActiveLabel = new Label({ text: "Active" });
+          var oActiveBox = new HBox({ alignItems: "Center", items: [oActiveLabel, oActiveSwitch], visible: false });
+          oActiveBox.setLayoutData(new GridData({ span: "XL12 L12 M12 S12" }));
+          oActiveBox.addStyleClass("mdmGcActive");
+          var oForm = new Grid({
+            defaultSpan: "XL6 L6 M6 S12", hSpacing: 1, vSpacing: 0.5,
+            content: [
+              fnCell([new Label({ text: "Column Name", required: true }), oNameInput], 6),
+              fnCell([new Label({ text: "Description", required: true }), oDescInput], 6),
+              fnCell([new Label({ text: "Data Type", required: true }), oDataType], 6, true),
+              fnCell([new HBox({ width: "100%", items: [oLenBox, oDecBox] })], 6),
+              fnCell([new Label({ text: "Display Type", required: true }), oDisplayType], 6, true),
+              fnCell([new Label({ text: "Validation Rule" }), oValidation], 6),
+              oShBox,
+              oOptBox,
+              oActiveBox
+            ]
+          });
+          this._ensureGridDialogStyle();
+
           this._oGridColumnDialog = new Dialog({
             title: "Add Grid Column",
-            contentWidth: "32rem",
-            content: new SimpleForm({
-              editable: true,
-              layout: "ResponsiveGridLayout",
-              content: [
-                new Label({ text: "Column Name", required: true }), oNameInput,
-                new Label({ text: "Description", required: true }), oDescInput,
-                new Label({ text: "Data Type", required: true }), oDataType,
-                oLengthLabel, oLengthInput,
-                oDecimalsLabel, oDecimalsInput,
-                new Label({ text: "Display Type", required: true }), oDisplayType,
-                oValueTableLabel, oValueTable,
-                new Label({ text: "Validation Rule" }), oValidation,
-                oSourceTableLabel, oSourceTable,
-                oSourceFieldLabel, oSourceField,
-                new Label({ text: "Active" }), oActiveSwitch
-              ]
-            }),
+            contentWidth: "34rem",
+            content: [oForm],
             beginButton: new Button({
               text: "Add",
               type: "Emphasized",
@@ -1751,9 +2069,24 @@ sap.ui.define(
                     return;
                   }
                 }
-                if ((sDisplay === "SEARCH_HELP" || sDisplay === "DROPDOWN") && !oValueTable.getSelectedKey()) {
-                  MessageBox.error("Display Type \"" + sDisplay + "\" requires a Value Table.");
+                if (sDisplay === "SEARCH_HELP" && !oValueTable.getSelectedKey()) {
+                  MessageBox.error("Display Type \"Search Help\" requires a Search Help.");
                   return;
+                }
+                // Dropdown: every value needs a key and a description, keys are unique
+                var aOpts = [];
+                if (sDisplay === "DROPDOWN") {
+                  var aRaw = oOptModel.getProperty("/options") || [];
+                  var mSeen = {};
+                  for (var i = 0; i < aRaw.length; i++) {
+                    var k = (aRaw[i].key || "").trim(), t = (aRaw[i].text || "").trim();
+                    if (!k && !t) { continue; }                 // blank rows are ignored
+                    if (!k || !t) { MessageBox.error("Every dropdown value needs a key and a description."); return; }
+                    if (mSeen[k.toUpperCase()]) { MessageBox.error("Dropdown key \"" + k + "\" is used twice."); return; }
+                    mSeen[k.toUpperCase()] = true;
+                    aOpts.push({ key: k, text: t });
+                  }
+                  if (!aOpts.length) { MessageBox.error("Add at least one dropdown value."); return; }
                 }
                 // Length / decimals must make sense for the data type
                 var sLenTxt = oLengthInput.getValue().trim();
@@ -1812,7 +2145,7 @@ sap.ui.define(
                   length: iLen,
                   decimals: sType === "DECIMAL" ? iDec : null,
                   display_type: sDisplay,
-                  search_help_search_help_id: oValueTable.getSelectedKey() || null,
+                  search_help_search_help_id: sDisplay === "SEARCH_HELP" ? (oValueTable.getSelectedKey() || null) : null,
                   validation_validation_id: oValidation.getSelectedKey() || null,
                   source_table: oSourceTable.getValue().trim() || null,
                   source_field: oSourceField.getValue().trim() || null,
@@ -1820,11 +2153,11 @@ sap.ui.define(
                 };
 
                 if (this._oViewModel.getProperty("/isNew")) {
-                  this._stagePendingColumn(oPayload, oCtxBeingEdited ? oCtxBeingEdited.getProperty("column_name") : null);
+                  this._stagePendingColumn(Object.assign({}, oPayload, { options: aOpts }), oCtxBeingEdited ? oCtxBeingEdited.getProperty("column_name") : null);
                 } else if (!oCtxBeingEdited) {
-                  this._createGridColumn(oPayload);
+                  this._createGridColumn(oPayload, aOpts);
                 } else {
-                  this._updateGridColumn(oCtxBeingEdited, oPayload);
+                  this._updateGridColumn(oCtxBeingEdited, oPayload, aOpts);
                 }
 
                 this._oGridColumnDialog.close();
@@ -1846,11 +2179,24 @@ sap.ui.define(
           this._oGridColumnDialog._oLengthLabel   = oLengthLabel;
           this._oGridColumnDialog._oDecimalsLabel = oDecimalsLabel;
           this._oGridColumnDialog._oValueTableLabel = oValueTableLabel;
+          this._oGridColumnDialog._oRefLabel = oRefLabel;
+          this._oGridColumnDialog._oRefText  = oRefText;
+          this._oGridColumnDialog._oSapLabel = oSapLabel;
+          this._oGridColumnDialog._oSapText  = oSapText;
           this._oGridColumnDialog._oSourceTableLabel = oSourceTableLabel;
           this._oGridColumnDialog._oSourceFieldLabel = oSourceFieldLabel;
           this._oGridColumnDialog._oSourceTable   = oSourceTable;
           this._oGridColumnDialog._oSourceField   = oSourceField;
           this._oGridColumnDialog._oActiveSwitch  = oActiveSwitch;
+          this._oGridColumnDialog._oOptBox = oOptBox;
+          this._oGridColumnDialog._oShBox = oShBox;
+          this._oGridColumnDialog._oLenBox = oLenBox;
+          this._oGridColumnDialog._oDecBox = oDecBox;
+          this._oGridColumnDialog._oActiveBox = oActiveBox;
+          this._oGridColumnDialog._oOptModel = oOptModel;
+          this._oGridColumnDialog.setModel(oOptModel, "gdd");
+          // same compact sizing and font as the rest of the page
+          this._oGridColumnDialog.addStyleClass("sapUiSizeCondensed mdmGridColDialog");
           this.getView().addDependent(this._oGridColumnDialog);
         }
 
@@ -1859,6 +2205,7 @@ sap.ui.define(
 
         if (bEdit) {
           oD.setTitle("Edit Grid Column");
+          oD._oActiveBox.setVisible(false);     // status is changed in the table, not here
           oD.getBeginButton().setText("Save");
           oD._oNameInput.setValue(oExistingCtx.getProperty("column_name"));
           oD._oNameInput.setEditable(false);
@@ -1867,16 +2214,27 @@ sap.ui.define(
           oD._oLengthInput.setValue(oExistingCtx.getProperty("length") || "");
           oD._oDecimalsInput.setValue(oExistingCtx.getProperty("decimals") || "");
           oD._oDisplayType.setSelectedKey(oExistingCtx.getProperty("display_type"));
-          oD._oValueTable.setSelectedKey(oExistingCtx.getProperty("search_help_search_help_id") || "");
+          this._setGridSearchHelp(oExistingCtx.getProperty("search_help_search_help_id") || "");
           oD._oValidation.setSelectedKey(oExistingCtx.getProperty("validation_validation_id") || "");
           oD._oSourceTable.setValue(oExistingCtx.getProperty("source_table") || "");
           oD._oSourceField.setValue(oExistingCtx.getProperty("source_field") || "");
           oD._oActiveSwitch.setState(this._isGridColActive(oExistingCtx.getProperty("active")));
           oD._sPrevGridType = oExistingCtx.getProperty("data_type");
+          oD._oOptModel.setProperty("/options", []);
+          if (oExistingCtx.getProperty("display_type") === "DROPDOWN") {
+            if (this._oViewModel.getProperty("/isNew")) {
+              oD._oOptModel.setProperty("/options", (oExistingCtx.getProperty("options") || []).map(function (o) { return { key: o.key, text: o.text }; }));
+            } else {
+              this._loadGridColOptions(this._gridFieldId(), oExistingCtx.getProperty("column_name")).then(function (a) {
+                oD._oOptModel.setProperty("/options", a);
+              });
+            }
+          }
           this._syncGridDialog(false);
           oD._oDecimalsInput.setValue(oExistingCtx.getProperty("decimals") || "");
         } else {
           oD.setTitle("Add Grid Column");
+          oD._oActiveBox.setVisible(false);     // a new column is always active
           oD.getBeginButton().setText("Add");
           oD._oNameInput.setValue("");
           oD._oNameInput.setEditable(true);
@@ -1885,19 +2243,98 @@ sap.ui.define(
           oD._oLengthInput.setValue("");
           oD._oDecimalsInput.setValue("");
           oD._oDisplayType.setSelectedKey("");
-          oD._oValueTable.setSelectedKey("");
+          this._setGridSearchHelp("");
           oD._oValidation.setSelectedKey("");
           oD._oSourceTable.setValue("");
           oD._oSourceField.setValue("");
           oD._oActiveSwitch.setState(true);
           oD._sPrevGridType = "";
+          oD._oOptModel.setProperty("/options", []);
           this._syncGridDialog(false);
         }
 
         oD.open();
       },
 
-      _createGridColumn: function (oPayload) {
+      // Compact, consistent look of the Add / Edit Grid Column dialog (scoped to that dialog only)
+      _ensureGridDialogStyle: function () {
+        if (document.getElementById("mdmGridColDlgStyle")) { return; }
+        var o = document.createElement("style");
+        o.id = "mdmGridColDlgStyle";
+        o.textContent = [
+          "html body .mdmGridColDialog .sapMDialogScrollCont { padding: 0.25rem 1.25rem 0.75rem !important; }",
+          "html body .mdmGridColDialog .sapMDialogTitle, html body .mdmGridColDialog .sapMDialogTitleGroup .sapMTitle { font-size: 1rem !important; }",
+          "html body .mdmGridColDialog .sapMLabel { display: block; font-size: 0.8125rem !important; font-weight: 600 !important; color: #556b82 !important; padding: 0 0 0.1875rem !important; line-height: 1.125rem !important; }",
+          "html body .mdmGridColDialog .sapMLabelRequired::after, html body .mdmGridColDialog .sapMLabelRequired:before { color: #bb0000; }",
+          "html body .mdmGridColDialog .sapMInputBase { height: 1.875rem !important; min-height: 1.875rem !important; }",
+          "html body .mdmGridColDialog .sapMInputBaseInner { font-size: 0.8125rem !important; height: 1.75rem !important; }",
+          "html body .mdmGridColDialog .sapMSlt { height: 1.875rem !important; min-height: 1.875rem !important; max-width: 100% !important; }",
+          "html body .mdmGridColDialog .sapMSltLabel, html body .mdmGridColDialog .sapMText { font-size: 0.8125rem !important; }",
+          "html body .mdmGridColDialog .sapMSltArrow { height: 1.75rem !important; }",
+          "html body .mdmGridColDialog .sapMBtn .sapMBtnInner { min-height: 1.75rem; }",
+          "html body .mdmGridColDialog .mdmGcActive { margin-top: 0.25rem; }",
+          "html body .mdmGridColDialog .mdmGcActive .sapMLabel { padding: 0 0.75rem 0 0 !important; }",
+          "html body .mdmGridColDialog .mdmGcOpt { border: 1px solid #d9dee5; border-radius: 0.5rem; background: #f7f9fb; padding: 0.375rem 0.75rem 0.5rem; margin-top: 0.25rem; box-sizing: border-box; }",
+          "html body .mdmGridColDialog .mdmGcOpt .sapMTB { background: transparent !important; border: 0 !important; padding: 0 !important; height: 2rem !important; min-height: 0 !important; }",
+          "html body .mdmGridColDialog .mdmGcOpt .sapMTitle { font-size: 0.875rem !important; font-weight: 700 !important; }",
+          "html body .mdmGridColDialog .mdmGcOpt .sapMListTbl { background: transparent !important; }",
+          "html body .mdmGridColDialog .mdmGcOpt .sapMListTbl th { background: transparent !important; padding: 0.125rem 0.25rem !important; height: 1.75rem !important; }",
+          "html body .mdmGridColDialog .mdmGcOpt .sapMListTbl td { padding: 0.125rem 0.25rem !important; border-bottom: 0 !important; }",
+          "html body .mdmGridColDialog .mdmGcOpt .sapMLIB { background: transparent !important; height: 2.25rem !important; border: 0 !important; }"
+        ].join("\n");
+        document.head.appendChild(o);
+      },
+
+      // Sets / clears the Search Help box of the grid dialog ("" = nothing chosen, list stays complete)
+      _setGridSearchHelp: function (sKey) {
+        var o = this._oGridColumnDialog && this._oGridColumnDialog._oValueTable;
+        if (!o) { return; }
+        if (sKey) { o.setSelectedKey(sKey); }
+        else { o.setSelectedItem(null); o.setValue(""); }
+      },
+
+      _gridFieldId: function () {
+        var oCtx = this.getView().getBindingContext();
+        return oCtx ? oCtx.getProperty("field_id") : "";
+      },
+
+      // Dropdown values of one grid column
+      _loadGridColOptions: function (sFieldId, sColumn) {
+        return this.getView().getModel()
+          .bindList("/GridColumnOptions", null, [new Sorter("sequence")], [
+            new Filter("field_field_id", FilterOperator.EQ, sFieldId),
+            new Filter("column_name", FilterOperator.EQ, sColumn)
+          ], { $$groupId: "$direct" })
+          .requestContexts(0, 2000)
+          .then(function (aCtx) {
+            return aCtx.map(function (c) { return { key: c.getProperty("option_key"), text: c.getProperty("option_text") }; });
+          }).catch(function () { return []; });
+      },
+
+      // Replaces what is stored for the column with aOpts (empty = remove all)
+      _saveGridColOptions: function (sFieldId, sColumn, aOpts) {
+        var oModel = this.getView().getModel();
+        var sGrp = "gridColOptions";
+        return oModel.bindList("/GridColumnOptions", null, [], [
+            new Filter("field_field_id", FilterOperator.EQ, sFieldId),
+            new Filter("column_name", FilterOperator.EQ, sColumn)
+          ], { $$groupId: "$direct" }).requestContexts(0, 2000)
+          .then(function (aOld) {
+            if (!aOld.length && !(aOpts || []).length) { return; }
+            var aDone = aOld.map(function (c) { return c.delete(sGrp); });
+            var oLB = oModel.bindList("/GridColumnOptions", null, [], [], { $$updateGroupId: sGrp });
+            (aOpts || []).forEach(function (o, i) {
+              aDone.push(oLB.create({ field_field_id: sFieldId, column_name: sColumn, option_key: o.key, option_text: o.text, sequence: i + 1 }).created());
+            });
+            return Promise.all([oModel.submitBatch(sGrp)].concat(aDone));
+          }).catch(function (e) {
+            try { oModel.resetChanges("gridColOptions"); } catch (x) { /* nothing pending */ }
+            MessageBox.error("The grid column was saved, but its dropdown values could not be saved: " +
+              ((e && e.message) || "Unknown error") + "\nOpen the column and save again.");
+          });
+      },
+
+      _createGridColumn: function (oPayload, aOpts) {
         var oTable = this.byId("gridColumnsTable");
         if (!oTable) { return; }
         var oListBinding = oTable.getBinding("items");
@@ -1912,6 +2349,9 @@ sap.ui.define(
         var oModel = this.getOwnerComponent().getModel();
         oModel.submitBatch("gridColumnsUpdate")
           .then(function () {
+            return this._saveGridColOptions(this._gridFieldId(), oPayload.column_name, aOpts);
+          }.bind(this))
+          .then(function () {
             MessageToast.show("Grid column added.");
             this._loadGridColumnCount();
           }.bind(this))
@@ -1920,7 +2360,7 @@ sap.ui.define(
           });
       },
 
-      _updateGridColumn: function (oCtx, oPayload) {
+      _updateGridColumn: function (oCtx, oPayload, aOpts) {
         Object.keys(oPayload).forEach(function (sKey) {
           if (sKey === "column_name") { return; } // key field, not patchable
           oCtx.setProperty(sKey, oPayload[sKey]);
@@ -1928,6 +2368,9 @@ sap.ui.define(
 
         var oModel = this.getOwnerComponent().getModel();
         oModel.submitBatch("gridColumnsUpdate")
+          .then(function () {
+            return this._saveGridColOptions(this._gridFieldId(), oCtx.getProperty("column_name"), aOpts);
+          }.bind(this))
           .then(function () {
             MessageToast.show("Grid column updated.");
           }.bind(this))
@@ -1947,6 +2390,9 @@ sap.ui.define(
           onClose: function (sAction) {
             if (sAction !== MessageBox.Action.OK) { return; }
             oRowCtx.delete("$auto")
+              .then(function () {
+                return this._saveGridColOptions(this._gridFieldId(), sName, []);
+              }.bind(this))
               .then(function () {
                 MessageToast.show("Grid column deleted.");
                 this._loadGridColumnCount();

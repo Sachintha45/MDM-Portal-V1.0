@@ -41,6 +41,7 @@ service MDMPortalService {
         validation.validation_id   as validation_code  : String
     };
     entity FieldOptions as projection on portal.FieldOption;
+    entity GridColumnOptions as projection on portal.GridColumnOption;
     // ── Value Tables and Search Helps ───────────────────────────────────────
     @cds.redirection.target
     entity ValueTables       as projection on portal.ValueTable;

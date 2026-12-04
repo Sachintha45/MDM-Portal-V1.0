@@ -150,8 +150,8 @@
                         length: 10,
                         parameters: {
                             $count: true,
-                            $expand: 'main_group($expand=master_data_type($select=description)),sub_group',
-                           $select: 'field_id,technical_name,description,data_type,length,display_type,search_help_code,validation_code,active,grid,main_group_group_id,sub_group_group_id,main_group,sub_group'
+                            $expand: 'master_data_type($select=description),main_group($expand=master_data_type($select=description)),sub_group',
+                           $select: 'field_id,technical_name,description,data_type,length,display_type,search_help_code,validation_code,active,grid,master_data_type_master_data_type_id,master_data_type,main_group_group_id,sub_group_group_id,main_group,sub_group'
                         }
                     }"
                     noDataText="{i18n>fieldMaster.noData}"
@@ -273,7 +273,7 @@
                                 <Text text="{= ${length} ? ${length} : '—'}"
                                       wrapping="false"/>
 
-                                <Text text="{= ${main_group/master_data_type/description} ? ${main_group/master_data_type/description} : '—'}"
+                                <Text text="{= ${master_data_type/description} ? ${master_data_type/description} : (${main_group/master_data_type/description} ? ${main_group/master_data_type/description} : '—')}"
                                       wrapping="false"/>
 
                                 <!--
@@ -285,7 +285,8 @@
                                 <Text text="{
                                     parts: [
                                         {path: 'display_type'},
-                                        {path: 'filters>/displayTypeMap'}
+                                        {path: 'filters>/displayTypeMap'},
+                                        {path: 'grid'}
                                     ],
                                     formatter: '.formatDisplayType'
                                 }" wrapping="false"/>

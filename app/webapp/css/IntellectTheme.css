@@ -1276,3 +1276,21 @@ html body .sapMSltPicker .sapMSelectListItem {
 }
 html body .sapMComboBoxBasePicker .sapMLIB .sapMSLITitleOnly,
 html body .sapMComboBoxBasePicker .sapMLIB .sapMSLITitle { line-height: 1.875rem !important; font-size: 0.8125rem !important; }
+
+/* List pages: title and filter labels start on the same left line as the table heading */
+html body .sapMDMFieldMasterPage .sapFDynamicPageTitle { padding-left: 1rem !important; }
+html body .sapMDMFieldMasterPage .sapFDynamicPageHeader .mdmFilterReserve { margin-left: 0 !important; }
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner { width: auto !important; overflow: visible !important; white-space: nowrap !important; }
+/* the standard focus frame stays; the button has enough side padding that it does not touch the icon or text */
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner { padding: 0 0.625rem !important; }
+/* Placeholders: smaller than the typed value, in every view */
+html body .sapMInputBaseInner::placeholder,
+html body .sapMInputBaseInner::-webkit-input-placeholder,
+html body .sapMComboBoxBase .sapMInputBaseInner::placeholder,
+html body .sapMDP .sapMInputBaseInner::placeholder { font-size: 0.75rem !important; }
+
+/* Create BP grid field: label column + table column line up with the form rows */
+html body .mdmGridFieldSection { border-top: none; padding-top: 0; margin-left: 1rem; margin-right: 1rem; }
+html body .mdmGridFieldLabelCol { padding: 0.5rem 0.5rem 0 0; box-sizing: border-box; }
+html body .mdmGridFieldLabelCol .sapMLabel { font-size: 0.875rem; font-weight: 400; text-align: right; white-space: normal; }
+html body .mdmGridFieldBody { padding-left: 0.5rem; box-sizing: border-box; }
