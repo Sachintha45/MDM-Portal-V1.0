@@ -7,7 +7,7 @@
     controllerName="mdm.portal.controller.BPCategoryDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
         <content>
             <VBox>
                 <Bar class="sapMPageHeader">
@@ -86,7 +86,7 @@
                                 <Button text="Assign Field" icon="sap-icon://add" type="Transparent"
                                         press=".onAssignField" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
-                            <Table id="fieldsTable" noDataText="No fields assigned to this category yet."
+                            <Table id="fieldsTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No fields assigned to this category yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{assigned>/items}">
                                 <columns>
@@ -130,7 +130,7 @@
                     </IconTabFilter>
 
                     <!-- TAB 3 - Change Log -->
-                                        <IconTabFilter text="Change Log" key="changelog">
+                                        <IconTabFilter text="Change History" key="changelog">
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Record Information" level="H5"/></Toolbar></headerToolbar><content>

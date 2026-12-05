@@ -1,18 +1,15 @@
 sap.ui.define([
-    "sap/m/OverflowToolbar", "sap/m/ToolbarSpacer", "sap/m/ToolbarSeparator",
-    "sap/m/Text", "sap/m/Label", "sap/m/Select", "sap/m/Button", "sap/ui/core/Item", "sap/ui/core/Element"
-], function (OverflowToolbar, ToolbarSpacer, ToolbarSeparator, Text, Label, Select, Button, Item, Element) {
+    "mdm/portal/util/PagerBar", "sap/ui/core/Element"
+], function (PagerBar, Element) {
     "use strict";
 
     /**
-     * Pager bar for the tables on the detail screens. The bar sits under the table, is
-     * pinned to the bottom of the page (see .mdmPagedPanel in the CSS) and is shown
-     * whether the table has rows or not. Paging is done on the rows the table has loaded.
+     * Pager bar for the tables on the detail screens (same bar as the list screens, see PagerBar).
+     * The bar sits under the table, at the bottom of its card (see .mdmPagedPanel in the CSS),
+     * and is shown whether the table has rows or not. Paging is done on the rows the table has loaded.
      *
      * install(oRouter) attaches a pager to every table listed in TABLES, once its view exists.
      */
-    var SIZES = ["10", "25", "50", "100"];
-
     // view name -> ids of the (read-only list) tables that get a pager
     var TABLES = {
         AccountGroupDetail:    ["fieldsTable"],
@@ -39,21 +36,14 @@ sap.ui.define([
         this._page = 1;
         this._size = 10;
         this._busy = false;
-        this._oRange = new Text({ text: "0–0 of 0" });
-        this._oSize = new Select({
-            width: "5rem", selectedKey: "10",
-            items: SIZES.map(function (n) { return new Item({ key: n, text: n }); }),
-            change: function () { that._size = parseInt(that._oSize.getSelectedKey(), 10) || 10; that._page = 1; that.apply(); }
+        this._pb = PagerBar.create({
+            size: 10,
+            onSize: function (n) { that._size = n; that._page = 1; that.apply(); },
+            onGo: function (w) {
+                that.go(w === "first" ? 1 : w === "prev" ? that._page - 1 : w === "next" ? that._page + 1 : that._pages());
+            }
         });
-        this._oFirst = new Button({ icon: "sap-icon://close-command-field", type: "Transparent", tooltip: "First page", press: function () { that.go(1); } });
-        this._oPrev  = new Button({ icon: "sap-icon://navigation-left-arrow", type: "Transparent", tooltip: "Previous page", press: function () { that.go(that._page - 1); } });
-        this._oText  = new Text({ text: "Page 1 of 1", wrapping: false });
-        this._oNext  = new Button({ icon: "sap-icon://navigation-right-arrow", type: "Transparent", tooltip: "Next page", press: function () { that.go(that._page + 1); } });
-        this._oLast  = new Button({ icon: "sap-icon://open-command-field", type: "Transparent", tooltip: "Last page", press: function () { that.go(that._pages()); } });
-        this._oBar = new OverflowToolbar({
-            content: [this._oRange, new ToolbarSpacer(), new Label({ text: "Rows per page" }), this._oSize, new ToolbarSeparator(),
-                      this._oFirst, this._oPrev, this._oText, this._oNext, this._oLast]
-        }).addStyleClass("mdmPagerBar");
+        this._oBar = this._pb.control;
 
         var oParent = oTable.getParent(), sAgg = oTable.sParentAggregationName;
         if (!oParent || !sAgg) { return; }
@@ -84,10 +74,7 @@ sap.ui.define([
             if (it.getVisible() !== show) { it.setVisible(show); }
         });
         flush();
-        this._oRange.setText(n ? (from + 1) + "–" + Math.min(to, n) + " of " + n : "0–0 of 0");
-        this._oText.setText("Page " + this._page + " of " + pages);
-        this._oFirst.setEnabled(this._page > 1); this._oPrev.setEnabled(this._page > 1);
-        this._oNext.setEnabled(this._page < pages); this._oLast.setEnabled(this._page < pages);
+        this._pb.setState({ page: this._page, pages: pages, size: this._size, total: n });
     };
 
     return {

@@ -59,6 +59,8 @@ type DataType               : String(20) @assert.range enum { STRING; INTEGER; D
 type FieldStatus            : String(10) @assert.range enum { REQUIRED; OPTIONAL; SUPPRESS; };
 type ActiveStatus           : String(10) @assert.range enum { ACTIVE; INACTIVE; };
 type TriggerOn              : String(10) @assert.range enum { FIELD; SAVE; };
+type ValidationMode         : String(10) @assert.range enum { RULE; SAP; };
+type MessageType            : String(15) @assert.range enum { INFORMATION; WARNING; ERROR; };
 type AccountType            : String(10) @assert.range enum { CUSTOMER; VENDOR; };
 type AccountScope           : String(10) @assert.range enum { CUSTOMER; VENDOR; BOTH; };
 type AssignmentMode         : String(10) @assert.range enum { INTERNAL; EXTERNAL; };
@@ -193,6 +195,12 @@ entity FieldMaster : managed {
         search_help     : Association to SearchHelp;
         display_type    : DisplayType  not null;
         validation      : Association to ValidationRule;
+        // Validation tab (Field Validation Setup spec): Input fields choose Rule or SAP;
+        // trigger / message type / message are kept on the field itself.
+        validation_mode    : ValidationMode default 'RULE';
+        validation_trigger : TriggerOn      default 'FIELD';
+        message_type       : MessageType    default 'ERROR';
+        message_text       : String(200);
         source_table    : String(40);
         source_field    : String(40);
         active          : Boolean      not null default true;

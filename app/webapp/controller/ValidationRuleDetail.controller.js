@@ -10,10 +10,11 @@ sap.ui.define([
     "sap/m/Button",
     "sap/m/List",
     "sap/m/SearchField",
-    "sap/m/StandardListItem"
+    "sap/m/StandardListItem",
+    "mdm/portal/util/ChangeHistory"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, Dialog, Button, List, SearchField, StandardListItem
+    MessageToast, MessageBox, Dialog, Button, List, SearchField, StandardListItem, ChangeHistory
 ) {
     "use strict";
 
@@ -21,6 +22,7 @@ sap.ui.define([
 
         // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
+            ChangeHistory.setupModel(this.getView());
             this._oViewModel = new JSONModel({
                 busy        : false,
                 isNew       : false,
@@ -183,6 +185,7 @@ sap.ui.define([
             var sKey = oEvent.getParameter("key");
             this._oViewModel.setProperty("/selectedTab", sKey);
             if (sKey === "usage") { this._loadUsage(); }
+            if (sKey === "history") { ChangeHistory.load(this.getView()); }
         },
 
         // ── Linked Fields tab ────────────────────────────────────────

@@ -19,10 +19,10 @@
         <f:title>
             <f:DynamicPageTitle>
                 <f:heading>
-                    <Title text="Search Help - Maintain Search Helps" level="H2" wrapping="false"/>
+                    <Title text="Search Help - Maintain Search Help" level="H2" wrapping="false"/>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="Search Helps" level="H3" wrapping="false"/>
+                    <Title text="Search Help" level="H3" wrapping="false"/>
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
@@ -34,11 +34,10 @@
                                 press=".onDownload">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
-                        <u:FileUploader id="listUploader" class="mdmUploadBtn" buttonOnly="true" buttonText="Upload Search Helps"
-                                        icon="sap-icon://upload" style="Default" fileType="xlsx,xls,csv" multiple="false"
-                                        sameFilenameAllowed="true" change=".onUploadFile">
-                            <u:layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></u:layoutData>
-                        </u:FileUploader>
+                        <Button id="listUploader" class="mdmUploadBtn" text="Upload Search Helps" icon="sap-icon://upload"
+                                tooltip="Choose Delta or Full Upload, then select the file" press=".onUploadPress">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
                     </OverflowToolbar>
                 </f:actions>
             </f:DynamicPageTitle>
@@ -98,7 +97,7 @@
 
                     <headerToolbar>
                         <OverflowToolbar id="tableToolbar" style="Clear">
-                            <Title id="tableTitle" text="Search Helps" level="H3"/>
+                            <Title id="tableTitle" text="Search Help" level="H3"/>
                             <ToolbarSpacer/>
                             <Button id="bulkActivateBtn" text="Activate" icon="sap-icon://accept"
                                     type="Success" visible="false" press=".onBulkActive">

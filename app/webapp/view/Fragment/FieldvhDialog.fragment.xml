@@ -24,6 +24,7 @@
 
         <content>
             <Table id="fieldVHTable"
+                   class="sapMDMFormalTable mdmCompactRows"
                    width="100%"
                    mode="None"
                    noDataText="No values found."

@@ -210,12 +210,19 @@ sap.ui.define([
         },
 
         // ── Upload Value Tables (header level) ───
-        onUploadFile: function (oEvent) {
-            var oUploader = oEvent.getSource();
-            var oFile = (oEvent.getParameter("files") || [])[0];
-            if (!oFile) { return; }
+        // Upload: first Delta or Full is chosen, then the file dialog opens
+        onUploadPress: function () {
+            ValueTableIO.askUploadType("Upload Reference Data",
+                "Delta: adds new tables and values and updates existing ones. Nothing is deleted.",
+                "Full: the existing entries of the tables in the file are deleted and replaced by the file.",
+                function (bFullChoice) {
+                    ValueTableIO.pickFile(function (oFile) { this._uploadFile(oFile, bFullChoice); }.bind(this));
+                }.bind(this));
+        },
+        _uploadFile: function (oFile, bFullChoice) {
+            var oUploader = { clear: function () {} };
             ValueTableIO.parseCombinedFile(oFile).then(function (aRows) {
-                ValueTableIO.confirmCombinedUpload(aRows, function (bFull) {
+                ValueTableIO.confirmCombinedUpload(aRows, bFullChoice, function (bFull) {
                     this.getView().setBusy(true);
                     ValueTableIO.uploadCombined(this.getOwnerComponent().getModel(), aRows, function (iDone, iAll) {
                         this.getView().setBusyIndicatorDelay(0);

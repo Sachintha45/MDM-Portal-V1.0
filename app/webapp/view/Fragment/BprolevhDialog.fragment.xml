@@ -28,6 +28,7 @@
 
         <content>
             <Table id="roleVHTable"
+                   class="sapMDMFormalTable mdmCompactRows"
                    width="100%"
                    mode="MultiSelect"
                    selectionChange=".onRoleVHSelectionChange"

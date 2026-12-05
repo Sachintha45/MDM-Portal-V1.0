@@ -39,6 +39,12 @@
                 },
                 {
                     "uri": "css/IntellectTheme.css"
+                },
+                {
+                    "uri": "css/SidebarAutoHide.css"
+                },
+                {
+                    "uri": "css/Consistency.css"
                 }
             ]
         },
@@ -100,22 +106,22 @@
                 },
                 {
                     "name": "fieldMaster",
-                    "pattern": "fieldmaster",
+                    "pattern": "fields",
                     "target": "fieldMaster"
                 },
                 {
                     "name": "fieldMasterDetail",
-                    "pattern": "fieldmaster/{fieldId}",
+                    "pattern": "fields/{fieldId}",
                     "target": "fieldMasterDetail"
                 },
                 {
                     "name": "fieldGroups",
-                    "pattern": "fieldgroups",
+                    "pattern": "sections",
                     "target": "fieldGroups"
                 },
                 {
                     "name": "fieldGroupDetail",
-                    "pattern": "fieldgroups/{groupId}",
+                    "pattern": "sections/{groupId}",
                     "target": "fieldGroupDetail"
                 },
                 {

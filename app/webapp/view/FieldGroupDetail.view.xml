@@ -9,7 +9,7 @@
     controllerName="mdm.portal.controller.FieldGroupDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
 
         <content>
             <!-- ── Shell-style top bar with breadcrumb ──────────────── -->
@@ -21,7 +21,7 @@
                                      separatorStyle="Slash"
                                      class="sapUiTinyMarginBegin">
                             <Link text="Screen Setup" press=".onNavBack"/>
-                            <Link text="{i18n>breadcrumb.fieldGroups}"  press=".onNavBack"/>
+                            <Link text="Section"  press=".onNavBack"/>
                             <!-- current item rendered as plain text by control -->
                         </Breadcrumbs>
                     </contentLeft>
@@ -97,21 +97,6 @@
                                                liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
 
-                                    <!-- Icon -->
-                                    <VBox>
-                                        <Label text="{i18n>lbl.icon}" labelFor="inIcon"/>
-                                        <HBox alignItems="Center">
-                                            <core:Icon id="iconPreview" src="{path: 'icon', mode: 'OneWay', formatter: '.formatIcon'}"
-                                                       size="1.5rem" color="Default"
-                                                       class="sapUiSmallMarginEnd"/>
-                                            <Input id="inIcon"
-                                                   value="{icon}"
-                                                   placeholder="sap-icon://building"
-                                                   width="100%"
-                                                   liveChange=".onIconLiveChange" editable="{view>/editMode}"/>
-                                        </HBox>
-                                    </VBox>
-
                                     <!-- Parent Group -->
                                     <VBox>
                                         <Label text="{i18n>filter.parentGroup}" labelFor="selParentGroup"/>
@@ -123,29 +108,18 @@
                         
                                     </VBox>
 
-                                    <!-- Sequence -->
+                                    <!-- Active (next to Parent Group) -->
                                     <VBox>
-                                        <Label text="{i18n>lbl.sequence}" required="true" labelFor="inSequence"/>
-                                        <Input id="inSequence"
-                                               value="{sequence}"
-                                               type="Number"
-                                               placeholder="e.g. 1"
-                                               liveChange=".onFieldChange" editable="{view>/editMode}"/>
+                                        <Label text="{i18n>lbl.active}" labelFor="swActive"/>
+                                        <Switch id="swActive"
+                                                state="{active}"
+                                                customTextOn="Yes"
+                                                customTextOff="No"
+                                                change=".onFieldChange" enabled="{view>/editMode}"/>
                                     </VBox>
 
                                 </l:content>
                             </l:Grid>
-
-                            <!-- Active switch -->
-                            <HBox alignItems="Center" class="sapUiSmallMarginTop">
-                                <Label text="{i18n>lbl.active}" labelFor="swActive"
-                                       class="sapUiSmallMarginEnd" width="8rem"/>
-                                <Switch id="swActive"
-                                        state="{active}"
-                                        customTextOn="Yes"
-                                        customTextOff="No"
-                                        change=".onFieldChange" enabled="{view>/editMode}"/>
-                            </HBox>
 
                         </content></Panel>
 </VBox>
@@ -153,6 +127,7 @@
 
                     <!-- ── TAB 2 · Sub Groups ── -->
                     <IconTabFilter id="tabSubGroups" text="{i18n>tab.subGroups}" key="subGroups"
+                                   visible="{= !${view>/isSub} }"
                                    count="{view>/subGroupCount}">
                         <VBox>
                             
@@ -164,7 +139,7 @@
                                         enabled="{= !${view>/isNew}}" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
 
-                            <Table id="subGroupTable"
+                            <Table id="subGroupTable" class="sapMDMFormalTable mdmCompactRows"
                                    noDataText="{= ${view>/isNew} ? 'Save the group first to add sub-groups.' : 'No sub-groups defined yet.'}"
                                    fixedLayout="true"
                                    alternateRowColors="true"
@@ -224,7 +199,7 @@
                                         enabled="{= !${view>/isNew} }" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
 
-                            <Table id="fieldsTable"
+                            <Table id="fieldsTable" class="sapMDMFormalTable mdmCompactRows"
                                    noDataText="No fields assigned to this group yet."
                                    fixedLayout="true"
                                    alternateRowColors="true"
@@ -282,7 +257,7 @@
                     </IconTabFilter>
 
                     <!-- ── TAB 4 · Change Log ── -->
-                                        <IconTabFilter text="{i18n>tab.changeLog}" key="changelog">
+                                        <IconTabFilter text="Change History" key="changelog">
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="{i18n>lbl.recordInfo}" level="H5"/></Toolbar></headerToolbar><content>
@@ -343,8 +318,6 @@
             <OverflowToolbar>
                 <ToolbarSpacer/>
                 <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
-                <Button id="btnCopy"   text="{i18n>btn.copy}"   icon="sap-icon://copy"
-                        type="Transparent" press=".onCopy" visible="{view>/editMode}"/>
                 <Button id="btnCancel" text="{i18n>btn.cancel}" type="Default" press=".onCancel" visible="{view>/editMode}"/>
                 <Button id="btnSave"   text="{i18n>btn.save}"   type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>

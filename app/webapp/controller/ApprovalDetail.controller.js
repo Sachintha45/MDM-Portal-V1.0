@@ -564,7 +564,7 @@ sap.ui.define([
                         })
                     });
                 })
-            });
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
             return new VBox({
                 class: "sapUiTinyMarginBottom",
@@ -653,7 +653,7 @@ sap.ui.define([
                         new Column({ header: new Label({ text: "Uploaded By", design: "Bold" }), width: "9rem" }),
                         new Column({ header: new Label({ text: "Uploaded On", design: "Bold" }), width: "12rem" })
                     ]
-                });
+                }).addStyleClass("sapMDMFormalTable mdmCompactRows");
                 aAtts.forEach(function (a) {
                     var sSize;
                     if (a.size_bytes < 1024) { sSize = a.size_bytes + " B"; }

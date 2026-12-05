@@ -622,7 +622,7 @@ sap.ui.define([
                                         ]
                                     })
                                 }
-                            })
+                            }).addStyleClass("sapMDMFormalTable mdmCompactRows")
                         ]}).addStyleClass("sapUiSmallMargin")
                     ],
                     endButton: new Button({
@@ -1825,7 +1825,7 @@ sap.ui.define([
                             new Column({ header: new Label({ text: "Action" }), hAlign: "End" })
                         ],
                         items: aRows
-                    })
+                    }).addStyleClass("sapMDMFormalTable mdmCompactRows")
                 ],
                 endButton: new Button({
                     text : "Close",
@@ -1994,7 +1994,7 @@ sap.ui.define([
                         ]
                     })
                 }
-            });
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
             var oIntro = new Text({
                 text: "Attach supporting documents for this request — e.g. company registration, VAT certificate, signed authorisation."
@@ -2666,7 +2666,7 @@ sap.ui.define([
                         ])
                     })
                 }
-            });
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
             var oAddBtn = new Button({
                 text: "Add Row",

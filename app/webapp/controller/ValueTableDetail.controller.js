@@ -156,8 +156,8 @@ sap.ui.define([
         _refreshHeader: function (oData) {
             var sId = oData.value_table_id || "";
             var sDesc = oData.description || "";
-            this.byId("pageTitle").setText(sId ? sId + (sDesc ? " — " + sDesc : "") : "New Value Table");
-            this.byId("pageBreadcrumb").setCurrentLocationText(sId || "New Value Table");
+            this.byId("pageTitle").setText(sId ? sId + (sDesc ? " — " + sDesc : "") : "New Reference Data");
+            this.byId("pageBreadcrumb").setCurrentLocationText(sId || "New Reference Data");
             this._oViewModel.setProperty("/isSap", oData.source === "SAP" && !this._oViewModel.getProperty("/isNew"));
             this._applyNames([oData.field1_tech_name, oData.field2_tech_name, oData.field3_tech_name, oData.field4_tech_name, oData.field5_tech_name], [oData.field1_desc, oData.field2_desc, oData.field3_desc, oData.field4_desc, oData.field5_desc]);
 
@@ -169,10 +169,11 @@ sap.ui.define([
             this.getView().getModel("history").setProperty("/items", aHist);
         },
 
-        // "Field 1 (Company Code)": the description; the technical name only when there is none
+        // Column heading: the description only ("Company Code"); the technical name when there is
+        // no description; "Field 1" while the field has no name yet
         _hdr: function (i, sName, sDesc) {
             sDesc = (sDesc || "").trim();
-            return "Field " + i + (sName ? " (" + (sDesc || sName) + ")" : "");
+            return sName ? (sDesc || sName) : "Field " + i;
         },
 
         // Column headers of the values table follow the technical names; the field table lists name + description

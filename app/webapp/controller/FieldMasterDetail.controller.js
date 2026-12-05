@@ -77,7 +77,7 @@ sap.ui.define(
         this.getView().setModel(new JSONModel({ items: [] }), "pendCols");
         // Dropdown values and Search Help wiring being edited on the detail page
         this.getView().setModel(new JSONModel({ options: [] }), "dd");
-        this.getView().setModel(new JSONModel({ fields: [], valueTable: "", backendTable: "", maxResults: "" }), "shInfo");
+        this.getView().setModel(new JSONModel({ fields: [], valueTable: "", backendTable: "", maxResults: "", inputFields: "" }), "shInfo");
         this._oViewModel = new JSONModel({
           busy: false,
           isNew: false,
@@ -302,7 +302,8 @@ sap.ui.define(
               "field_id", "technical_name", "description", "data_type", "length", "decimals",
               "master_data_type_master_data_type_id", "display_type", "active", "grid", "source_table", "source_field",
               "main_group_group_id", "sub_group_group_id",
-              "search_help_search_help_id", "validation_validation_id"
+              "search_help_search_help_id", "validation_validation_id",
+              "validation_mode", "validation_trigger", "message_type", "message_text"
             ].join(","),
             $expand: [
               "main_group($select=group_id,description)",
@@ -390,6 +391,9 @@ sap.ui.define(
                 length: 10,
                 decimals: null,
                 display_type: sDefaultDisplayType,
+                validation_mode: "RULE",
+                validation_trigger: "FIELD",
+                message_type: "ERROR",
                 active: true,
                 grid: false,
                 source_table: "",
@@ -421,6 +425,9 @@ sap.ui.define(
                 length: 10,
                 decimals: null,
                 display_type: "",
+                validation_mode: "RULE",
+                validation_trigger: "FIELD",
+                message_type: "ERROR",
                 active: true,
                 grid: false,
                 source_table: "",
@@ -615,7 +622,7 @@ sap.ui.define(
         var oVal = this.byId("selValidation");
         if (oVal) { oVal.setSelectedKey(""); }
         var oTrg = this.byId("selTrigger");
-        if (oTrg) { oTrg.setSelectedKey("CHANGE"); }
+        if (oTrg) { oTrg.setSelectedKey("FIELD"); }
         this._clearValidationPreview();
         this._syncValidationRules();
       },
@@ -1025,7 +1032,7 @@ sap.ui.define(
       _updateValueTablePreview: function (sShId) {
         var oInfo = this.getView().getModel("shInfo");
         if (!sShId) {
-          oInfo.setData({ fields: [], valueTable: "\u2014", backendTable: "\u2014", maxResults: "\u2014" });
+          oInfo.setData({ fields: [], valueTable: "\u2014", backendTable: "\u2014", maxResults: "\u2014", inputFields: "\u2014" });
           return;
         }
         this._sShShown = sShId;
@@ -1035,7 +1042,7 @@ sap.ui.define(
           oModel.bindList("/SearchHelpFields", null, [new Sorter("position")],
             [new Filter("search_help_search_help_id", FilterOperator.EQ, sShId)], { $$groupId: "$direct", $expand: "ref_field($select=field_id,technical_name,description)" }).requestContexts(0, 10)
         ]).then(function (r) {
-          if (this._sShShown !== sShId) { return; }
+          if (this._sShShown !== sShId) { return Promise.resolve(); }
           var o = r[0] || {}, vt = o.value_table || {};
           oInfo.setData({
             valueTable: vt.value_table_id ? vt.value_table_id + (vt.description ? " \u2014 " + vt.description : "") : "\u2014",
@@ -1046,10 +1053,29 @@ sap.ui.define(
               return {
                 position: f.position, technical_name: f.technical_name, description: f.description || "",
                 imp: !!f.is_import, exp: !!f.is_export,
-                ref: rf ? (rf.technical_name || rf.field_id) + (rf.description ? " \u2014 " + rf.description : "") : "\u2014"
+                ref: rf ? (rf.technical_name || rf.field_id) : "\u2014"   // technical name, as on the Search Help page
               };
             })
           });
+          // fields whose value narrows the list = the Input Fields shown on the Validation tab
+          var aIn = (oInfo.getProperty("/fields") || []).filter(function (f) { return f.imp; })
+            .map(function (f) { return f.technical_name; });
+          oInfo.setProperty("/inputFields", aIn.length ? aIn.join(", ") : "\u2014");
+
+          // Search helps saved before the reference screen field became mandatory have none stored:
+          // show the screen field of the same technical name from the field list instead.
+          var aMiss = (oInfo.getProperty("/fields") || []).filter(function (f) { return f.ref === "\u2014"; });
+          if (!aMiss.length) { return; }
+          var aFlt = aMiss.map(function (f) { return new Filter("technical_name", FilterOperator.EQ, f.technical_name); });
+          return oModel.bindList("/FieldMasters", null, [], [new Filter({ filters: aFlt, and: false })],
+            { $$groupId: "$direct", $select: "field_id,technical_name" }).requestContexts(0, 200).then(function (aC) {
+            if (this._sShShown !== sShId) { return; }
+            var mHave = {};
+            aC.forEach(function (c) { mHave[(c.getProperty("technical_name") || "").toUpperCase()] = true; });
+            var aAll = oInfo.getProperty("/fields") || [];
+            aAll.forEach(function (f) { if (f.ref === "\u2014" && mHave[(f.technical_name || "").toUpperCase()]) { f.ref = f.technical_name; } });
+            oInfo.setProperty("/fields", aAll);
+          }.bind(this));
         }.bind(this)).catch(function () {});
       },
 
@@ -1363,6 +1389,19 @@ sap.ui.define(
           }
         }
 
+        // Validation tab: keep only what applies to the Display Type —
+        // a Search Help field has no Validation Rule (it is checked against its reference
+        // table), and an Input field set to "Validate via SAP" has none either.
+        if (oCtxV) {
+          var sDispV = this._isGrid() ? "GRID" : (this.byId("selDisplayType").getSelectedKey() || oCtxV.getProperty("display_type"));
+          var sModeV = oCtxV.getProperty("validation_mode") || "RULE";
+          if ((sDispV === "SEARCH_HELP" || (sDispV === "INPUT" && sModeV === "SAP")) && oCtxV.getProperty("validation_validation_id")) {
+            oCtxV.setProperty("validation_validation_id", null);
+          }
+          if (sDispV !== "INPUT" && sModeV !== "RULE") { oCtxV.setProperty("validation_mode", "RULE"); }
+          if (!oCtxV.getProperty("message_type")) { oCtxV.setProperty("message_type", "ERROR"); }
+        }
+
         // A Search Help display type renders a value list — without a
         // Value Table mapped, it would show with nothing to select. Require one
         // before saving so the field is actually usable once created.
@@ -1576,6 +1615,10 @@ sap.ui.define(
               sub_group_group_id: oData.sub_group_group_id,
               search_help_search_help_id: oData.search_help_search_help_id,
               validation_validation_id: oData.validation_validation_id,
+              validation_mode: oData.validation_mode,
+              validation_trigger: oData.validation_trigger,
+              message_type: oData.message_type,
+              message_text: oData.message_text,
             });
             // Keep a reference so the transient list binding is not garbage-collected.
             this._oCreateListBinding = oListBinding;
@@ -1967,7 +2010,7 @@ sap.ui.define(
                   } })
               ] })
             }
-          });
+          }).addStyleClass("sapMDMFormalTable mdmCompactRows");
           var oOptBox = new VBox({
             visible: false, width: "100%",
             items: [

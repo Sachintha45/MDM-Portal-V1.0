@@ -8,11 +8,12 @@ sap.ui.define([
     "sap/m/ActionSheet",
     "sap/m/Button",
     "sap/m/MessageBox",
-    "mdm/portal/util/ColumnSettings"
+    "mdm/portal/util/ColumnSettings",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
     JSONModel, MessageToast, ActionSheet, Button, MessageBox,
-    ColumnSettings
+    ColumnSettings, ListPaging
 ) {
     "use strict";
 
@@ -29,10 +30,6 @@ sap.ui.define([
 
             var oUiModel = new JSONModel({
                 totalFields    : 0,
-                page           : 1,
-                pages          : 1,
-                pageSize       : "10",
-                pageRange      : "",
                 activeFields   : 0,
                 inactiveFields : 0
             });
@@ -62,6 +59,8 @@ sap.ui.define([
                 ]
             });
             this._oColumnSettings.init();
+
+            ListPaging.attach(this, "fieldTable");   // the same pager bar as every other screen
         },
 
         // ── Route matched ────────────────────────────────────────────────
@@ -114,7 +113,6 @@ sap.ui.define([
                         if (oTitle) {
                             oTitle.setText("Fields (" + (iServerCount || 0) + ")");
                         }
-                        this._updatePager(iServerCount || 0);
                     }.bind(this));
                     return; // async path handles the update
                 }
@@ -124,62 +122,6 @@ sap.ui.define([
             this.getView().getModel("ui").setProperty("/totalFields", iCount);
             var oTitle = this.byId("tableTitle");
             if (oTitle) { oTitle.setText("Fields (" + iCount + ")"); }
-        },
-
-        // ── Pagination ───────────────────────────────────────────────────
-        _updatePager: function (iTotal) {
-            var oUi = this.getView().getModel("ui");
-            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 10;
-            var iPages = Math.max(1, Math.ceil(iTotal / iSize));
-            var iPage = Math.min(Math.max(1, oUi.getProperty("/page")), iPages);
-            oUi.setProperty("/pages", iPages);
-            if (iPage !== oUi.getProperty("/page")) {
-                oUi.setProperty("/page", iPage);
-                this._loadPage();
-                return;
-            }
-            var iFrom = iTotal ? (iPage - 1) * iSize + 1 : 0;
-            var iTo = Math.min(iPage * iSize, iTotal);
-            oUi.setProperty("/pageRange", iFrom + "\u2013" + iTo + " of " + iTotal);
-        },
-
-        // Re-read the table for the current page / page size.
-        _loadPage: function () {
-            var oTable = this.byId("fieldTable");
-            var oBinding = oTable.getBinding("items");
-            if (!oBinding) { return; }
-            var oUi = this.getView().getModel("ui");
-            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 10;
-            var oInfo = oTable.getBindingInfo("items");
-            oInfo.startIndex = (oUi.getProperty("/page") - 1) * iSize;
-            oInfo.length = iSize;
-            oTable.removeSelections(true);
-            this.onSelectionChange();
-            oBinding.attachEventOnce("dataReceived", this._updateCount, this);
-            oBinding.refresh();
-        },
-        _goPage: function (iPage) {
-            var oUi = this.getView().getModel("ui");
-            iPage = Math.min(Math.max(1, iPage), oUi.getProperty("/pages"));
-            if (iPage === oUi.getProperty("/page")) { return; }
-            oUi.setProperty("/page", iPage);
-            this._loadPage();
-        },
-        _resetToFirstPage: function () {
-            var oUi = this.getView().getModel("ui");
-            var oInfo = this.byId("fieldTable").getBindingInfo("items");
-            var iSize = parseInt(oUi.getProperty("/pageSize"), 10) || 10;
-            oUi.setProperty("/page", 1);
-            if (oInfo) { oInfo.startIndex = 0; oInfo.length = iSize; }
-        },
-        onPageFirst: function () { this._goPage(1); },
-        onPagePrev : function () { this._goPage(this.getView().getModel("ui").getProperty("/page") - 1); },
-        onPageNext : function () { this._goPage(this.getView().getModel("ui").getProperty("/page") + 1); },
-        onPageLast : function () { this._goPage(this.getView().getModel("ui").getProperty("/pages")); },
-        onPageInput: function (oEvent) { this._goPage(parseInt(oEvent.getParameter("value"), 10) || 1); },
-        onPageSizeChange: function () {
-            this._resetToFirstPage();
-            this._loadPage();
         },
 
         // ── Named formatter for Display Type ─────────────────────────────
@@ -337,7 +279,6 @@ _applyFilters: function () {
     var oBinding = this.byId("fieldTable").getBinding("items");
     if (!oBinding) { return; }
 
-    this._resetToFirstPage();
     oBinding.filter(
         aFilters.length ? [new Filter({ filters: aFilters, and: true })] : []
     );
@@ -350,8 +291,7 @@ _applyFilters: function () {
             if (oA) { oA.setSelectedKey(""); }
             var oBinding = this.byId("fieldTable").getBinding("items");
             if (oBinding) {
-                this._resetToFirstPage();
-                oBinding.filter([]);
+                            oBinding.filter([]);
                 oBinding.attachEventOnce("dataReceived", this._updateCount, this);
             }
         },

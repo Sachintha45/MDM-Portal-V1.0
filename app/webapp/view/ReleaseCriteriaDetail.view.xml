@@ -8,7 +8,7 @@
     controllerName="mdm.portal.controller.ReleaseCriteriaDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
 
         <content>
             <!-- Top bar with breadcrumb -->
@@ -107,7 +107,7 @@
                                 <Button text="Add Value" icon="sap-icon://add" type="Transparent" press=".onAddValue"/>
                             </Toolbar></headerToolbar><content>
                            
-                            <Table id="valuesTable" noDataText="No allowed values defined yet."
+                            <Table id="valuesTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No allowed values defined yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{path: 'values', sorter: {path: 'counter'}, parameters: {$count: true, $$updateGroupId: 'releaseCriteriaValuesUpdate'}}">
                                 <columns>
@@ -169,7 +169,7 @@
                     </IconTabFilter>
 
                     <!-- TAB 4 - Change Log -->
-                    <IconTabFilter text="Change Log" key="changelog">
+                    <IconTabFilter text="Change History" key="changelog">
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change Log" level="H4"/></Toolbar></headerToolbar><content>
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
                             <Title text="Record Info" level="H5" class="sapUiTinyMarginBottom"/>

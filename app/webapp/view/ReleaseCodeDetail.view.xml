@@ -8,7 +8,7 @@
     controllerName="mdm.portal.controller.ReleaseCodeDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
 
         <content>
             <!-- Top bar with breadcrumb -->
@@ -107,7 +107,7 @@
                                 <Button text="Assign User" icon="sap-icon://add" type="Transparent" press=".onAddUser"/>
                             </Toolbar></headerToolbar><content>
                             
-                            <Table id="usersTable" noDataText="No users assigned yet."
+                            <Table id="usersTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No users assigned yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{path: 'users', sorter: {path: 'user_id'}, parameters: {$count: true, $$updateGroupId: 'releaseCodeUsersUpdate'}}">
                                 <columns>
@@ -146,7 +146,7 @@
                                 <Button text="Add" icon="sap-icon://add" type="Transparent" press=".onAddScope"/>
                             </Toolbar></headerToolbar><content>
                             
-                            <Table id="scopeTable" noDataText="No scope defined yet."
+                            <Table id="scopeTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No scope defined yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{path: 'scopes', sorter: {path: 'scope_id'}, parameters: {$count: true, $$updateGroupId: 'releaseCodeScopeUpdate'}}">
                                 <columns>
@@ -207,7 +207,7 @@
                     </IconTabFilter>
 
                     <!-- TAB 5 - Change Log -->
-                    <IconTabFilter text="Change Log" key="changelog">
+                    <IconTabFilter text="Change History" key="changelog">
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Record Info" level="H5"/></Toolbar></headerToolbar><content>

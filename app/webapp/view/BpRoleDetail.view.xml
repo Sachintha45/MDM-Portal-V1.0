@@ -117,7 +117,7 @@
                                 <Button text="Assign Fields" icon="sap-icon://add" type="Emphasized"
                                         press=".onAssignFields" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
-                            <Table id="fieldsTable"
+                            <Table id="fieldsTable" class="sapMDMFormalTable mdmCompactRows"
                                    noDataText="{= ${view>/isNew} ? 'No fields added yet — anything you assign here is saved together with the role.' : 'No fields assigned yet.'}"
                                    fixedLayout="true"
                                    alternateRowColors="false"
@@ -170,7 +170,7 @@
                                 <Button text="Add Prerequisite" icon="sap-icon://add" type="Transparent"
                                         press=".onAddPrereq" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
-                            <Table id="prereqTable"
+                            <Table id="prereqTable" class="sapMDMFormalTable mdmCompactRows"
                                    noDataText="No prerequisite fields defined."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{prereq>/items}">
@@ -213,7 +213,7 @@
                                         press=".onAddPrereqRole" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
                            
-                            <Table id="prereqRolesTable"
+                            <Table id="prereqRolesTable" class="sapMDMFormalTable mdmCompactRows"
                                    noDataText="No prerequisite roles defined."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{prereqroles>/items}">
@@ -247,7 +247,7 @@
                     </IconTabFilter>
 
                     <!-- TAB 5 - Change Log -->
-                                        <IconTabFilter text="Change Log" key="changelog">
+                                        <IconTabFilter text="Change History" key="changelog">
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Record Information" level="H5"/></Toolbar></headerToolbar><content>

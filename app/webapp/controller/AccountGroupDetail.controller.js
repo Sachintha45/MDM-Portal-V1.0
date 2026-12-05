@@ -8,16 +8,18 @@ sap.ui.define([
     "sap/m/MessageBox",
     "mdm/portal/controller/AssignFieldsHelper",
     "mdm/portal/controller/FieldAssignmentEditHelper",
-    "mdm/portal/util/TechnicalName"
+    "mdm/portal/util/TechnicalName",
+    "mdm/portal/util/ChangeHistory"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, AssignFieldsHelper, FieldAssignmentEditHelper, TechnicalName
+    MessageToast, MessageBox, AssignFieldsHelper, FieldAssignmentEditHelper, TechnicalName, ChangeHistory
 ) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.AccountGroupDetail", Object.assign({}, AssignFieldsHelper, FieldAssignmentEditHelper, {
 
         onInit: function () {
+            ChangeHistory.setupModel(this.getView());
             this._oViewModel = new JSONModel({
                 busy       : false,
                 isNew      : false,
@@ -186,6 +188,7 @@ sap.ui.define([
             var sKey = oEvent.getParameter("key");
             this._oViewModel.setProperty("/selectedTab", sKey);
             if (sKey === "fields") { this._loadFields(); }
+            if (sKey === "history") { ChangeHistory.load(this.getView()); }
         },
 
         _groupId: function () {

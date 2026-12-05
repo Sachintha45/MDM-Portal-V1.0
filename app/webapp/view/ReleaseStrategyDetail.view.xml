@@ -8,7 +8,7 @@
     controllerName="mdm.portal.controller.ReleaseStrategyDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
 
         <content>
             <!-- Top bar with breadcrumb -->
@@ -103,7 +103,7 @@
                                 <Button text="Add Criteria" icon="sap-icon://add" type="Transparent" press=".onAddCriteriaValue"/>
                             </Toolbar></headerToolbar><content>
 
-                            <Table id="criteriaValuesTable" noDataText="No criteria values defined yet."
+                            <Table id="criteriaValuesTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No criteria values defined yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{path: 'values', sorter: {path: 'counter'}, parameters: {$count: true, $$updateGroupId: 'releaseStrategyValuesUpdate', $expand: 'characteristic'}}">
                                 <columns>
@@ -142,7 +142,7 @@
                                 <Button text="Add Code" icon="sap-icon://add" type="Transparent" press=".onAddStep"/>
                             </Toolbar></headerToolbar><content>
                           
-                            <Table id="stepsTable" noDataText="No release codes assigned yet."
+                            <Table id="stepsTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No release codes assigned yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{path: 'steps', sorter: {path: 'step_number'}, parameters: {$count: true, $$updateGroupId: 'releaseStrategyStepsUpdate', $expand: 'release_code'}}">
                                 <columns>
@@ -183,7 +183,7 @@
                     </IconTabFilter>
 
                     <!-- TAB 4 - Change Log -->
-                    <IconTabFilter text="Change Log" key="changelog">
+                    <IconTabFilter text="Change History" key="changelog">
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change Log" level="H4"/></Toolbar></headerToolbar><content>
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
                             <Title text="Record Info" level="H5" class="sapUiTinyMarginBottom"/>

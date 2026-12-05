@@ -7,7 +7,7 @@
     controllerName="mdm.portal.controller.AccountGroupDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
         <content>
             <VBox>
                 <Bar class="sapMPageHeader">
@@ -112,7 +112,7 @@
                                 <Button text="Assign Field" icon="sap-icon://add" type="Emphasized"
                                         press=".onAssignFields" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
-                            <Table id="fieldsTable"
+                            <Table id="fieldsTable" class="sapMDMFormalTable mdmCompactRows"
                                    noDataText="{= ${view>/isNew} ? 'No fields added yet — anything you assign here is saved together with the account group.' : 'No additional fields assigned yet.'}"
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{assigned>/items}">
@@ -153,6 +153,29 @@
                     </IconTabFilter>
 
                 </items>
+
+                    <!-- Change History: created / last changed (same on every detail page) -->
+                    <IconTabFilter text="Change History" key="history">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change History" level="H4"/></Toolbar></headerToolbar><content>
+                        <Table id="historyTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No history." fixedLayout="true"
+                               alternateRowColors="true" items="{history>/items}">
+                            <columns>
+                                <Column width="12rem"><Label text="Event" design="Bold"/></Column>
+                                <Column width="14rem"><Label text="By" design="Bold"/></Column>
+                                <Column><Label text="On" design="Bold"/></Column>
+                            </columns>
+                            <items>
+                                <ColumnListItem>
+                                    <cells>
+                                        <Text text="{history>event}"/>
+                                        <Text text="{history>by}"/>
+                                        <Text text="{history>on}"/>
+                                    </cells>
+                                </ColumnListItem>
+                            </items>
+                        </Table>
+                    </content></Panel>
+                    </IconTabFilter>
             </IconTabBar>
         </content>
 

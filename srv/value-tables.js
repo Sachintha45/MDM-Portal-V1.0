@@ -544,8 +544,8 @@ module.exports = function registerValueTables(srv) {
             };
             if (!row.description) { return bad(`Description is mandatory for Field ${i + 1} (${names[i]}).`); }
             if (row.description.length > 40) { return bad(`Description of Field ${i + 1} is longer than 40 characters.`); }
-            if (row.ref_field_field_id && !okRef.has(row.ref_field_field_id)) { return bad(`Reference screen field ${row.ref_field_field_id} does not exist.`); }
-            if (!row.is_import && !row.is_export) { row.ref_field_field_id = null; }   // display column only
+            if (!row.ref_field_field_id) { return bad(`Reference screen field is mandatory for Field ${i + 1} (${names[i]}).`); }
+            if (!okRef.has(row.ref_field_field_id)) { return bad(`Reference screen field ${row.ref_field_field_id} does not exist.`); }
             if (row.is_export) { exports++; }
             rowsOut.push(row);
         }
@@ -668,10 +668,10 @@ module.exports = function registerValueTables(srv) {
                             let hit = [];
                             for (const t of tiers) { hit = screenFields.filter(t); if (hit.length) { break; } }
                             if (hit.length === 1) { row.ref_field_field_id = hit[0].field_id; }
-                            else if (!hit.length) { warns.push({ row: i + 1, message: `Reference screen field ${ref} does not exist; ${names[k]} was saved without a reference.` }); }
+                            else if (!hit.length) { gerr(i, `Reference screen field ${ref} does not exist (${names[k]}).`); }
                             else { gerr(i, `Reference screen field ${ref} is not unique (${hit.map(f => f.field_id).join(', ')}); use the Field ID.`); }
                         }
-                        if (!row.is_import && !row.is_export) { row.ref_field_field_id = null; }
+                        if (!ref) { gerr(i, `Reference screen field is mandatory for ${names[k]}.`); }
                         if (row.is_export) { exports++; }
                         rowsOut.push(row);
                     }

@@ -16,7 +16,7 @@
                         <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
                         <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
                             <Link text="Screen Setup" press=".onNavBack"/>
-                            <Link text="Maintain Fields" press=".onNavBack"/>
+                            <Link text="Maintain Field" press=".onNavBack"/>
                         </Breadcrumbs>
                     </contentLeft>
                 </Bar>
@@ -233,14 +233,29 @@
 </VBox>
                     </IconTabFilter>
 
-                    <!-- ── TAB 4 · Validation ── -->
+                    <!-- ── TAB 4 · Validation ──
+                         What this tab offers depends on the Display Type:
+                           Input        → Validation Rule  or  Validate via SAP
+                           Search Help  → reference table (read-only), no rule
+                           others       → Validation Rule
+                         Every kind carries a message type and a message. -->
                     <IconTabFilter text="{i18n>tab.validation}" key="validation">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            
-<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="{i18n>lbl.validationRule}" level="H4"/></Toolbar></headerToolbar><content>
+
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Validation" level="H4"/></Toolbar></headerToolbar><content>
                             <layout:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <layout:content>
-                                    <VBox>
+                                    <!-- Input only: one of the two ways -->
+                                    <VBox visible="{= ${path:'display_type', targetType:'any'} === 'INPUT' }">
+                                        <Label text="Validation Type"/>
+                                        <Select id="selValMode" width="100%" forceSelection="true"
+                                                selectedKey="{validation_mode}"
+                                                change=".onFieldChange" enabled="{view>/editMode}">
+                                            <core:Item key="RULE" text="Validation Rule"/>
+                                            <core:Item key="SAP"  text="Validate via SAP"/>
+                                        </Select>
+                                    </VBox>
+                                    <VBox visible="{= ${path:'display_type', targetType:'any'} !== 'SEARCH_HELP' &amp;&amp; !(${path:'display_type', targetType:'any'} === 'INPUT' &amp;&amp; ${path:'validation_mode', targetType:'any'} === 'SAP') }">
                                         <Label text="{i18n>lbl.validationRule}"/>
                                         <mdm:SearchComboBox editable="{view>/editMode}" id="selValidation"
                                                 selectedKey="{validation_validation_id}"
@@ -250,20 +265,25 @@
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
                                         </mdm:SearchComboBox>
                                     </VBox>
-                                    <VBox>
+                                    <VBox visible="{= ${path:'display_type', targetType:'any'} !== 'SEARCH_HELP' &amp;&amp; !(${path:'display_type', targetType:'any'} === 'INPUT' &amp;&amp; ${path:'validation_mode', targetType:'any'} === 'SAP') }">
                                         <Label text="{i18n>lbl.trigger}"/>
-                                        <Select id="selTrigger" width="100%"
+                                        <Select id="selTrigger" width="100%" forceSelection="true"
+                                                selectedKey="{validation_trigger}"
                                                 change=".onFieldChange" enabled="{view>/editMode}">
-                                            <core:Item key="CHANGE" text="{i18n>lbl.triggerOnChange}"/>
-                                            <core:Item key="SAVE"   text="{i18n>lbl.triggerOnSave}"/>
-                                            <core:Item key="BOTH"   text="{i18n>lbl.triggerBoth}"/>
+                                            <core:Item key="FIELD" text="{i18n>lbl.triggerOnChange}"/>
+                                            <core:Item key="SAVE"  text="{i18n>lbl.triggerOnSave}"/>
                                         </Select>
                                     </VBox>
                                 </layout:content>
                             </layout:Grid>
 
+                            <!-- Validate via SAP: nothing to pick, only the message below -->
+                            <Text class="sapUiSmallMarginTop"
+                                  visible="{= ${path:'display_type', targetType:'any'} === 'INPUT' &amp;&amp; ${path:'validation_mode', targetType:'any'} === 'SAP' }"
+                                  text="The value is checked by custom ABAP code in SAP on Save and Submit. Only the message type and message are maintained here."/>
+
                             <!-- Validation rule detail panel -->
-                            <Panel headerText="{i18n>lbl.validationPreview}"
+                            <Panel headerText="{i18n>lbl.validationPreview}" visible="{= ${path:'display_type', targetType:'any'} !== 'SEARCH_HELP' &amp;&amp; !(${path:'display_type', targetType:'any'} === 'INPUT' &amp;&amp; ${path:'validation_mode', targetType:'any'} === 'SAP') }"
                                    class="sapUiTinyMarginTop" expandable="false">
                                 <layout:Grid defaultSpan="L4 M4 S12" hSpacing="2">
                                     <layout:content>
@@ -276,7 +296,7 @@
                                             <Text id="valDesc" text="—"/>
                                         </VBox>
                                         <VBox>
-                                            <Label text="{i18n>lbl.errorMessage}"/>
+                                            <Label text="Default Message"/>
                                             <Text id="valErrMsg" text="—"/>
                                         </VBox>
                                         <VBox>
@@ -294,6 +314,50 @@
                                     </layout:content>
                                 </layout:Grid>
                             </Panel>
+
+                            <!-- Search Help: reference table is display only (set on the Search Help tab) -->
+                            <layout:Grid defaultSpan="L6 M6 S12" hSpacing="2"
+                                         visible="{= ${path:'display_type', targetType:'any'} === 'SEARCH_HELP' }">
+                                <layout:content>
+                                    <VBox>
+                                        <Label text="Reference Data Table"/>
+                                        <Text text="{shInfo>/valueTable}" class="sapUiTinyMarginTop"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="SAP Reference Table"/>
+                                        <Text text="{shInfo>/backendTable}" class="sapUiTinyMarginTop"/>
+                                    </VBox>
+                                    <VBox>
+                                        <layoutData><layout:GridData span="L12 M12 S12"/></layoutData>
+                                        <Label text="Input Fields"/>
+                                        <Text text="{shInfo>/inputFields}" class="sapUiTinyMarginTop"/>
+                                    </VBox>
+                                </layout:content>
+                            </layout:Grid>
+                        </content></Panel>
+
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Message" level="H4"/></Toolbar></headerToolbar><content>
+                            <layout:Grid defaultSpan="L6 M6 S12" hSpacing="2">
+                                <layout:content>
+                                    <VBox>
+                                        <Label text="Message Type"/>
+                                        <Select id="selMsgType" width="100%" forceSelection="true"
+                                                selectedKey="{message_type}"
+                                                change=".onFieldChange" enabled="{view>/editMode}">
+                                            <core:Item key="INFORMATION" text="Information"/>
+                                            <core:Item key="WARNING"     text="Warning"/>
+                                            <core:Item key="ERROR"       text="Error"/>
+                                        </Select>
+                                    </VBox>
+                                    <VBox>
+                                        <layoutData><layout:GridData span="L12 M12 S12"/></layoutData>
+                                        <Label text="Message"/>
+                                        <Input id="inMsgText" value="{message_text}" maxLength="200"
+                                               placeholder="e.g. Region is not valid for the selected country."
+                                               liveChange=".onFieldChange" editable="{view>/editMode}"/>
+                                    </VBox>
+                                </layout:content>
+                            </layout:Grid>
                         </content></Panel>
 </VBox>
                     </IconTabFilter>

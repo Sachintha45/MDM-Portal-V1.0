@@ -23,12 +23,19 @@ sap.ui.define([
         },
 
         // ── Upload Search Helps (header and fields in one file) ──
-        onUploadFile: function (oEvent) {
-            var oUploader = oEvent.getSource();
-            var oFile = (oEvent.getParameter("files") || [])[0];
-            if (!oFile) { return; }
+        // Upload: first Delta or Full is chosen, then the file dialog opens
+        onUploadPress: function () {
+            ValueTableIO.askUploadType("Upload Search Helps",
+                "Delta: adds new search helps and updates existing ones. Nothing is deleted.",
+                "Full: search helps of the reference data tables in the file that are not in the file are deleted (unless a screen field uses them).",
+                function (bFullChoice) {
+                    ValueTableIO.pickFile(function (oFile) { this._uploadFile(oFile, bFullChoice); }.bind(this));
+                }.bind(this));
+        },
+        _uploadFile: function (oFile, bFullChoice) {
+            var oUploader = { clear: function () {} };
             ValueTableIO.parseSearchHelpFile(oFile).then(function (aRows) {
-                ValueTableIO.confirmSearchHelpUpload(aRows, function (bFull) {
+                ValueTableIO.confirmSearchHelpUpload(aRows, bFullChoice, function (bFull) {
                     this.getView().setBusy(true);
                     ValueTableIO.uploadSearchHelps(this.getOwnerComponent().getModel(), aRows, bFull)
                         .then(function (oRes) {
@@ -81,7 +88,7 @@ sap.ui.define([
             var oH = oB && oB.getHeaderContext && oB.getHeaderContext();
             if (oH) {
                 oH.requestProperty("$count").then(function (n) {
-                    this.byId("tableTitle").setText("Search Helps (" + (n || 0) + ")");
+                    this.byId("tableTitle").setText("Search Help (" + (n || 0) + ")");
                 }.bind(this));
             }
         },

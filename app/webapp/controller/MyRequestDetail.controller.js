@@ -664,7 +664,7 @@ sap.ui.define([
                         new Column({ header: new Label({ text: "Uploaded By",  design: "Bold" }), width: "9rem"  }),
                         new Column({ header: new Label({ text: "Uploaded On",  design: "Bold" }), width: "12rem" })
                     ]
-                });
+                }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
                 aAtts.forEach(function (a) {
                     // Format file size the same way CreateBP does
@@ -755,7 +755,7 @@ sap.ui.define([
                         })
                     });
                 })
-            });
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
             var oLabel = new Label({
                 text : (oFm.description || fv.field_id) + ":",

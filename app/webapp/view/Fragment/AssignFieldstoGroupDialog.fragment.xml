@@ -22,6 +22,7 @@
 
         <content>
             <Table id="assignFgTable"
+                   class="sapMDMFormalTable mdmCompactRows"
                    mode="MultiSelect"
                    growing="true"
                    growingThreshold="50"

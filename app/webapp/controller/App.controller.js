@@ -27,12 +27,12 @@ sap.ui.define([
         industrySectors: "Master Data Settings \u203a Material \u203a Industry Sectors",
         valueTables: "Screen Setup \u203a Reference Data",
         valueTableDetail: "Screen Setup \u203a Reference Data",
-        searchHelps: "Screen Setup \u203a Search Helps",
-        searchHelpDetail: "Screen Setup \u203a Search Helps",
+        searchHelps: "Screen Setup \u203a Search Help",
+        searchHelpDetail: "Screen Setup \u203a Search Help",
         fieldMaster: "Screen Setup \u203a Fields",
         fieldMasterDetail: "Screen Setup \u203a Fields",
-        fieldGroups: "Screen Setup \u203a Sections",
-        fieldGroupDetail: "Screen Setup \u203a Sections",
+        fieldGroups: "Screen Setup \u203a Section",
+        fieldGroupDetail: "Screen Setup \u203a Section",
         validationRules: "Screen Setup \u203a Data Checks",
         validationRuleDetail: "Screen Setup \u203a Data Checks",
         releaseCodes: "Approval Setup \u203a Approver Levels",
@@ -75,6 +75,8 @@ sap.ui.define([
             this.getOwnerComponent().getRouter()
                 .attachRouteMatched(this._onAnyRouteMatched, this);
  
+            setTimeout(this._initAutoHide.bind(this), 700);
+
             // Correct the content margin after initial render
             setTimeout(function () {
                 this._adjustContentWidth();
@@ -236,9 +238,48 @@ sap.ui.define([
         onHomePress: function () {
             this.getOwnerComponent().getRouter().navTo("home");
         },
+        // ── Auto-hide menu ────────────────────────────────────────────────
+        // The menu rests as a slim icon rail and opens over the page while the
+        // pointer is on it, so the page keeps the full width. The menu button in
+        // the header pins it open (page moves over) / unpins it again.
+        _initAutoHide: function () {
+            var oToolPage = this.byId("toolPage");
+            var oDom = oToolPage && oToolPage.getDomRef();
+            if (!oDom || sap.ui.Device.system.phone || this._bAutoHideReady) { return; }
+            this._bAutoHideReady = true;
+            this._bPinned = false;
+            oToolPage.addStyleClass("mdmAutoHide");
+            var fnInSide = function (o) { return !!(o && o.closest && o.closest(".sapTntToolPageAside, .sapTntToolPageSideContent")); };
+            oDom.addEventListener("mouseover", function (e) {
+                if (this._bPinned || !fnInSide(e.target)) { return; }
+                clearTimeout(this._tHide);
+                if (!oToolPage.getSideExpanded()) {
+                    oToolPage.setSideExpanded(true);
+                    this._refitPage();
+                }
+            }.bind(this));
+            oDom.addEventListener("mouseout", function (e) {
+                if (this._bPinned || !fnInSide(e.target) || fnInSide(e.relatedTarget)) { return; }
+                clearTimeout(this._tHide);
+                this._tHide = setTimeout(function () { oToolPage.setSideExpanded(false); this._refitPage(); }.bind(this), 300);
+            }.bind(this));
+        },
+        // the page follows the menu width (move over, no overlap)
+        _refitPage: function () {
+            [30, 250, 500].forEach(function (t) {
+                setTimeout(function () { this._adjustContentWidth(); }.bind(this), t);
+            }.bind(this));
+        },
         onSideNavToggle: function () {
             var oToolPage = this.byId("toolPage");
-            oToolPage.setSideExpanded(!oToolPage.getSideExpanded());
+            if (this._bAutoHideReady) {
+                this._bPinned = !this._bPinned;
+                oToolPage[this._bPinned ? "removeStyleClass" : "addStyleClass"]("mdmAutoHide");
+                oToolPage.setSideExpanded(this._bPinned);
+                this._refitPage();
+            } else {
+                oToolPage.setSideExpanded(!oToolPage.getSideExpanded());
+            }
  
             // Wait for SAP animation to finish then remeasure
             setTimeout(function () {

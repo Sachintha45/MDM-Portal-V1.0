@@ -8,8 +8,9 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/Input",
     "sap/m/Label",
-    "sap/m/VBox"
-], function (Controller, JSONModel, Filter, FilterOperator, Sorter, MessageToast, MessageBox, Input, Label, VBox) {
+    "sap/m/VBox",
+    "mdm/portal/util/ChangeHistory"
+], function (Controller, JSONModel, Filter, FilterOperator, Sorter, MessageToast, MessageBox, Input, Label, VBox, ChangeHistory) {
     "use strict";
 
     // Search Help detail: how a screen field uses a value table.
@@ -26,6 +27,7 @@ sap.ui.define([
             var oFlM = new JSONModel({ items: [] }); oFlM.setSizeLimit(10000);
             this.getView().setModel(oFlM, "fieldList");
             this.getView().setModel(new JSONModel({ items: [] }), "usage");
+            ChangeHistory.setupModel(this.getView());
             this.getOwnerComponent().getRouter().getRoute("searchHelpDetail")
                 .attachPatternMatched(this._onRouteMatched, this);
         },
@@ -66,6 +68,7 @@ sap.ui.define([
             var pF = oM.bindList("/FieldMasters", null, [new Sorter("description")], [], { $$groupId: "$direct", $select: "field_id,technical_name,description" })
                 .requestContexts(0, 5000).then(function (a) {
                     this.getView().getModel("fieldList").setProperty("/items", a.map(function (c) { return c.getObject(); }));
+                    this._fillRefs();
                     this._oSh.refresh(true);
                 }.bind(this));
             return Promise.all([pVt, pF]).catch(function (e) { MessageBox.error("Could not load lists: " + e.message); });
@@ -76,6 +79,24 @@ sap.ui.define([
             return a.filter(function (v) { return v.value_table_id === sId; })[0];
         },
 
+        // Screen field with the same technical name as a search help field (only if it is unique)
+        _autoRef: function (sTech) {
+            var a = (this.getView().getModel("fieldList").getProperty("/items") || []).filter(function (x) {
+                return (x.technical_name || "").toUpperCase() === String(sTech || "").toUpperCase();
+            });
+            // several screen fields can share a technical name: take the first, it can be changed in edit mode
+            a.sort(function (x, y) { return String(x.field_id).localeCompare(String(y.field_id)); });
+            return a.length ? a[0].field_id : "";
+        },
+
+        // fill the empty reference screen fields of the rows from the field list
+        _fillRefs: function () {
+            var aF = this._oSh.getProperty("/fields") || [];
+            var bCh = false;
+            aF.forEach(function (f) { if (!f.ref_field) { var r = this._autoRef(f.technical_name); if (r) { f.ref_field = r; bCh = true; } } }.bind(this));
+            if (bCh) { this._oSh.refresh(true); }
+        },
+
         _rowsFor: function (vt, aOld) {
             var a = [];
             [1, 2, 3, 4, 5].forEach(function (i) {
@@ -83,8 +104,8 @@ sap.ui.define([
                 if (!n) { return; }
                 var o = (aOld || []).filter(function (r) { return r.position === i; })[0];
                 var sDesc = (vt["field" + i + "_desc"] || "").trim() || n;   // description of the field in the value table
-                a.push(o ? Object.assign({}, o, { technical_name: n, description: o.description || sDesc }) : { position: i, technical_name: n, description: sDesc, is_import: false, is_export: false, ref_field: "" });
-            });
+                a.push(o ? Object.assign({}, o, { technical_name: n, description: o.description || sDesc, ref_field: o.ref_field || this._autoRef(n) }) : { position: i, technical_name: n, description: sDesc, is_import: false, is_export: false, ref_field: this._autoRef(n) });
+            }.bind(this));
             return a;
         },
 
@@ -94,6 +115,7 @@ sap.ui.define([
             this._oView.setProperty("/title", "New Search Help");
             this.byId("pageBreadcrumb").setCurrentLocationText("New Search Help");
             this._oSh.setData(this._blank());
+            this._sFieldsFor = "";
             if (!sCopyFrom) { return; }
             this._read(sCopyFrom).then(function (o) {
                 if (!o) { return; }
@@ -134,9 +156,11 @@ sap.ui.define([
                 if (o) { o.fields = this._rowsFor(this._vtInfo(o.value_table), o.fields); }   // fields follow the value table
                 if (!o) { MessageToast.show("Search help not found"); this.onNavBack(); return; }
                 this._oSh.setData(o);
+                this._sFieldsFor = o.value_table;
                 this._oView.setProperty("/title", o.search_help_id + " — " + o.description);
                 this.byId("pageBreadcrumb").setCurrentLocationText(o.search_help_id);
                 this._loadUsage(sId);
+                this._loadHistory();
             }.bind(this)).catch(function (e) {
                 this._oView.setProperty("/busy", false);
                 MessageBox.error("Could not load search help: " + e.message);
@@ -237,13 +261,31 @@ sap.ui.define([
             (aMiss.length || aNoRef.length ? MessageBox.warning : MessageToast.show).call(null, aMsg.join("\n"));
         },
 
-        onTabSelect: function () { /* nothing to load lazily */ },
+        onTabSelect: function (oEvent) {
+            if (oEvent && oEvent.getParameter("key") === "history") { this._loadHistory(); }
+        },
+        _loadHistory: function () {
+            var sId = this._oSh.getProperty("/search_help_id");
+            ChangeHistory.load(this.getView(), sId ? "/SearchHelps('" + sId + "')" : "");
+        },
 
         // ── Edits ────────────────────────────────────────────────────
         onChanged: function () { this._oView.setProperty("/isDirty", true); },
 
         onValueTableChange: function (oEvent) {
-            var sId = oEvent.getSource().getSelectedKey();
+            var oCb = oEvent.getSource();
+            var sId = oCb.getSelectedKey();
+            if (!sId) {
+                // typed the table id and left the field: take the matching table
+                var sTyped = (oCb.getValue() || "").trim().toUpperCase();
+                var oHit = (this.getView().getModel("vt").getProperty("/items") || []).filter(function (v) {
+                    return (v.value_table_id || "").toUpperCase() === sTyped;
+                })[0];
+                if (oHit) { sId = oHit.value_table_id; oCb.setSelectedKey(sId); }
+            }
+            // selectionChange and change can both fire for one pick: act once
+            if (sId && sId === this._oSh.getProperty("/value_table") && this._sFieldsFor === sId) { return; }
+            this._sFieldsFor = sId;
             this._oSh.setProperty("/value_table", sId);
             this._oSh.setProperty("/fields", this._rowsFor(this._vtInfo(sId), []));      // technical names and descriptions of the value table (read only)
             this._oView.setProperty("/isDirty", true);
@@ -257,17 +299,22 @@ sap.ui.define([
 
         onEdit: function () { this._oView.setProperty("/editMode", true); },
 
-        // Text of a reference screen field (the lists load in the background)
+        // Technical name of a reference screen field (the lists load in the background)
         refText: function (sId) {
             if (!sId) { return ""; }
             var o = (this.getView().getModel("fieldList").getProperty("/items") || []).filter(function (x) { return x.field_id === sId; })[0];
-            return o ? (o.description || o.technical_name || sId) : sId;
+            return o ? (o.technical_name || sId) : sId;   // technical name, not the description
         },
 
         // ── Save / cancel / copy ─────────────────────────────────────
         onSave: function () {
             var o = this._oSh.getData();
             var bNew = this._oView.getProperty("/isNew");
+            var aNoRef = (o.fields || []).filter(function (f) { return !f.ref_field; }).map(function (f) { return f.technical_name; });
+            if (aNoRef.length) {
+                MessageBox.error("Select the reference screen field for: " + aNoRef.join(", ") + ".");
+                return;
+            }
             var fnSave = function () {
                 var oOp = this._model().bindContext("/SaveSearchHelp(...)");
                 oOp.setParameter("search_help_id", bNew ? "" : o.search_help_id);

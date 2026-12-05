@@ -28,6 +28,7 @@
                              class="sapUiTinyMarginBottom"/>
 
                 <Table id="dlgFieldsTable"
+                   class="sapMDMFormalTable mdmCompactRows"
                        mode="MultiSelect"
                        growing="true" growingThreshold="100"
                        noDataText="No selectable fields found"

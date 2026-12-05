@@ -9,7 +9,7 @@
     controllerName="mdm.portal.controller.App"
     displayBlock="true">
  
-    <tnt:ToolPage id="toolPage" sideExpanded="true">
+    <tnt:ToolPage id="toolPage" sideExpanded="false">
  
         <tnt:header>
             <f:ShellBar
@@ -46,7 +46,7 @@
             <tnt:SideNavigation
                 id="sideNavigation"
                 itemSelect=".onNavItemSelect"
-                expanded="true">
+                expanded="false">
  
                 <tnt:item>
                     <tnt:NavigationList>
@@ -55,9 +55,9 @@
 
                         <tnt:NavigationListItem text="Screen Setup" icon="sap-icon://action-settings" expanded="false">
                             <tnt:NavigationListItem text="Maintain Reference Data"  icon="sap-icon://table-view"  key="valueTables"/>
-                            <tnt:NavigationListItem text="Maintain Search Helps"   icon="sap-icon://search"      key="searchHelps"/>
+                            <tnt:NavigationListItem text="Maintain Search Help"   icon="sap-icon://search"      key="searchHelps"/>
                             <tnt:NavigationListItem text="Maintain Fields" icon="sap-icon://form"        key="fieldMaster"/>
-                            <tnt:NavigationListItem text="Sections"       icon="sap-icon://group"       key="fieldGroups"/>
+                            <tnt:NavigationListItem text="Maintain Section"       icon="sap-icon://group"       key="fieldGroups"/>
                             <tnt:NavigationListItem text="Data Checks"    icon="sap-icon://validate"    key="validationRules"/>
 
                         </tnt:NavigationListItem>

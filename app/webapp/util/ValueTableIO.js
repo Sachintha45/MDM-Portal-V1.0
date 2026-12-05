@@ -212,21 +212,60 @@ sap.ui.define([
             });
         },
 
-        confirmCombinedUpload: function (aRows, fnGo) {
-            // fnGo(bFull) is called with true for Full Upload
+        // The upload type is chosen first (askUploadType), then the file; this only repeats the
+        // warning for a Full upload, with the numbers found in the file.
+        confirmCombinedUpload: function (aRows, bFull, fnGo) {
+            if (!bFull) { fnGo(false); return; }
             var m = {}; var iVals = 0;
             aRows.forEach(function (r) {
                 m[(r.backend_table + "|" + r.description).toLowerCase()] = true;
                 if (r.field1 || r.field2 || r.field3 || r.field4 || r.field5 || r.text) { iVals++; }
             });
             var nTab = Object.keys(m).length;
-            this._uploadTypeDialog({
-                title: "Upload Reference Data",
-                found: nTab + " reference data table(s) and " + iVals + " value row(s) found in the file.",
-                delta: "Delta: adds new tables and values and updates existing ones. Nothing is deleted.",
-                full: "Full: the existing entries of the tables in the file are deleted and replaced by the file.",
-                confirm: "Full Upload deletes the existing entries of " + nTab + " reference data table(s). Continue?"
-            }, fnGo);
+            MessageBox.warning(nTab + " reference data table(s) and " + iVals + " value row(s) found in the file.\n\n" +
+                "Full Upload deletes the existing entries of " + nTab + " reference data table(s) and replaces them by the file. Continue?", {
+                title: "Confirm Full Upload", emphasizedAction: MessageBox.Action.OK,
+                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(true); } }
+            });
+        },
+
+        // Step 1 of an upload: the user picks Delta or Full; only then is the file dialog opened.
+        // fnGo(bFull) gets true for Full Upload.
+        askUploadType: function (sTitle, sDelta, sFull, fnGo) {
+            var oRb = new RadioButtonGroup({ selected: 0, columns: 1, buttons: [
+                new RadioButton({ text: "Delta Upload" }),
+                new RadioButton({ text: "Full Upload" })
+            ] });
+            var oHelp = new Text({ text: sDelta });
+            oRb.attachSelect(function () { oHelp.setText(oRb.getSelectedIndex() === 1 ? sFull : sDelta); });
+            var oDlg = new Dialog({
+                title: sTitle, contentWidth: "30rem",
+                content: [new VBox({ items: [
+                    new Label({ text: "Upload type", design: "Bold" }), oRb, oHelp.addStyleClass("sapUiTinyMarginBottom") ] }).addStyleClass("sapUiSmallMargin")],
+                beginButton: new Button({ text: "Choose File", type: "Emphasized", icon: "sap-icon://upload", press: function () {
+                    var bFull = oRb.getSelectedIndex() === 1;
+                    oDlg.close();
+                    fnGo(bFull);
+                } }),
+                endButton: new Button({ text: "Cancel", press: function () { oDlg.close(); } }),
+                afterClose: function () { oDlg.destroy(); }
+            });
+            oDlg.addStyleClass("sapUiSizeCompact");
+            oDlg.open();
+        },
+
+        // Opens the browser's file dialog and hands the chosen File to fnFile
+        pickFile: function (fnFile) {
+            var o = document.createElement("input");
+            o.type = "file"; o.accept = ".xlsx,.xls,.csv"; o.style.display = "none";
+            o.addEventListener("change", function () {
+                var f = o.files && o.files[0];
+                if (o.parentNode) { o.parentNode.removeChild(o); }
+                if (f) { fnFile(f); }
+            });
+            document.body.appendChild(o);
+            o.click();
         },
 
         // Popup with the Delta / Full radio buttons shared by the reference data and search help uploads
@@ -417,17 +456,17 @@ sap.ui.define([
             });
         },
 
-        confirmSearchHelpUpload: function (aRows, fnGo) {
+        confirmSearchHelpUpload: function (aRows, bFull, fnGo) {
+            if (!bFull) { fnGo(false); return; }
             var m = {};
             aRows.forEach(function (r) { m[(r.value_table + "|" + r.description).toLowerCase()] = true; });
             var mVt = {}; aRows.forEach(function (r) { mVt[String(r.value_table).toLowerCase()] = true; });
-            this._uploadTypeDialog({
-                title: "Upload Search Helps",
-                found: Object.keys(m).length + " search help(s) and " + aRows.length + " field row(s) found in the file.",
-                delta: "Delta: adds new search helps and updates existing ones. Nothing is deleted.",
-                full: "Full: search helps of the reference data tables in the file that are not in the file are deleted (unless a screen field uses them).",
-                confirm: "Full Upload deletes the search helps of " + Object.keys(mVt).length + " reference data table(s) that are not in the file. Continue?"
-            }, fnGo);
+            MessageBox.warning(Object.keys(m).length + " search help(s) and " + aRows.length + " field row(s) found in the file.\n\n" +
+                "Full Upload deletes the search helps of " + Object.keys(mVt).length + " reference data table(s) that are not in the file (unless a screen field uses them). Continue?", {
+                title: "Confirm Full Upload", emphasizedAction: MessageBox.Action.OK,
+                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(true); } }
+            });
         },
 
         uploadSearchHelps: function (oModel, aRows, bFull) {
