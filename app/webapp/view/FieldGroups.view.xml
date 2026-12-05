@@ -170,6 +170,9 @@
                         <Column id="colDescription" width="auto" vAlign="Middle" importance="High">
                             <Label text="{i18n>col.description}" design="Bold"/>
                         </Column>
+                        <Column id="colMdt"        width="11rem" vAlign="Middle" importance="High">
+                            <Label text="Master Data Type" design="Bold"/>
+                        </Column>
                         <Column id="colType"       width="8rem"  vAlign="Middle" importance="High">
                             <Label text="Section Type" design="Bold"/>
                         </Column>
@@ -200,6 +203,8 @@
                                 <Text text="{tree>tech}" wrapping="false"/>
 
                                 <Text text="{tree>desc}" wrapping="false" maxLines="1"/>
+
+                                <Text text="{tree>mdtText}" wrapping="false"/>
 
                                 <Text text="{tree>typeText}" wrapping="false"/>
 

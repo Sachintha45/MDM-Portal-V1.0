@@ -26,7 +26,7 @@ sap.ui.define([
 
         // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
-            this.getView().setModel(new JSONModel({ selectedClass: "" }), "ui");
+            this.getView().setModel(new JSONModel({ selectedClass: "BP" }), "ui")   // the Business Partner button is the one shown as selected;
             this.getView().setModel(new JSONModel({ rows: [] }), "tree");
 
             var oFiltersModel = new JSONModel({
@@ -54,6 +54,7 @@ sap.ui.define([
                 columns: [
                     { id: "colTechnicalName", label: "Technical Name" },
                     { id: "colDescription", label: "Description" },
+                    { id: "colMdt",         label: "Master Data Type" },
                     { id: "colType",        label: "Section Type" },
                     { id: "colParent",      label: "Parent Group" },
                     { id: "colStatus",      label: "Status" }
@@ -165,6 +166,7 @@ sap.ui.define([
                 id: g.id, tech: g.tech, desc: g.desc, level: iLevel,
                 hasChildren: iSubs > 0, expanded: bOpen,
                 indent: ((iSubs > 0 ? iLevel : iLevel + 1) * INDENT) + "rem",
+                mdtText: (this._oMdtText && this._oMdtText[g.mdt]) || g.mdt || "\u2014",   // an id that is not in the Master Data Types shows as it is
                 typeText: g.parent ? "Sub Group" : "Main Group",
                 parentText: g.parent || "\u2014",
                 statusText: g.active ? "Active" : "Inactive",
@@ -212,12 +214,14 @@ sap.ui.define([
             var oModel = this.getOwnerComponent().getModel();
             this._oBpMdtIds       = {};
             this._oMaterialMdtIds = {};
+            this._oMdtText        = {};     // master_data_type_id -> description (for the Master Data Type column)
             return oModel.bindList("/MasterDataTypes", null, null, null, {
                 $$groupId: "$direct",
-                $select: "master_data_type_id,object_class"
+                $select: "master_data_type_id,description,object_class"
             }).requestContexts(0, 50).then(function (aCtx) {
                 aCtx.forEach(function (oCtx) {
                     var sId    = oCtx.getProperty("master_data_type_id");
+                    this._oMdtText[sId] = (oCtx.getProperty("description") || sId).trim();
                     var sClass = oCtx.getProperty("object_class");
                     if (sClass === "BP")       { this._oBpMdtIds[sId]       = true; }
                     else if (sClass === "MATERIAL") { this._oMaterialMdtIds[sId] = true; }
