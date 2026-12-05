@@ -26,7 +26,7 @@
             <!-- Page heading -->
             <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
                 <HBox alignItems="Center">
-                    <core:Icon src="sap-icon://validate" size="2rem" visible="false" color="Accent8"
+                    <core:Icon src="sap-icon://validate" size="2rem" visible="false"
                                class="sapUiSmallMarginEnd"/>
                     <VBox>
                         <Title id="pageTitle" text="" level="H2" wrapping="false"/>
@@ -175,8 +175,6 @@
 </VBox>
                     </IconTabFilter>
 
-                </items>
-
                     <!-- Change History: created / last changed (same on every detail page) -->
                     <IconTabFilter text="Change History" key="history">
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change History" level="H4"/></Toolbar></headerToolbar><content>
@@ -199,6 +197,8 @@
                         </Table>
                     </content></Panel>
                     </IconTabFilter>
+
+                </items>
             </IconTabBar>
         </content>
 
