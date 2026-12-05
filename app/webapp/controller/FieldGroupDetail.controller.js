@@ -177,7 +177,7 @@ sap.ui.define([
 
                         var oCtx = this.getView().getBindingContext();
                         if (!oCtx) {
-                            MessageToast.show("Group not found");
+                            MessageToast.show("Section not found");
                             this.onNavBack();
                             return;
                         }
@@ -260,7 +260,7 @@ sap.ui.define([
             var sDesc    = oData.description || "";
             var sTitle   = sGroupId
                 ? (sGroupId + (sDesc ? " — " + sDesc : ""))
-                : "New Group";
+                : "New Section";
 
             var oTitle = this.byId("pageTitle");
             if (oTitle) { oTitle.setText(sTitle); }
@@ -268,7 +268,7 @@ sap.ui.define([
             // Update breadcrumb last item
             var oBreadcrumb = this.byId("pageBreadcrumb");
             if (oBreadcrumb) {
-                oBreadcrumb.setCurrentLocationText(sGroupId || "New Group");
+                oBreadcrumb.setCurrentLocationText(sGroupId || "New Section");
             }
 
             // Icon preview is handled by the {icon} binding on the control —
@@ -946,7 +946,7 @@ sap.ui.define([
                 .then(function (bWasCreated) {
                     this._oViewModel.setProperty("/busy",    false);
                     this._oViewModel.setProperty("/isDirty", false);
-                    MessageToast.show("Group saved successfully.");
+                    MessageToast.show("Section saved successfully.");
 
                     if (bWasCreated) {
                         // Navigate back to the list so it reloads with the new row.

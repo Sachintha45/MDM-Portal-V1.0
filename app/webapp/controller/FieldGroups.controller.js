@@ -86,15 +86,14 @@ sap.ui.define([
         // ── Data ─────────────────────────────────────────────────────
         _reload: function () {
             var oModel = this.getOwnerComponent().getModel();
-            if (!this._oList) {
-                this._oList = oModel.bindList("/FieldGroups", null,
-                    [new Sorter("sequence"), new Sorter("group_id")], null, {
-                        $select: "group_id,technical_name,description,sequence,active," +
-                                 "master_data_type_master_data_type_id,parent_group_id_group_id"
-                    });
-            } else if (!this._oList.hasPendingChanges()) {
-                this._oList.refresh();
-            }
+            // a fresh list binding that reads on its own ($direct, not inside the shared $auto batch), so a failure
+            // elsewhere in that batch can no longer fail this read ("HTTP request was not processed because $batch failed")
+            this._oList = oModel.bindList("/FieldGroups", null,
+                [new Sorter("sequence"), new Sorter("group_id")], null, {
+                    $$groupId: "$direct",
+                    $select: "group_id,technical_name,description,sequence,active," +
+                             "master_data_type_master_data_type_id,parent_group_id_group_id"
+                });
             return Promise.all([this._pMdt, this._oList.requestContexts(0, Infinity)]).then(function (a) {
                 this._mCtx = {};
                 this._aAll = a[1].map(function (oCtx) {
@@ -109,7 +108,9 @@ sap.ui.define([
                 }.bind(this));
                 this._render();
             }.bind(this)).catch(function (e) {
-                MessageBox.error("Could not read the sections: " + (e && e.message));
+                var sMsg = (e && e.message) || "";
+                if (e && e.cause && e.cause.message && sMsg.indexOf(e.cause.message) < 0) { sMsg += " (" + e.cause.message + ")"; }
+                MessageBox.error("Could not read the sections: " + sMsg);
             });
         },
 
@@ -212,6 +213,7 @@ sap.ui.define([
             this._oBpMdtIds       = {};
             this._oMaterialMdtIds = {};
             return oModel.bindList("/MasterDataTypes", null, null, null, {
+                $$groupId: "$direct",
                 $select: "master_data_type_id,object_class"
             }).requestContexts(0, 50).then(function (aCtx) {
                 aCtx.forEach(function (oCtx) {
@@ -226,7 +228,7 @@ sap.ui.define([
         // ── Parent-group dropdown ────────────────────────────────────
         _loadParentGroups: function (oFiltersModel) {
             var oModel = this.getOwnerComponent().getModel();
-            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")])
+            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")], null, { $$groupId: "$direct" })
                 .requestContexts(0, Infinity)
                 .then(function (aCtx) {
                     var aItems = [{ key: "", text: "All" }];
