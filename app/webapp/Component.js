@@ -13,7 +13,6 @@ sap.ui.define([
     // leave the screen. Leaving a detail screen therefore discards whatever is
     // still pending in that screen's groups.
     var DETAIL_GROUPS = {
-        validationRuleDetail   : ["validationUpdate", "validationLinks"],
         valueTableDetail       : ["valueTableUpdate", "entryEdit"],
         fieldMasterDetail      : ["fieldMasterUpdate", "fieldUsageAssign"],
         accountGroupDetail     : ["accountGroupUpdate", "accountGroupFieldsCreate"],

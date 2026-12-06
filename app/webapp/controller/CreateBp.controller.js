@@ -516,8 +516,11 @@ sap.ui.define([
             }.bind(this)).catch(this._loadError("account groups"));
 
             // Field Groups (for tab labels / icons)
-            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")])
-                .requestContexts(0, 1000).then(function (aCtx) {
+            // Explicit $select: the model uses autoExpandSelect, so without it
+            // only the key comes back and tabs/sections show the raw group ID.
+            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")], null, {
+                $select: "group_id,description,icon,sequence"
+            }).requestContexts(0, 1000).then(function (aCtx) {
                     aCtx.forEach(function (c) {
                         this._mGroups[c.getProperty("group_id")] = {
                             description: c.getProperty("description") || c.getProperty("group_id"),
@@ -1180,14 +1183,23 @@ sap.ui.define([
             if (this._pGroupParents) { return this._pGroupParents; }
             var oModel = this.getOwnerComponent().getModel();
             this._pGroupParents = oModel.bindList("/FieldGroups", null, null, null, {
-                $select: "group_id,parent_group_id_group_id"
+                $select: "group_id,parent_group_id_group_id,description,icon,sequence"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var oParentOf = {};
                 aCtx.forEach(function (c) {
-                    oParentOf[c.getProperty("group_id")] = c.getProperty("parent_group_id_group_id") || null;
-                });
+                    var sId = c.getProperty("group_id");
+                    oParentOf[sId] = c.getProperty("parent_group_id_group_id") || null;
+                    // Also fill the group metadata used for tab / section
+                    // headers, so descriptions are there before rendering
+                    // even if the onInit load hasn't returned yet.
+                    this._mGroups[sId] = {
+                        description: c.getProperty("description") || sId,
+                        icon       : c.getProperty("icon") || "",
+                        sequence   : c.getProperty("sequence") || 0
+                    };
+                }.bind(this));
                 return oParentOf;
-            }).catch(function () {
+            }.bind(this)).catch(function () {
                 return {}; // fall back to whatever's stored on the field if this fails
             });
             return this._pGroupParents;

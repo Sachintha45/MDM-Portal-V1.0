@@ -142,7 +142,7 @@
                                         <cells>
                                             <Text text="{assigned>group_path}" wrapping="false"
                                                   class="mdmSubtitleText"/>
-                                            <Link text="{assigned>field_id}" press=".onFieldLinkPress" wrapping="false"/>
+                                            <Link text="{= ${assigned>technical_name} || ${assigned>field_id} }" press=".onFieldLinkPress" wrapping="false"/>
                                             <Text text="{assigned>description}" wrapping="false"/>
                                             <ObjectStatus
                                                 text="{path: 'assigned>field_status', formatter: '.formatStatusText'}"
@@ -186,7 +186,7 @@
                                     <ColumnListItem>
                                         <cells>
                                             <Text text="{prereq>sequence}" wrapping="false"/>
-                                            <Link text="{prereq>field_id}" press=".onPrereqLinkPress" wrapping="false"/>
+                                            <Link text="{= ${prereq>technical_name} || ${prereq>field_id} }" press=".onPrereqLinkPress" wrapping="false"/>
                                             <Text text="{prereq>description}" wrapping="false"/>
                                             <Text text="{prereq>group_path}" wrapping="false"/>
                                             <Text text="{prereq>data_type}" wrapping="false"/>

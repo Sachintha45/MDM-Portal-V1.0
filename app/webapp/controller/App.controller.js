@@ -33,8 +33,6 @@ sap.ui.define([
         fieldMasterDetail: "Screen Setup \u203a Fields",
         fieldGroups: "Screen Setup \u203a Section",
         fieldGroupDetail: "Screen Setup \u203a Section",
-        validationRules: "Screen Setup \u203a Data Checks",
-        validationRuleDetail: "Screen Setup \u203a Data Checks",
         releaseCodes: "Approval Setup \u203a Approver Levels",
         releaseCodeDetail: "Approval Setup \u203a Approver Levels",
         releaseCriteria: "Approval Setup \u203a Approval Conditions",

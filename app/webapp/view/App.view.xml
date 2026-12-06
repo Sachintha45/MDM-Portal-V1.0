@@ -58,7 +58,6 @@
                             <tnt:NavigationListItem text="Maintain Search Help"   icon="sap-icon://search"      key="searchHelps"/>
                             <tnt:NavigationListItem text="Maintain Fields" icon="sap-icon://form"        key="fieldMaster"/>
                             <tnt:NavigationListItem text="Maintain Section"       icon="sap-icon://group"       key="fieldGroups"/>
-                            <tnt:NavigationListItem text="Data Checks"    icon="sap-icon://validate"    key="validationRules"/>
 
                         </tnt:NavigationListItem>
 

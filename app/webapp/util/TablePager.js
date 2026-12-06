@@ -21,7 +21,6 @@ sap.ui.define([
         ReleaseCriteriaDetail: ["valuesTable", "usageTable", "logTable"],
         ReleaseStrategyDetail: ["criteriaValuesTable", "stepsTable", "logTable"],
         SearchHelpDetail:      ["usageTable"],
-        ValidationRuleDetail:  ["usageTable"],
         ValueTableDetail:      ["usageTable", "historyTable"]
     };
 

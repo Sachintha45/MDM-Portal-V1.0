@@ -145,16 +145,6 @@
                     "target": "searchHelpDetail"
                 },
                 {
-                    "name": "validationRules",
-                    "pattern": "validationrules",
-                    "target": "validationRules"
-                },
-                {
-                    "name": "validationRuleDetail",
-                    "pattern": "validationrules/{validationId}",
-                    "target": "validationRuleDetail"
-                },
-                {
                     "name": "bpRoles",
                     "pattern": "bproles",
                     "target": "bpRoles"
@@ -284,10 +274,6 @@
                     "viewName": "ValueTables",
                     "viewLevel": 1
                 },
-                "validationRules": {
-                    "viewName": "ValidationRules",
-                    "viewLevel": 1
-                },
                 "bpCategories": {
                     "viewName": "BPCategories",
                     "viewLevel": 1
@@ -330,10 +316,6 @@
                 },
                 "searchHelpDetail": {
                     "viewName": "SearchHelpDetail",
-                    "viewLevel": 2
-                },
-                "validationRuleDetail": {
-                    "viewName": "ValidationRuleDetail",
                     "viewLevel": 2
                 },
                 "bpRoleDetail": {
