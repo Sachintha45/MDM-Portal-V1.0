@@ -84,14 +84,23 @@
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
                                         </Select>
                                     </VBox>
-                                    <VBox>
-                                        <Label text="{i18n>lbl.active}"/>
-                                        <Switch id="swActive"
-                                                state="{active}"
-                                                customTextOn="Yes"
-                                                customTextOff="No"
-                                                change=".onFieldChange" enabled="{view>/editMode}"/>
-                                    </VBox>
+                                    <HBox alignItems="Start">
+                                        <VBox>
+                                            <Label text="{i18n>lbl.active}"/>
+                                            <Switch id="swActive"
+                                                    state="{active}"
+                                                    customTextOn="Yes"
+                                                    customTextOff="No"
+                                                    change=".onFieldChange" enabled="{view>/editMode}"/>
+                                        </VBox>
+                                        <VBox class="sapUiLargeMarginBegin">
+                                            <Label text="{i18n>lbl.dataCheck}" labelFor="cbSapValidation"/>
+                                            <CheckBox id="cbSapValidation"
+                                                      text="{i18n>lbl.sapLevelValidation}"
+                                                      selected="{sap_validation}"
+                                                      select=".onSapValidationChange" editable="{view>/editMode}"/>
+                                        </VBox>
+                                    </HBox>
                                 </layout:content>
                             </layout:Grid>
 
@@ -113,12 +122,21 @@
                                     <HBox width="100%" alignItems="Start">
                                         <VBox>
                                             <layoutData><FlexItemData growFactor="1" baseSize="0"/></layoutData>
-                                            <Label text="{i18n>lbl.length}" labelFor="inLength"/>
+                                            <Label text="{i18n>lbl.maxLength}" labelFor="inLength" required="true"/>
                                             <Input id="inLength"
                                                    value="{length}"
                                                    width="100%"
                                                    placeholder="{i18n>ph.length}"
                                                    liveChange=".onLengthChange" editable="{view>/editMode}"/>
+                                        </VBox>
+                                        <VBox class="sapUiSmallMarginBegin">
+                                            <layoutData><FlexItemData growFactor="1" baseSize="0"/></layoutData>
+                                            <Label text="{i18n>lbl.minLength}" labelFor="inMinLength"/>
+                                            <Input id="inMinLength"
+                                                   value="{min_length}"
+                                                   width="100%"
+                                                   placeholder="{i18n>ph.minLength}"
+                                                   liveChange=".onMinLengthChange" editable="{view>/editMode}"/>
                                         </VBox>
                                         <VBox id="vbDecimals" visible="false" class="sapUiSmallMarginBegin">
                                             <layoutData><FlexItemData growFactor="1" baseSize="0"/></layoutData>
@@ -243,19 +261,63 @@
                         <VBox class="sapUiMediumMarginBeginEnd">
 
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Validation" level="H4"/></Toolbar></headerToolbar><content>
+                            <!-- SAP Level Validation (General tab check box): pick a Check ID -->
+                            <VBox visible="{= ${sap_validation} === true }">
+                                <layout:Grid defaultSpan="L6 M6 S12" hSpacing="2">
+                                    <layout:content>
+                                        <VBox>
+                                            <Label text="Check ID" required="true" labelFor="selSapCheck"/>
+                                            <Select id="selSapCheck" width="100%" forceSelection="false"
+                                                    selectedKey="{sap_check_id}"
+                                                    change=".onSapCheckChange" enabled="{view>/editMode}"
+                                                    items="{path: 'lookups>/sapCheckIds', templateShareable: false}">
+                                                <core:Item key="{lookups>key}" text="{lookups>text}"/>
+                                            </Select>
+                                        </VBox>
+                                    </layout:content>
+                                </layout:Grid>
+                                <MessageStrip type="Error" showIcon="true" class="sapUiSmallMarginTop"
+                                              text="{view>/sapRegError}" visible="{= !!${view>/sapRegError} }"/>
+                                <MessageStrip type="Warning" showIcon="true" class="sapUiSmallMarginTop"
+                                              text="{sapChk>/warning}" visible="{= !!${sapChk>/warning} }"/>
+                                <Text class="sapUiTinyMarginTop" visible="{= !!${sap_check_id} }"
+                                      text="SAP checks the value of this field, and shows its message on this field. Each input parameter of the check takes its value from the screen field mapped below. Check IDs and parameter names come from SAP (ZMDM_VALIDATION_SRV); the mapping is shared by every field that uses the same Check ID."/>
+                                <Table id="sapCheckTable" items="{sapChk>/items}" fixedLayout="true"
+                                       class="sapMDMFormalTable mdmCompactRows sapUiSmallMarginTop" alternateRowColors="true"
+                                       noDataText="{= ${sap_check_id} ? 'This check needs no input parameters.' : 'Select a Check ID to see its details.' }">
+                                    <columns>
+                                        <Column width="12rem"><Label text="Check ID" design="Bold"/></Column>
+                                        <Column width="6rem"><Label text="Slot" design="Bold"/></Column>
+                                        <Column width="10rem"><Label text="SAP parameter" design="Bold"/></Column>
+                                        <Column><Label text="Ref screen field" design="Bold"/></Column>
+                                    </columns>
+                                    <items>
+                                        <ColumnListItem>
+                                            <cells>
+                                                <Text text="{sapChk>check_id}" wrapping="false"/>
+                                                <Text text="{sapChk>slotText}" wrapping="false"/>
+                                                <Text text="{sapChk>sap_parameter}" wrapping="false" class="mdmBoldText"/>
+                                                <VBox>
+                                                    <ComboBox width="100%" visible="{view>/editMode}"
+                                                              selectedKey="{sapChk>refId}" change=".onSapRefFieldChange"
+                                                              valueState="{sapChk>state}" valueStateText="{sapChk>stateText}"
+                                                              items="{path: 'lookups>/allFields', templateShareable: false, length: 5000}">
+                                                        <core:Item key="{lookups>key}" text="{lookups>text}"/>
+                                                    </ComboBox>
+                                                    <ObjectStatus visible="{= !${view>/editMode} }" text="{sapChk>refText}"
+                                                                  state="{sapChk>state}" tooltip="{sapChk>stateText}"/>
+                                                </VBox>
+                                            </cells>
+                                        </ColumnListItem>
+                                    </items>
+                                </Table>
+                            </VBox>
+
+                            <!-- Not ticked: validation as before -->
+                            <VBox visible="{= ${sap_validation} !== true }">
                             <layout:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <layout:content>
-                                    <!-- Input only: one of the two ways -->
-                                    <VBox visible="{= ${path:'display_type', targetType:'any'} === 'INPUT' }">
-                                        <Label text="Validation Type"/>
-                                        <Select id="selValMode" width="100%" forceSelection="true"
-                                                selectedKey="{validation_mode}"
-                                                change=".onFieldChange" enabled="{view>/editMode}">
-                                            <core:Item key="RULE" text="Validation Rule"/>
-                                            <core:Item key="SAP"  text="Validate via SAP"/>
-                                        </Select>
-                                    </VBox>
-                                    <VBox visible="{= ${path:'display_type', targetType:'any'} !== 'SEARCH_HELP' &amp;&amp; !(${path:'display_type', targetType:'any'} === 'INPUT' &amp;&amp; ${path:'validation_mode', targetType:'any'} === 'SAP') }">
+                                    <VBox visible="{= ${path:'display_type', targetType:'any'} !== 'SEARCH_HELP' }">
                                         <Label text="{i18n>lbl.validationRule}"/>
                                         <mdm:SearchComboBox editable="{view>/editMode}" id="selValidation"
                                                 selectedKey="{validation_validation_id}"
@@ -265,7 +327,7 @@
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
                                         </mdm:SearchComboBox>
                                     </VBox>
-                                    <VBox visible="{= ${path:'display_type', targetType:'any'} !== 'SEARCH_HELP' &amp;&amp; !(${path:'display_type', targetType:'any'} === 'INPUT' &amp;&amp; ${path:'validation_mode', targetType:'any'} === 'SAP') }">
+                                    <VBox visible="{= ${path:'display_type', targetType:'any'} !== 'SEARCH_HELP' }">
                                         <Label text="{i18n>lbl.trigger}"/>
                                         <Select id="selTrigger" width="100%" forceSelection="true"
                                                 selectedKey="{validation_trigger}"
@@ -277,13 +339,8 @@
                                 </layout:content>
                             </layout:Grid>
 
-                            <!-- Validate via SAP: nothing to pick, only the message below -->
-                            <Text class="sapUiSmallMarginTop"
-                                  visible="{= ${path:'display_type', targetType:'any'} === 'INPUT' &amp;&amp; ${path:'validation_mode', targetType:'any'} === 'SAP' }"
-                                  text="The value is checked by custom ABAP code in SAP on Save and Submit. Only the message type and message are maintained here."/>
-
                             <!-- Validation rule detail panel -->
-                            <Panel headerText="{i18n>lbl.validationPreview}" visible="{= ${path:'display_type', targetType:'any'} !== 'SEARCH_HELP' &amp;&amp; !(${path:'display_type', targetType:'any'} === 'INPUT' &amp;&amp; ${path:'validation_mode', targetType:'any'} === 'SAP') }"
+                            <Panel headerText="{i18n>lbl.validationPreview}" visible="{= ${path:'display_type', targetType:'any'} !== 'SEARCH_HELP' }"
                                    class="sapUiTinyMarginTop" expandable="false">
                                 <layout:Grid defaultSpan="L4 M4 S12" hSpacing="2">
                                     <layout:content>
@@ -334,6 +391,7 @@
                                     </VBox>
                                 </layout:content>
                             </layout:Grid>
+                            </VBox>
                         </content></Panel>
 
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Message" level="H4"/></Toolbar></headerToolbar><content>
@@ -388,9 +446,8 @@
                                         <Text text="{pend>role_id}"/>
                                         <Text text="{pend>description}"/>
                                         <ObjectStatus
-                                            text="{pend>field_status}"
-                                            state="{= ${pend>field_status} === 'REQUIRED' ? 'Warning' :
-                                                   ${pend>field_status} === 'SUPPRESS' ? 'Error' : 'Information'}"/>
+                                            text="{path: 'pend>field_status', formatter: '.formatStatusText'}"
+                                            state="{path: 'pend>field_status', formatter: '.formatStatusState'}"/>
                                         <Button icon="sap-icon://decline" type="Transparent" tooltip="Remove from this role"
                                                 press=".onUsagePendingRemove" visible="{view>/editMode}"/>
                                     </cells>

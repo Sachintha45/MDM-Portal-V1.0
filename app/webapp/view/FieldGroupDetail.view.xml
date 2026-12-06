@@ -257,31 +257,9 @@
                     </IconTabFilter>
 
                     <!-- ── TAB 4 · Change Log ── -->
-                                        <IconTabFilter text="Change History" key="changelog">
-                        <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
-                            
-<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="{i18n>lbl.recordInfo}" level="H5"/></Toolbar></headerToolbar><content>
-                            <HBox wrap="Wrap">
-                                <VBox width="12rem" class="sapUiTinyMarginEnd">
-                                    <Label text="{i18n>lbl.createdOn}" design="Bold"/>
-                                    <Text id="clCreatedAt" text="{view>/clCreatedAt}" wrapping="false"/>
-                                </VBox>
-                                <VBox width="12rem" class="sapUiTinyMarginEnd">
-                                    <Label text="{i18n>lbl.createdBy}" design="Bold"/>
-                                    <Text id="clCreatedBy" text="{view>/clCreatedBy}" wrapping="false"/>
-                                </VBox>
-                                <VBox width="12rem" class="sapUiTinyMarginEnd">
-                                    <Label text="{i18n>lbl.modifiedOn}" design="Bold"/>
-                                    <Text id="clModifiedAt" text="{view>/clModifiedAt}" wrapping="false"/>
-                                </VBox>
-                                <VBox width="12rem">
-                                    <Label text="{i18n>lbl.modifiedBy}" design="Bold"/>
-                                    <Text id="clModifiedBy" text="{view>/clModifiedBy}" wrapping="false"/>
-                                </VBox>
-                            </HBox>
-                        </content></Panel>
-</VBox>
-                        <Table class="sapMDMFormalTable" id="logTable"
+                    <IconTabFilter text="Change History" key="changelog">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change History" level="H4"/></Toolbar></headerToolbar><content>
+                        <Table class="sapMDMFormalTable" id="logTable" fixedLayout="true"
                                noDataText="No changes recorded yet."
                                alternateRowColors="true"
                                items="{path: '/AuditLogs', suspended: true}">
@@ -308,6 +286,7 @@
                                 </ColumnListItem>
                             </items>
                         </Table>
+                    </content></Panel>
                     </IconTabFilter>
 
                 </items>

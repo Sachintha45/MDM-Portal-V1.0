@@ -293,7 +293,7 @@ class MDMPortalService extends cds.ApplicationService {
                 };
             } catch (error) {
                 console.error('approveReleaseStep error:', error);
-                return req.error(500, `Failed to approve step: ${error.message}`);
+                return req.error(error.status || 500, error.status === 400 ? error.message : `Failed to approve step: ${error.message}`);
             }
         });
 
@@ -338,7 +338,7 @@ class MDMPortalService extends cds.ApplicationService {
                 return result;
             } catch (error) {
                 console.error('recordApprovalDecision error:', error);
-                return req.error(500, `Failed to record approval decision: ${error.message}`);
+                return req.error(error.status || 500, error.status === 400 ? error.message : `Failed to record approval decision: ${error.message}`);
             }
         });
 
@@ -1141,6 +1141,19 @@ class MDMPortalService extends cds.ApplicationService {
             const validDecisions = ['APPROVE', 'REJECT', 'SEND_BACK'];
             if (!validDecisions.includes(decision)) {
                 throw new Error(`Invalid decision: ${decision}`);
+            }
+
+            // Final approval: run the SAP checks again (SAP data may have changed since
+            // the request was submitted). E / T stop the approval before anything is written.
+            if (decision === 'APPROVE') {
+                const aStagesPre = await this._computeApprovalStages(crId);
+                const iIdx = aStagesPre.findIndex(st => st.some(s => s.step_number === stepNumber));
+                if (iIdx >= 0 && iIdx === aStagesPre.length - 1) {
+                    const aOthers = await SELECT.from('mdm.portal.CRReleaseStep')
+                        .where({ cr_cr_cr_id: crId, step_number: { in: aStagesPre[iIdx].map(s => s.step_number) } });
+                    const bLast = aOthers.every(s => s.step_number === stepNumber || s.status === 'APPROVED');
+                    if (bLast) { await this._runSapChecksForCr(crId); }
+                }
             }
 
             await db.update('mdm.portal.CRReleaseStep')
@@ -2108,6 +2121,30 @@ class MDMPortalService extends cds.ApplicationService {
             });
         });
 
+        // SAP Level Validation: the check registry is read live from SAP
+        this.on('READ', 'SapCheckRegistry', req => this._readCheckRegistry(req));
+
+        // SAP Level Validation on Save & Create: one POST with every mapped check
+        this.on('RunSapChecks', async (req) => {
+            const { cr_id, field_values = [] } = req.data;
+            const aChecks = await this._buildSapChecks(field_values);
+            // RequestId = the CR number; a request not saved yet has none
+            const sReqId = cr_id || ('NEW-' + new Date().toISOString().replace(/\D/g, '').slice(0, 14));
+            const aRes = await this._sendSapChecks(sReqId, aChecks, 'SUBMIT');
+            return aRes.map(r => ({
+                check_id: r.CheckId, field_ref: r.FieldRef, role_id: r._role, instance_no: r._inst,
+                field_id: r._field, status: r.Status, message: r.Message
+            }));
+        });
+
+        // Local SQLite only: bring an existing db.sqlite up to the current model for the
+        // Max/Min Length + SAP Level Validation change, without a full redeploy that
+        // would drop data. HANA gets these through the normal HDI deploy.
+        if (cds.env.requires.db && cds.env.requires.db.kind === 'sqlite') {
+            try { await this._migrateSqliteSapCheck(); }
+            catch (e) { console.warn('SQLite migration (SAP check / min length) skipped:', e.message); }
+        }
+
         // fields created before they carried their own Master Data Type take the one of their main group
         try {
             await cds.run(`UPDATE mdm_portal_FieldMaster SET master_data_type_master_data_type_id =
@@ -2117,6 +2154,299 @@ class MDMPortalService extends cds.ApplicationService {
         } catch (e) { console.warn('FieldMaster master data type backfill skipped:', e.message); }
 
         await super.init();
+    }
+
+    // ── SAP check registry (ZMDM_VALIDATION_SRV/CheckRegistrySet) ───────────
+    // SAP owns the check IDs and their parameters (ZMDM_CHECK_REG, SM30); the
+    // query is passed straight through to SAP via the S4_MDM destination.
+    // Outside production, when SAP cannot be reached (no destination bound
+    // locally), the rows come from srv/external/mock/CheckRegistrySet.json so the
+    // screens can be used; after the first failure the mock is used directly.
+    async _readCheckRegistry(req) {
+        if (!(this._bCheckRegMock && !cds.env.production)) {
+            try {
+                const s4 = await cds.connect.to('ZMDM_VALIDATION_SRV');
+                return await s4.run(req.query);
+            } catch (e) {
+                if (cds.env.production) {
+                    console.error('[MDM] CheckRegistrySet read failed:', e.message);
+                    return req.reject(502, `SAP check registry could not be read (ZMDM_VALIDATION_SRV): ${e.message}`);
+                }
+                console.warn(`[MDM] CheckRegistrySet: SAP not reachable (${e.message}) — using the local mock data`);
+                this._bCheckRegMock = true;
+            }
+        }
+        return this._mockCheckRegistry(req);
+    }
+
+    // Mock CheckRegistrySet (guide v2): one row per active check, sorted by CheckId.
+    // A key read (/SapCheckRegistry('BP_TAX_NUMBER')) and an equality filter on
+    // CheckId from req.data are honoured; anything else is filtered on the client.
+    _mockCheckRegistry(req) {
+        const aRows = this._mockRegistryRows();
+        const oKeys = (req && req.data) || {};
+        if (oKeys.CheckId) {
+            const oRow = aRows.find(r => r.CheckId === oKeys.CheckId);
+            return oRow || req.reject(404);
+        }
+        aRows.$count = aRows.length;
+        return aRows;
+    }
+
+    _mockRegistryRows() {
+        const path = require('path'), fs = require('fs');
+        const sFile = path.join(cds.root, 'srv', 'external', 'mock', 'CheckRegistrySet.json');
+        const aRows = fs.existsSync(sFile) ? JSON.parse(fs.readFileSync(sFile, 'utf8')) : [];
+        return aRows.filter(r => r.Active === 'X').sort((a, b) => a.CheckId.localeCompare(b.CheckId));
+    }
+
+    // ── SAP checks at runtime (ZMDM_VALIDATION_SRV/ValidationRequestSet) ─────
+    // Built from the stored mapping only (no registry read, as the guide asks):
+    //   FieldValue   = value of the field that carries the Check ID (FieldMaster.sap_check_id)
+    //   Param1–5     = values of SapCheck.param1_field … param5_field
+    //   FieldRef     = <role>.<field id>[#instance], so the screen can show the message there
+    // aFv: [{ role_id, instance_no, field_id, column_name, new_value }] (grid cells are skipped).
+    // Returns [{ CheckId, FieldRef, FieldValue, Param1..5, _role, _inst, _field }].
+    async _buildSapChecks(aFv) {
+        const aSapFields = await SELECT.from('mdm.portal.FieldMaster')
+            .columns('field_id', 'sap_check_id')
+            .where({ sap_validation: true, sap_check_id: { '!=': null } });
+        if (!aSapFields.length) { return []; }
+        const mMap = {};
+        (await SELECT.from('mdm.portal.SapCheck')).forEach(m => { mMap[m.check_id] = m; });
+
+        // values per role + instance, and a fallback per field (first value on any role)
+        const mGroup = {}, mAny = {};
+        (aFv || []).forEach(fv => {
+            if (fv.column_name) { return; }
+            const v = fv.new_value === null || fv.new_value === undefined ? '' : String(fv.new_value);
+            if (!v.trim()) { return; }
+            const sKey = (fv.role_id || '') + '|' + (fv.instance_no || 1);
+            (mGroup[sKey] = mGroup[sKey] || {})[fv.field_id] = v;
+            if (!(fv.field_id in mAny)) { mAny[fv.field_id] = v; }
+        });
+
+        const aChecks = [];
+        Object.keys(mGroup).forEach(sKey => {
+            const [sRole, sInst] = sKey.split('|');
+            const mVals = mGroup[sKey];
+            aSapFields.forEach(f => {
+                const sValue = mVals[f.field_id];
+                if (!sValue) { return; }   // only filled fields are checked
+                const oMap = mMap[f.sap_check_id] || {};
+                const oCheck = {
+                    CheckId: f.sap_check_id,
+                    FieldRef: (sRole + '.' + f.field_id + (Number(sInst) > 1 ? '#' + sInst : '')).slice(0, 60),
+                    FieldValue: sValue,
+                    _role: sRole, _inst: Number(sInst) || 1, _field: f.field_id
+                };
+                for (let i = 1; i <= 5; i++) {
+                    const sParamField = oMap['param' + i + '_field_field_id'];
+                    if (!sParamField) { continue; }   // unused slot: left out
+                    // the parameter's value from the same role/instance, else from any role
+                    const v = mVals[sParamField] !== undefined ? mVals[sParamField] : mAny[sParamField];
+                    oCheck['Param' + i] = v === undefined ? '' : v;
+                }
+                aChecks.push(oCheck);
+            });
+        });
+        return aChecks;
+    }
+
+    // Sends the checks (max 50 per call) and stores every result against sRequestId.
+    // Outside production, when SAP cannot be reached, a local mock answers instead.
+    // In production an unreachable SAP gives Status T for every check.
+    // Returns the checks with Status / MsgClass / MsgNo / Message filled.
+    async _sendSapChecks(sRequestId, aChecks, sMoment) {
+        if (!aChecks.length) { return []; }
+        const aOut = [];
+        let bMock = false;
+        for (let i = 0; i < aChecks.length; i += 50) {
+            const aChunk = aChecks.slice(i, i + 50);
+            const aSend = aChunk.map(c => {
+                const o = { CheckId: c.CheckId, FieldRef: c.FieldRef, FieldValue: String(c.FieldValue) };
+                for (let s = 1; s <= 5; s++) {
+                    if (c['Param' + s] !== undefined) { o['Param' + s] = String(c['Param' + s]); }
+                }
+                return o;
+            });
+            let aRes = null;
+            if (!(this._bSapValMock && !cds.env.production)) {
+                try {
+                    const s4 = await cds.connect.to('ZMDM_VALIDATION_SRV');
+                    const res = await s4.send({
+                        method: 'POST',
+                        path: '/ValidationRequestSet',
+                        data: { RequestId: String(sRequestId).slice(0, 40), ToChecks: aSend }
+                    });
+                    // CAP removes the "d" wrapper; ToChecks may still be { results: [...] }
+                    aRes = (res && res.ToChecks && (res.ToChecks.results || res.ToChecks)) || [];
+                } catch (e) {
+                    if (cds.env.production) {
+                        console.error('[MDM] ValidationRequestSet failed:', e.message);
+                        aRes = aSend.map(c => ({ ...c, Status: 'T', MsgClass: '', MsgNo: '',
+                            Message: 'SAP validation could not be reached (ZMDM_VALIDATION_SRV): ' + e.message }));
+                    } else {
+                        console.warn(`[MDM] ValidationRequestSet: SAP not reachable (${e.message}) — using the local mock`);
+                        this._bSapValMock = true;
+                    }
+                }
+            }
+            if (!aRes) { aRes = this._mockValidate(aSend); bMock = true; }
+            // one result per check, in the order sent
+            aChunk.forEach((c, j) => {
+                const r = aRes[j] || {};
+                aOut.push({ ...c, Status: r.Status || 'T', MsgClass: r.MsgClass || '', MsgNo: r.MsgNo || '',
+                    Message: r.Message || (r.Status ? '' : 'No result returned by SAP for this check.') });
+            });
+        }
+
+        // SAP keeps no log of these calls: store them. Written in its own transaction so a
+        // blocked approval (which rolls back) still leaves the record.
+        const aRows = aOut.map(r => ({
+            request_id: String(sRequestId).slice(0, 40), moment: sMoment,
+            check_id: r.CheckId, field_ref: r.FieldRef, field_value: String(r.FieldValue).slice(0, 255),
+            params: JSON.stringify([1, 2, 3, 4, 5].reduce((o, s) => {
+                if (r['Param' + s] !== undefined) { o['Param' + s] = r['Param' + s]; } return o; }, {})).slice(0, 1000),
+            status: r.Status, msg_class: r.MsgClass, msg_no: r.MsgNo, message: String(r.Message || '').slice(0, 500),
+            mock: bMock
+        }));
+        cds.spawn({ user: cds.User.privileged }, async () => {
+            await INSERT.into('mdm.portal.SapCheckResult').entries(aRows);
+        }).on('failed', e => console.error('[MDM] SapCheckResult not stored:', e.message));
+        return aOut;
+    }
+
+    // Local stand-in for ValidationRequestSet: unknown / inactive check -> T,
+    // no value -> E 007, a named input slot left blank -> E 001, else OK.
+    _mockValidate(aSend) {
+        const mReg = {};
+        this._mockRegistryRows().forEach(r => { mReg[r.CheckId] = r; });
+        return aSend.map(c => {
+            const reg = mReg[c.CheckId];
+            const fnRes = (Status, MsgNo, Message) => ({ ...c, Status, MsgClass: MsgNo ? 'ZMDM' : '', MsgNo, Message });
+            if (!reg) { return fnRes('T', '', `Check ${c.CheckId} is not registered or not active (mock)`); }
+            if (!String(c.FieldValue || '').trim()) { return fnRes('E', '007', 'No value sent to validate (mock)'); }
+            for (let s = 1; s <= 5; s++) {
+                if (reg['Param' + s] && !String(c['Param' + s] || '').trim()) {
+                    return fnRes('E', '001', `Input ${reg['Param' + s]} is missing (mock)`);
+                }
+            }
+            return fnRes('OK', '', '');
+        });
+    }
+
+    // Final approval: the same POST again, from the values stored on the CR, because SAP
+    // data may have changed since Save & Create. Throws (status 400) on E / T.
+    async _runSapChecksForCr(crId) {
+        const aFv = (await SELECT.from('mdm.portal.CRFieldValue')
+            .columns('role_id', 'instance_no', 'field_field_id', 'column_name', 'new_value')
+            .where({ cr_cr_id: crId }))
+            .map(r => ({ role_id: r.role_id, instance_no: r.instance_no, field_id: r.field_field_id,
+                         column_name: r.column_name, new_value: r.new_value }));
+        const aChecks = await this._buildSapChecks(aFv);
+        const aRes = await this._sendSapChecks(crId, aChecks, 'FINAL_APPROVAL');
+        const aBlock = aRes.filter(r => r.Status === 'E' || r.Status === 'T');
+        if (aBlock.length) {
+            const mDesc = {};
+            (await SELECT.from('mdm.portal.FieldMaster').columns('field_id', 'description')
+                .where({ field_id: { in: [...new Set(aBlock.map(r => r._field))] } }))
+                .forEach(f => { mDesc[f.field_id] = f.description; });
+            const err = new Error('SAP validation failed, the request cannot be finally approved:\n' +
+                aBlock.map(r => `• ${mDesc[r._field] || r._field} (${r._role}): ${r.Message || r.Status}`).join('\n'));
+            err.status = 400;
+            throw err;
+        }
+        return aRes;
+    }
+
+    async _migrateSqliteSapCheck() {
+        const has = async (sType, sName) => (await cds.run(
+            `SELECT name FROM sqlite_master WHERE type = '${sType}' AND name = '${sName}'`)).length > 0;
+        const colsOf = async (sTable) => (await cds.run(`SELECT name FROM pragma_table_info('${sTable}')`))
+            .map(c => c.name);
+        const aCols = await colsOf('mdm_portal_FieldMaster');
+        let bChanged = false;
+        const mAdd = {
+            min_length:     'INTEGER',
+            sap_validation: 'BOOLEAN NOT NULL DEFAULT FALSE',
+            sap_check_id:   'NVARCHAR(30)'
+        };
+        for (const [sCol, sDef] of Object.entries(mAdd)) {
+            if (!aCols.includes(sCol)) {
+                await cds.run(`ALTER TABLE mdm_portal_FieldMaster ADD COLUMN ${sCol} ${sDef}`);
+                bChanged = true;
+            }
+        }
+
+        // compiled from the source files: the runtime cds.model is already linked for
+        // serving and no longer compiles to SQL
+        const aDdl = cds.compile.to.sql(await cds.load('*'));
+        const ddlFor = (sPrefix) => aDdl.find(s => s.startsWith(sPrefix + ' ') || s.startsWith(sPrefix + '\n') || s.startsWith(sPrefix + '('));
+
+        // SapCheck of guide v1 (one row per check + parameter name): convert to one row
+        // per check with param1_field … param5_field. The slot of each old parameter name
+        // is taken from the mock registry; names it does not know are dropped (logged).
+        let aOldMap = null;
+        if (await has('table', 'mdm_portal_SapCheck') &&
+            (await colsOf('mdm_portal_SapCheck')).includes('sap_parameter')) {
+            aOldMap = await cds.run('SELECT check_id, sap_parameter, ref_field_field_id FROM mdm_portal_SapCheck');
+            if (await has('view', 'MDMPortalService_SapChecks')) { await cds.run('DROP VIEW MDMPortalService_SapChecks'); }
+            await cds.run('DROP TABLE mdm_portal_SapCheck');
+        }
+
+        if (!(await has('table', 'mdm_portal_SapCheck'))) {
+            await cds.run(ddlFor('CREATE TABLE mdm_portal_SapCheck'));
+            let aRows = [];
+            if (aOldMap) {
+                const mReg = {};
+                this._mockRegistryRows().forEach(r => { mReg[r.CheckId] = r; });
+                const mByCheck = {};
+                aOldMap.forEach(o => {
+                    const reg = mReg[o.check_id];
+                    const iSlot = reg ? [1, 2, 3, 4, 5].find(s => reg['Param' + s] === o.sap_parameter) : null;
+                    if (!iSlot || !o.ref_field_field_id) {
+                        console.warn(`[MDM] SapCheck migration: ${o.check_id} / ${o.sap_parameter} has no slot in the registry, dropped`);
+                        return;
+                    }
+                    const r = mByCheck[o.check_id] = mByCheck[o.check_id] || { check_id: o.check_id };
+                    r['param' + iSlot + '_field_field_id'] = o.ref_field_field_id;
+                });
+                aRows = Object.values(mByCheck);
+            } else {
+                // seed from the CSV that a full deploy would load
+                const path = require('path'), fs = require('fs');
+                const sCsv = path.join(cds.root, 'db', 'data', 'mdm.portal-SapCheck.csv');
+                if (fs.existsSync(sCsv)) {
+                    const aLines = fs.readFileSync(sCsv, 'utf8').split(/\r?\n/).filter(Boolean);
+                    const aHead = aLines.shift().split(',');
+                    aRows = aLines.map(l => {
+                        const a = l.split(','), o = {};
+                        aHead.forEach((h, i) => { o[h] = a[i] === '' || a[i] === undefined ? null : a[i]; });
+                        return o;
+                    });
+                }
+            }
+            if (aRows.length) { await INSERT.into('mdm.portal.SapCheck').entries(aRows); }
+            bChanged = true;
+        }
+
+        if (!(await has('table', 'mdm_portal_SapCheckResult'))) {
+            await cds.run(ddlFor('CREATE TABLE mdm_portal_SapCheckResult'));
+            bChanged = true;
+        }
+
+        // service views list their columns explicitly: rebuild them so the new columns show up
+        for (const sView of ['MDMPortalService_FieldMasters', 'MDMPortalService_SapChecks', 'MDMPortalService_SapCheckResults']) {
+            const bExists = await has('view', sView);
+            if (bExists && !bChanged) { continue; }
+            if (!bExists && !(await has('view', 'MDMPortalService_FieldMasters'))) { continue; }  // no service views in this db
+            const sDdl = ddlFor('CREATE VIEW ' + sView);
+            if (!sDdl) { continue; }
+            if (bExists) { await cds.run(`DROP VIEW ${sView}`); }
+            await cds.run(sDdl);
+        }
+        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / SAP check columns, SapCheck (slots), SapCheckResult'); }
     }
 }
 

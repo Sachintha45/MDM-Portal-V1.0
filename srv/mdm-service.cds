@@ -1,4 +1,5 @@
 using { mdm.portal } from '../db/data-model';
+using { ZMDM_VALIDATION_SRV as s4val } from './external/ZMDM_VALIDATION_SRV';
 
 // Every request needs a signed-in user (XSUAA on BTP). Locally, the dummy auth
 // in package.json (cds.[development].requires.auth) lets requests through
@@ -39,6 +40,39 @@ service MDMPortalService {
         search_help.value_table.value_table_id as value_table_code   : String,
         search_help.value_table.backend_table  as value_table_source : String,
         validation.validation_id   as validation_code  : String
+    };
+    // SAP Level Validation:
+    //   SapCheckRegistry = the checks and their parameters, read live from SAP
+    //                      (ZMDM_VALIDATION_SRV/CheckRegistrySet) — SAP owns them
+    //   SapChecks        = the portal's mapping: Check ID -> screen field per input slot
+    //   SapCheckResults  = every response SAP gave, kept against the request number
+    @readonly
+    entity SapCheckRegistry as projection on s4val.CheckRegistrySet;
+    entity SapChecks as projection on portal.SapCheck;
+    @readonly
+    entity SapCheckResults as projection on portal.SapCheckResult;
+
+    // Runs the mapped SAP checks of a request in one POST to
+    // ZMDM_VALIDATION_SRV/ValidationRequestSet (Save & Create). Same field_values
+    // shape as SaveBPChangeRequest. One result per check sent; the caller blocks on
+    // E / T and lets the user confirm W.
+    action RunSapChecks(
+        cr_id        : String(20),
+        field_values : array of {
+            role_id     : String(10);
+            instance_no : Integer;
+            field_id    : String(40);
+            column_name : String(20);
+            new_value   : String(2000);
+        }
+    ) returns array of {
+        check_id    : String(30);
+        field_ref   : String(60);
+        role_id     : String(10);
+        instance_no : Integer;
+        field_id    : String(40);
+        status      : String(2);
+        message     : String(500);
     };
     entity FieldOptions as projection on portal.FieldOption;
     entity GridColumnOptions as projection on portal.GridColumnOption;
