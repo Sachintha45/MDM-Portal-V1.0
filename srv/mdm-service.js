@@ -1434,7 +1434,7 @@ class MDMPortalService extends cds.ApplicationService {
         // role-field link, not on the field itself, so it never reached the
         // field's Change Log. Write a matching entry under the field.
         const roleLinkKey = (req, o) => {
-            const p0 = req.params && req.params[0];
+            const p0 = req.params && req.params[0]; console.log('DBG del', JSON.stringify(req.data), JSON.stringify(req.params), JSON.stringify(req.query));
             const src = (p0 && typeof p0 === 'object') ? p0 : {};
             return {
                 role_role_id: (o && o.role_role_id) || src.role_role_id || (req.data && req.data.role_role_id),
@@ -1527,6 +1527,48 @@ class MDMPortalService extends cds.ApplicationService {
             // dropdown values belong to the field
             await DELETE.from('mdm.portal.FieldOption').where({ field_field_id: sFieldId });
             await DELETE.from('mdm.portal.GridColumnOption').where({ field_field_id: sFieldId });
+        });
+
+        // =====================================================================
+        //  SECTIONS (Maintain Section = FieldGroup in HANA) ARE THE ONLY SOURCE
+        //  for a field's main / sub group. A field may only point to a section
+        //  that exists there, and a section can't be deleted while fields use it.
+        // =====================================================================
+        const SECTION_COLS = ['main_group_group_id', 'sub_group_group_id'];
+        this.before(['CREATE', 'UPDATE'], 'FieldMasters', async (req) => {
+            const aRows = Array.isArray(req.data) ? req.data : [req.data || {}];
+            const aIds = [...new Set(aRows.flatMap(o => SECTION_COLS.map(c => o[c]).filter(Boolean)))];
+            if (!aIds.length) { return; }
+            const aFound = await SELECT.from('mdm.portal.FieldGroup')
+                .columns('group_id', 'parent_group_id_group_id').where({ group_id: { in: aIds } });
+            const mFound = new Map(aFound.map(g => [g.group_id, g]));
+            const aMissing = aIds.filter(id => !mFound.has(id));
+            if (aMissing.length) {
+                return req.reject(400, `Section(s) ${aMissing.join(', ')} do not exist in Maintain Section. ` +
+                    `Choose a main group and sub group maintained there.`);
+            }
+            for (const o of aRows) {
+                const sMain = o.main_group_group_id, sSub = o.sub_group_group_id;
+                const oSub = sSub && mFound.get(sSub);
+                const sParent = oSub && oSub.parent_group_id_group_id;
+                if (sMain && sParent && sParent !== sMain) {
+                    return req.reject(400, `Sub group ${sSub} belongs to main group ${sParent}, not ${sMain}.`);
+                }
+            }
+        });
+
+        this.before('DELETE', 'FieldGroups', async (req) => {
+            // the section(s) this DELETE hits, whatever form the request has
+            const aIds = (await SELECT.from(req.subject).columns('group_id')).map(g => g.group_id);
+            for (const sId of aIds) {
+                const aUsed = await SELECT.from('mdm.portal.FieldMaster').columns('field_id')
+                    .where('main_group_group_id =', sId, 'or sub_group_group_id =', sId);
+                if (aUsed.length) {
+                    const aShow = aUsed.slice(0, 10).map(f => f.field_id);
+                    return req.reject(409, `Section "${sId}" is used by ${aUsed.length} field(s): ` +
+                        `${aShow.join(', ')}${aUsed.length > 10 ? ', …' : ''}. Move those fields to another section first.`);
+                }
+            }
         });
 
         // a field that is no longer a grid keeps no grid columns (or their dropdown values)
