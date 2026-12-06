@@ -57,7 +57,7 @@
         "model": "srv/external/ZMDM_VALIDATION_SRV",
         "csrf": true,
         "credentials": {
-          "destination": "S4_MDM",
+          "destination": "DOX_SBX",
           "path": "/sap/opu/odata/sap/ZMDM_VALIDATION_SRV"
         }
       }
