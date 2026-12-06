@@ -7,23 +7,23 @@
     controllerName="mdm.portal.controller.BPCategoryDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
         <content>
             <VBox>
                 <Bar class="sapMPageHeader">
                     <contentLeft>
                         <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
                         <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
-                            <Link text="Configuration" press=".onNavBack"/>
+                            <Link text="Master Data Settings" press=".onNavBack"/>
                             <Link text="BP Categories" press=".onNavBack"/>
                         </Breadcrumbs>
                     </contentLeft>
                 </Bar>
             </VBox>
 
-            <VBox class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop">
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
                 <HBox alignItems="Center">
-                    <core:Icon id="headerIcon" src="sap-icon://customer" size="2rem" color="Accent8"
+                    <core:Icon id="headerIcon" src="sap-icon://customer" size="2rem" visible="false" color="Accent8"
                                class="sapUiSmallMarginEnd"/>
                     <VBox>
                         <Title id="pageTitle" text="" level="H2" wrapping="false"/>
@@ -31,19 +31,15 @@
                 </HBox>
             </VBox>
 
-            <HBox class="sapUiTinyMarginTop sapUiMediumMarginBeginEnd">
-                <core:HTML content="&lt;hr style='border:none;border-top:1px solid var(--sapGroup_TitleBorderColor);margin:0 0 0.5rem 0;width:100%'/&gt;"/>
-            </HBox>
-
-            <IconTabBar id="detailTabs" select=".onTabSelect" expanded="true"
-                        class="sapUiResponsiveContentPadding">
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true"
+                        class="sapUiResponsiveContentPadding mdmDetailTabs">
                 <items>
 
                     <!-- TAB 1 - General -->
-                    <IconTabFilter text="General" key="general" icon="sap-icon://hint">
+                    <IconTabFilter text="General" key="general">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Title text="General" level="H4"
-                                   class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="General" level="H4"/></Toolbar></headerToolbar><content>
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
@@ -53,17 +49,17 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Description" required="true" labelFor="inDescription"/>
-                                        <Input id="inDescription" value="{description}"
+                                        <Input id="inDescription" value="{description}" editable="{view>/editMode}"
                                                maxLength="100" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Icon" labelFor="inIcon"/>
                                         <Input id="inIcon" value="{icon}" placeholder="e.g. sap-icon://person-placeholder"
-                                               maxLength="40" liveChange=".onFieldChange"/>
+                                               editable="{view>/editMode}" maxLength="40" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Active" labelFor="swActive"/>
-                                        <Switch id="swActive" state="{active}"
+                                        <Switch id="swActive" state="{active}" enabled="{view>/editMode}"
                                                 customTextOn="Yes" customTextOff="No"
                                                 change=".onFieldChange"/>
                                     </VBox>
@@ -75,20 +71,22 @@
                                 </l:content>
                             </l:Grid>
                            
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 2 - Field Assignments -->
                     <IconTabFilter id="tabFields" text="Field Assignments" key="fields"
-                                   count="{view>/fieldCount}" icon="sap-icon://form">
+                                   count="{view>/fieldCount}">
                         <VBox>
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Category Field Assignments" level="H4"/>
                                 <ToolbarSpacer/>
                                 <Button text="Assign Field" icon="sap-icon://add" type="Transparent"
-                                        press=".onAssignField"/>
-                            </Toolbar>
-                            <Table id="fieldsTable" noDataText="No fields assigned to this category yet."
+                                        press=".onAssignField" visible="{view>/editMode}"/>
+                            </Toolbar></headerToolbar><content>
+                            <Table id="fieldsTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No fields assigned to this category yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{assigned>/items}">
                                 <columns>
@@ -100,7 +98,7 @@
                                     <Column width="6rem" hAlign="Center"><Label text="Field Status" design="Bold"/></Column>
                                     <Column width="7rem" hAlign="Center"><Label text="Is Multiple Value" design="Bold"/></Column>
                                     <Column width="4rem" hAlign="End"><Label text="Seq" design="Bold"/></Column>
-                                    <Column width="3rem" hAlign="End"/>
+                                    <Column width="3rem" hAlign="End" visible="{view>/editMode}"/>
                                 </columns>
                                 <items>
                                     <ColumnListItem type="Active" press=".onFieldRowPress">
@@ -119,7 +117,7 @@
                                             <Text text="{assigned>sequence}" wrapping="false"/>
                                             <Button icon="sap-icon://decline" type="Transparent"
                                                     tooltip="Remove from this category"
-                                                    press=".onRemoveAssignedField"/>
+                                                    press=".onRemoveAssignedField" visible="{view>/editMode}"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
@@ -127,13 +125,15 @@
                             <VBox class="sapUiSmallMargin">
                                
                             </VBox>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 3 - Change Log -->
-                                        <IconTabFilter text="Change Log" key="changelog" icon="sap-icon://history">
+                                        <IconTabFilter text="Change History" key="changelog">
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
-                            <Title text="Record Information" level="H5" class="sapUiTinyMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Record Information" level="H5"/></Toolbar></headerToolbar><content>
                             <HBox wrap="Wrap">
                                 <VBox width="12rem" class="sapUiTinyMarginEnd">
                                     <Label text="Created On" design="Bold"/>
@@ -152,8 +152,9 @@
                                     <Text id="clModifiedBy" text="{view>/clModifiedBy}" wrapping="false"/>
                                 </VBox>
                             </HBox>
-                        </VBox>
-                        <Table id="logTable"
+                        </content></Panel>
+</VBox>
+                        <Table class="sapMDMFormalTable" id="logTable"
                                noDataText="No changes recorded yet."
                                alternateRowColors="true"
                                items="{path: '/AuditLogs', suspended: true}">
@@ -189,8 +190,9 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
-                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel"/>
-                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave"/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
+                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>
         </footer>
     </Page>

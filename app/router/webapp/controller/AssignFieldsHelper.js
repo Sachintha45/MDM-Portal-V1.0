@@ -19,7 +19,7 @@ sap.ui.define([
      *     fkName       : "role_role_id",           // FK column to the parent
      *     fkValue      : "FLVN01",                  // parent key value
      *     updateGroupId: "bpRoleUpdate",           // batch group used by the detail
-     *     assignedIds  : ["NAME1","BUKRS"],        // field_ids already assigned
+     *     assignedIds  : ["BPF001","BPF002"],        // field_ids already assigned
      *     extraProps   : function (sFieldId, sStatus, iSeq) { return {...}; }, // optional
      *     onDone       : function () { ... }        // reload callback
      *   }
@@ -82,7 +82,7 @@ sap.ui.define([
             return oModel.bindList("/FieldMasters", null, [new Sorter("field_id")], [
                 new Filter("active", FilterOperator.EQ, true)
             ], {
-                $select: "field_id,description,data_type,display_type,main_group_group_id,sub_group_group_id"
+                $select: "field_id,technical_name,description,data_type,display_type,main_group_group_id,sub_group_group_id"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var aAll = aCtx
                     .filter(function (c) { return !oAssigned[c.getProperty("field_id")]; })
@@ -91,6 +91,7 @@ sap.ui.define([
                         var sSub  = c.getProperty("sub_group_group_id") || "";
                         return {
                             field_id    : c.getProperty("field_id"),
+                            technical_name: c.getProperty("technical_name") || "",
                             description : c.getProperty("description") || "",
                             data_type   : c.getProperty("data_type") || "",
                             display_type: c.getProperty("display_type") || "",
@@ -126,6 +127,7 @@ sap.ui.define([
             }
             var aFiltered = aAll.filter(function (o) {
                 return o.field_id.toLowerCase().indexOf(sQuery) !== -1 ||
+                       o.technical_name.toLowerCase().indexOf(sQuery) !== -1 ||
                        o.description.toLowerCase().indexOf(sQuery) !== -1;
             });
             oDlgModel.setProperty("/availableFields", aFiltered);
@@ -163,6 +165,7 @@ sap.ui.define([
                 var aStaged = aSelected.map(function (oCtxData) {
                     var oRow = {
                         field_id    : oCtxData.field_id,
+                        technical_name: oCtxData.technical_name,
                         description : oCtxData.description,
                         data_type   : oCtxData.data_type,
                         display_type: oCtxData.display_type,

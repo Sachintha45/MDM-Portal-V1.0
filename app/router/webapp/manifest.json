@@ -36,6 +36,15 @@
             "css": [
                 {
                     "uri": "css/Sidebar.css"
+                },
+                {
+                    "uri": "css/IntellectTheme.css"
+                },
+                {
+                    "uri": "css/SidebarAutoHide.css"
+                },
+                {
+                    "uri": "css/Consistency.css"
                 }
             ]
         },
@@ -97,43 +106,43 @@
                 },
                 {
                     "name": "fieldMaster",
-                    "pattern": "fieldmaster",
+                    "pattern": "fields",
                     "target": "fieldMaster"
                 },
                 {
                     "name": "fieldMasterDetail",
-                    "pattern": "fieldmaster/{fieldId}",
+                    "pattern": "fields/{fieldId}",
                     "target": "fieldMasterDetail"
                 },
                 {
                     "name": "fieldGroups",
-                    "pattern": "fieldgroups",
+                    "pattern": "sections",
                     "target": "fieldGroups"
                 },
                 {
                     "name": "fieldGroupDetail",
-                    "pattern": "fieldgroups/{groupId}",
+                    "pattern": "sections/{groupId}",
                     "target": "fieldGroupDetail"
                 },
                 {
                     "name": "valueTables",
-                    "pattern": "valuetables",
+                    "pattern": "referencedata",
                     "target": "valueTables"
                 },
                 {
                     "name": "valueTableDetail",
-                    "pattern": "valuetables/{valueTableId}",
+                    "pattern": "referencedata/{valueTableId}:?query:",
                     "target": "valueTableDetail"
                 },
                 {
-                    "name": "validationRules",
-                    "pattern": "validationrules",
-                    "target": "validationRules"
+                    "name": "searchHelps",
+                    "pattern": "searchhelps",
+                    "target": "searchHelps"
                 },
                 {
-                    "name": "validationRuleDetail",
-                    "pattern": "validationrules/{validationId}",
-                    "target": "validationRuleDetail"
+                    "name": "searchHelpDetail",
+                    "pattern": "searchhelps/{searchHelpId}:?query:",
+                    "target": "searchHelpDetail"
                 },
                 {
                     "name": "bpRoles",
@@ -224,6 +233,16 @@
                     "pattern": "releasecodes/{codeId}",
                     "name": "releaseCodeDetail",
                     "target": "releaseCodeDetail"
+                },
+                {
+                    "name": "materialTypes",
+                    "pattern": "materialtypes",
+                    "target": "materialTypes"
+                },
+                {
+                    "name": "industrySectors",
+                    "pattern": "industrysectors",
+                    "target": "industrySectors"
                 }
             ],
             "targets": {
@@ -253,10 +272,6 @@
                 },
                 "valueTables": {
                     "viewName": "ValueTables",
-                    "viewLevel": 1
-                },
-                "validationRules": {
-                    "viewName": "ValidationRules",
                     "viewLevel": 1
                 },
                 "bpCategories": {
@@ -295,8 +310,12 @@
                     "viewName": "ValueTableDetail",
                     "viewLevel": 2
                 },
-                "validationRuleDetail": {
-                    "viewName": "ValidationRuleDetail",
+                "searchHelps": {
+                    "viewName": "SearchHelps",
+                    "viewLevel": 1
+                },
+                "searchHelpDetail": {
+                    "viewName": "SearchHelpDetail",
                     "viewLevel": 2
                 },
                 "bpRoleDetail": {
@@ -330,6 +349,16 @@
                 "releaseCodeDetail": {
                     "viewName": "ReleaseCodeDetail",
                     "viewLevel": 2
+                },
+                "materialTypes": {
+                    "viewName": "Placeholder",
+                    "viewId": "placeholder_materialTypes",
+                    "viewLevel": 1
+                },
+                "industrySectors": {
+                    "viewName": "Placeholder",
+                    "viewId": "placeholder_industrySectors",
+                    "viewLevel": 1
                 }
             }
         }

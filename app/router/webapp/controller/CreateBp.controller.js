@@ -28,12 +28,13 @@ sap.ui.define([
     "sap/ui/core/Icon",
     "sap/ui/layout/form/SimpleForm",
     "sap/ui/core/Fragment",
-    "sap/m/Dialog"
+    "sap/m/Dialog",
+    "sap/ui/core/ListItem"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
     MessageToast, MessageBox, IconTabFilter, IconTabBar, Input, ComboBox, CheckBox, DatePicker,
     Label, Panel, VBox, HBox, Text, Table, Column, ColumnListItem, Button, SegmentedButton, SegmentedButtonItem,
-    FileUploader, Item, CoreIcon, SimpleForm, Fragment, Dialog
+    FileUploader, Item, CoreIcon, SimpleForm, Fragment, Dialog, ListItem
 ) {
     "use strict";
 
@@ -151,12 +152,25 @@ sap.ui.define([
             .then(function (oData) {
                 oRt.setProperty("/busy", false);
 
+                // ── 0. Approved but S/4HANA rejected the posting ─────
+                var bResubmit = oData.status === "POSTING_FAILED";
+                oRt.setProperty("/resubmit",     bResubmit);
+                oRt.setProperty("/postingError", bResubmit ? (oData.posting_error || "") : "");
+                if (bResubmit) {
+                    oRt.setProperty("/status",   "Posting Failed");
+                    oRt.setProperty("/subtitle", "Correcting failed posting — " + sCrId +
+                        ". Resubmitting restarts the approval process.");
+                }
+
                 // ── 1. Restore header selections ─────────────────────
                 var sCat = oData.bp_category_category_id || "";
                 var sAg  = oData.account_group_account_group_id || "";
                 oRt.setProperty("/categoryId", sCat);
                 oRt.setProperty("/bpAgId",     sAg);
-                oRt.setProperty("/mode",        oData.request_type === "EXTEND" ? "EXTEND" : "CREATE");
+                // CHANGE and EXTEND both work on an existing BP ("EXTEND"
+                // in /mode — _requestType tells them apart on save)
+                var bExistingBp = oData.request_type === "EXTEND" || oData.request_type === "CHANGE";
+                oRt.setProperty("/mode",        bExistingBp ? "EXTEND" : "CREATE");
                 oRt.setProperty("/started",     true);
                 oRt.setProperty("/priority",    oData.priority || "NORMAL");
 
@@ -311,12 +325,27 @@ sap.ui.define([
                     }
                 }.bind(this)).catch(function () {});
 
-                // ── 6. Trigger role resolution and form build ─────────
+                // ── 6. Existing BP (CHANGE / EXTEND): restore which BP it
+                //       is — without this a re-save loses
+                //       reference_object_no — and load its S/4 data, which
+                //       fills only the fields the draft left empty ──────
+                var sRefBp = oData.reference_object_no || "";
+                if (bExistingBp && sRefBp) {
+                    oRt.setProperty("/extendBp",     sRefBp);
+                    oRt.setProperty("/extendBpData", { bp_number: sRefBp });
+                    oRt.setProperty("/bpNumber",     sRefBp);
+                    oRt.setProperty("/bpNumberEditable", false);
+                    this._fetchExistingBpData(sRefBp);
+                }
+
+                // ── 7. Trigger role resolution and form build ─────────
                 if (aRoleKeys.length) {
                     this._onRoleKeysChanged(aRoleKeys);
                 }
 
-                MessageToast.show("Draft " + sCrId + " loaded \u2014 make your changes and save.");
+                MessageToast.show(bResubmit
+                    ? sCrId + " loaded \u2014 correct the data and resubmit for approval."
+                    : "Draft " + sCrId + " loaded \u2014 make your changes and save.");
 
             }.bind(this))
             .catch(function (oErr) {
@@ -355,6 +384,10 @@ sap.ui.define([
                 // schema's own default. User can switch to HIGH on screen.
                 priority         : "NORMAL",
                 crId             : "",
+                // true while correcting a POSTING_FAILED request: it can
+                // only be resubmitted (approvals restart), not saved as draft
+                resubmit         : false,
+                postingError     : "",
                 busy             : false,
                 // header strip
                 catDisp          : "\u2014",
@@ -371,6 +404,7 @@ sap.ui.define([
             this._mRolePrereqFields = {};
             this._mRoleInstances = {};
             this._aMainTabItems = [];
+            this._oBpPrefill = null;     // existing BP's S/4 field values
             this._mFieldEntitySet = {};  // reset per-field entity set cache
             this.getView().getModel("form").setProperty("/values", {});
             var oTabs = this.byId("cbpTabs");
@@ -418,6 +452,7 @@ sap.ui.define([
                 this._mRoleMeta = {};
                 var aItems = aCtx.map(function (c) {
                     var sId    = c.getProperty("role_id");
+                    var sTech  = c.getProperty("technical_name") || "";
                     var sDesc  = c.getProperty("description") || "";
                     var sScope = c.getProperty("account_scope") || "";
                     var bPrereq= false; // will be updated after dependency load if needed
@@ -428,7 +463,8 @@ sap.ui.define([
                                    : sScope || "\u2014";
                     return {
                         key        : sId,
-                        text       : sId + " \u2014 " + sDesc,
+                        text       : sId + " (" + sTech + ") \u2014 " + sDesc,
+                        technicalName: sTech,
                         description: sDesc,
                         scopeDisp  : sScopeDisp,
                         hasPrereq  : false,
@@ -480,8 +516,11 @@ sap.ui.define([
             }.bind(this)).catch(this._loadError("account groups"));
 
             // Field Groups (for tab labels / icons)
-            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")])
-                .requestContexts(0, 1000).then(function (aCtx) {
+            // Explicit $select: the model uses autoExpandSelect, so without it
+            // only the key comes back and tabs/sections show the raw group ID.
+            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")], null, {
+                $select: "group_id,description,icon,sequence"
+            }).requestContexts(0, 1000).then(function (aCtx) {
                     aCtx.forEach(function (c) {
                         this._mGroups[c.getProperty("group_id")] = {
                             description: c.getProperty("description") || c.getProperty("group_id"),
@@ -491,16 +530,19 @@ sap.ui.define([
                     }.bind(this));
                 }.bind(this)).catch(this._loadError("field groups"));
 
-            // Field catalogue: field_id -> source_table. Loaded once and used to
+            // Field catalogue: field_id -> source_table / technical_name (the S/4
+            // name SOURCE_TO_LOOKUP is keyed by). Loaded once and used to
             // resolve a field's value list, so dropdown population does not depend
             // on source_table surviving the per-role $expand (which can be dropped
             // by the OData entity cache if the field was loaded elsewhere first).
             this._mFieldSource = {};
+            this._mFieldTech = {};
             oModel.bindList("/FieldMasters", null, null, null, {
-                $select: "field_id,source_table"
+                $select: "field_id,technical_name,source_table"
             }).requestContexts(0, 2000).then(function (aCtx) {
                 aCtx.forEach(function (c) {
                     this._mFieldSource[c.getProperty("field_id")] = c.getProperty("source_table") || "";
+                    this._mFieldTech[c.getProperty("field_id")] = c.getProperty("technical_name") || "";
                 }.bind(this));
             }.bind(this)).catch(this._loadError("field catalogue"));
         },
@@ -513,7 +555,7 @@ sap.ui.define([
 
         // ── Step 0 handlers ──────────────────────────────────────────
         onCategoryChange: function (oEvent) {
-            var oItem = oEvent.getParameter("selectedItem");
+            var oItem = oEvent.getParameter("selectedItem") || oEvent.getSource().getSelectedItem();
             var sKey  = oItem ? oItem.getKey() : "";
             this._oRt.setProperty("/mode", "CREATE");
             this._oRt.setProperty("/categoryId", sKey);
@@ -523,6 +565,7 @@ sap.ui.define([
             if (sKey) {
                 this._oRt.setProperty("/subtitle", "New BP \u00b7 select roles to generate the form");
             }
+            this._refreshConfigStatus();
             this._recomputeCanSave();
         },
 
@@ -534,7 +577,7 @@ sap.ui.define([
         _openBpSearchDialog: function () {
             var oView = this.getView();
             if (!this._oBpSearchDialog) {
-                this._oBpSearchModel = new JSONModel({ items: [], busy: false, query: "", country: "", category: "" });
+                this._oBpSearchModel = new JSONModel({ items: [], busy: false, query: "", country: "", category: "", noDataText: "" });
                 this._oBpSearchDialog = new sap.m.Dialog({
                     title       : "Search — Existing Business Partner",
                     contentWidth: "50rem",
@@ -543,20 +586,26 @@ sap.ui.define([
                             new HBox({ alignItems: "End", items: [
                                 new VBox({ width: "50%", class: "sapUiSmallMarginEnd", items: [
                                     new Label({ text: "Search (BP number / name)" }),
+                                    // valueLiveUpdate: push each keystroke into the model,
+                                    // otherwise the debounced search reads a stale (empty) /query.
                                     new Input({ value: "{bpSearch>/query}", width: "100%",
-                                        liveChange: this._refreshBpSearch.bind(this) })
+                                        valueLiveUpdate: true,
+                                        liveChange: this._refreshBpSearch.bind(this),
+                                        submit    : this._refreshBpSearch.bind(this) })
                                 ]}),
                                 new VBox({ width: "25%", class: "sapUiSmallMarginEnd", items: [
                                     new Label({ text: "Country" }),
                                     new Input({ value: "{bpSearch>/country}", width: "100%",
-                                        liveChange: this._refreshBpSearch.bind(this) })
+                                        valueLiveUpdate: true,
+                                        liveChange: this._refreshBpSearch.bind(this),
+                                        submit    : this._refreshBpSearch.bind(this) })
                                 ]}),
                                 new Button({ text: "Search", type: "Emphasized",
                                     press: this._refreshBpSearch.bind(this) })
                             ]}),
                             new Table({
                                 id         : "bpSearchTable",
-                                noDataText : "No matching business partners found.",
+                                noDataText : "{bpSearch>/noDataText}",
                                 busy       : "{bpSearch>/busy}",
                                 columns    : [
                                     new Column({ header: new Label({ text: "BP Number" }) }),
@@ -577,7 +626,7 @@ sap.ui.define([
                                         ]
                                     })
                                 }
-                            })
+                            }).addStyleClass("sapMDMFormalTable mdmCompactRows")
                         ]}).addStyleClass("sapUiSmallMargin")
                     ],
                     endButton: new Button({
@@ -591,26 +640,49 @@ sap.ui.define([
             this._oBpSearchModel.setProperty("/items", []);
             this._oBpSearchModel.setProperty("/query", "");
             this._oBpSearchModel.setProperty("/country", "");
+            this._oBpSearchModel.setProperty("/noDataText", "Enter a BP number or name and press Search to find it in SAP.");
             this._oBpSearchDialog.open();
         },
 
-        _refreshBpSearch: function () {
+        // Searches Business Partners in S/4HANA (SearchExistingBPs reads them
+        // live through the DOX_SBX destination). Typing waits for a short
+        // pause before searching so S/4 isn't hit on every keystroke; the
+        // Search button searches straight away.
+        _refreshBpSearch: function (oEvent) {
+            clearTimeout(this._iBpSearchTimer);
+            if (oEvent && oEvent.getId() === "liveChange") {
+                this._iBpSearchTimer = setTimeout(this._runBpSearch.bind(this), 400);
+            } else {
+                this._runBpSearch();
+            }
+        },
+
+        _runBpSearch: function () {
             var oModel   = this.getOwnerComponent().getModel();
             var sQuery   = this._oBpSearchModel.getProperty("/query")   || "";
             var sCountry = this._oBpSearchModel.getProperty("/country") || "";
+            // Only the newest search may fill the list — an older, slower
+            // S/4 response must not overwrite it.
+            var iRequest = this._iBpSearchRequest = (this._iBpSearchRequest || 0) + 1;
             this._oBpSearchModel.setProperty("/busy", true);
-            oModel.bindContext("/SearchExistingBPs(...)")
+            var oBinding = oModel.bindContext("/SearchExistingBPs(...)")
                 .setParameter("query",   sQuery)
                 .setParameter("country", sCountry)
-                .setParameter("category","")
-                .execute()
-                .then(function (oCtx) {
-                    var aItems = oCtx ? (Array.isArray(oCtx) ? oCtx : []) : [];
-                    this._oBpSearchModel.setProperty("/items", aItems);
+                .setParameter("category","");
+            // execute() resolves without the result for a function that
+            // returns a collection — it is read from the bound context.
+            oBinding.execute()
+                .then(function () {
+                    if (iRequest !== this._iBpSearchRequest) return;
+                    var oResult = oBinding.getBoundContext().getObject() || {};
+                    this._oBpSearchModel.setProperty("/items", oResult.value || []);
+                    this._oBpSearchModel.setProperty("/noDataText", "No matching business partners found in SAP.");
                 }.bind(this))
-                .catch(function () {
-                    // Fallback: return empty list rather than crash
+                .catch(function (oErr) {
+                    if (iRequest !== this._iBpSearchRequest) return;
                     this._oBpSearchModel.setProperty("/items", []);
+                    this._oBpSearchModel.setProperty("/noDataText",
+                        "SAP search failed: " + ((oErr && oErr.message) || "unknown error"));
                 }.bind(this))
                 .finally(function () {
                     this._oBpSearchModel.setProperty("/busy", false);
@@ -627,19 +699,38 @@ sap.ui.define([
             this._activateExtendMode(sBpNum, sName, sCat, sAg);
         },
 
-        // Switch the form into EXTEND mode for the chosen existing BP.
+        // Switch the form into existing-BP mode ("EXTEND" in /mode) for the
+        // chosen BP. Whether it is saved as a CHANGE or an EXTEND request is
+        // decided at save time \u2014 see _requestType.
         _activateExtendMode: function (sBpNum, sName, sCat, sAg) {
             var oRt = this._oRt;
             oRt.setProperty("/mode",      "EXTEND");
             oRt.setProperty("/started",   true);
             oRt.setProperty("/extendBp",  sBpNum + " \u2014 " + sName);
-            oRt.setProperty("/catDisp",   sCat || "\u2014");
-            oRt.setProperty("/bpAgDisp",  sAg  || "\u2014");
-            oRt.setProperty("/subtitle",  "Extending BP " + sBpNum + " \u00b7 " + sName);
-            oRt.setProperty("/status",    "Extend");
+            oRt.setProperty("/subtitle",  "Changing BP " + sBpNum + " \u00b7 " + sName);
+            oRt.setProperty("/status",    "Change");
+
+            // The BP's own category and account group \u2014 both go on the
+            // change request, and the account group is required to save.
+            var aCats = this.getView().getModel("cat").getProperty("/items") || [];
+            var oCat  = aCats.find(function (c) {
+                return String(c.key).toUpperCase() === String(sCat || "").toUpperCase();
+            });
+            oRt.setProperty("/categoryId", oCat ? oCat.key : "");
+            oRt.setProperty("/catDisp",    oCat ? oCat.text : (sCat || "\u2014"));
+            if (sAg && this._mAccountGroups[sAg]) {
+                this._applyAgSelection(sAg);
+            } else {
+                oRt.setProperty("/bpAgId",   "");
+                oRt.setProperty("/bpAgDisp", sAg || "");
+            }
+            // The BP already has its number \u2014 never editable here.
+            oRt.setProperty("/bpNumber",         sBpNum);
+            oRt.setProperty("/bpNumberEditable", false);
 
             // Store the minimal data we have; also fetch the full header
             oRt.setProperty("/extendBpData", { bp_number: sBpNum, name: sName, category: sCat, account_group: sAg });
+            this._oBpPrefill = null;
 
             // Fetch the full data (for pre-filling fields)
             this._fetchExistingBpData(sBpNum);
@@ -648,54 +739,105 @@ sap.ui.define([
 
         _fetchExistingBpData: function (sBpNum) {
             var oModel = this.getOwnerComponent().getModel();
-            oModel.bindContext("/GetExistingBPData(...)")
-                .setParameter("bp_number", sBpNum)
-                .execute()
-                .then(function (oResult) {
+            var oBinding = oModel.bindContext("/GetExistingBPData(...)")
+                .setParameter("bp_number", sBpNum);
+            this._oRt.setProperty("/busy", true);
+            // The result is read from the bound context — execute() itself
+            // resolves without it (see _runBpSearch).
+            oBinding.execute()
+                .then(function () {
+                    var oResult = oBinding.getBoundContext().getObject();
                     if (!oResult) return;
+                    oResult = Object.assign({}, oResult);
                     this._oRt.setProperty("/extendBpData", oResult);
-                    // Pre-fill form values with existing BP data
-                    this._prefillExtendValues(oResult);
-                    // If roles are already selected, refresh the tabs (now with real data)
-                    if ((this._oRt.getProperty("/roleKeys") || []).length) {
+
+                    // Every general-data field value of the BP, keyed by
+                    // field_id — applied to whichever roles get rendered.
+                    var oPrefill = { values: {}, grids: {} };
+                    try {
+                        oPrefill = Object.assign(oPrefill, JSON.parse(oResult.field_values || "{}"));
+                    } catch (e) { /* no pre-fill — form still works */ }
+                    this._oBpPrefill = oPrefill;
+
+                    // No roles picked yet → show the BP with the roles it
+                    // already has in S/4 (those configured in the portal),
+                    // so all of its data is on screen straight away.
+                    var aRoleKeys = this._oRt.getProperty("/roleKeys") || [];
+                    if (!aRoleKeys.length) {
+                        var oRolesModel = this.getView().getModel("roles");
+                        var aItems = oRolesModel.getProperty("/items") || [];
+                        var aExisting = (oResult.existing_roles || []).filter(function (k) {
+                            return aItems.some(function (i) { return i.key === k; });
+                        });
+                        if (aExisting.length) {
+                            aItems.forEach(function (i) { i.selected = aExisting.indexOf(i.key) >= 0; });
+                            oRolesModel.setProperty("/items", aItems);
+                            this._onRoleKeysChanged(aExisting);
+                            return;
+                        }
+                    }
+                    // Roles already selected → fill them and re-render
+                    this._prefillExtendValues();
+                    if (aRoleKeys.length) {
                         this._renderTabsForActiveRole();
                     }
                 }.bind(this))
-                .catch(function () { /* non-fatal — form still works without pre-fill */ });
+                .catch(function (oErr) {
+                    // Non-fatal — the form still works, just without pre-fill
+                    MessageToast.show("Could not read the BP's data from S/4HANA: " +
+                        ((oErr && oErr.message) || "unknown error"));
+                })
+                .finally(function () {
+                    this._oRt.setProperty("/busy", false);
+                }.bind(this));
         },
 
-        // Pre-fill form values from the existing BP response.
-        // Called in EXTEND mode so the user sees existing data in every field.
-        // Writes the same pre-filled value into every currently resolved
-        // role's namespace (form>/values/{role}/{field_id}) since this data
-        // describes the BP itself, not anything role-specific — it should
-        // show up no matter which role tab the user is viewing.
-        _prefillExtendValues: function (oBpData) {
-            if (!oBpData) return;
+        // Pre-fill form values from the existing BP's S/4 data
+        // (this._oBpPrefill, see _fetchExistingBpData). Each resolved role
+        // gets the values of the fields IT has (form>/values/{role}/{field_id})
+        // since this data describes the BP itself, not anything
+        // role-specific — it shows up whichever role tab the user views.
+        _prefillExtendValues: function () {
+            var oPrefill = this._oBpPrefill;
+            if (!oPrefill) return;
             var oFormModel = this.getView().getModel("form");
-            var mCurrent   = Object.assign({}, oFormModel.getProperty("/values") || {});
-            var mFill = {
-                NAME1    : oBpData.name      || "",
-                NAME2    : oBpData.name2     || "",
-                COUNTRY  : oBpData.country   || "",
-                CITY     : oBpData.city      || "",
-                STREET   : oBpData.street    || "",
-                TELEPHONE: oBpData.telephone || "",
-                EMAIL    : oBpData.email     || ""
-            };
-            // Every role that currently has resolved field assignments
-            var aRoleIds = [];
+            var mAllValues = Object.assign({}, oFormModel.getProperty("/values") || {});
+            var mCloned    = {};
             this._aAllAssignments.forEach(function (a) {
-                if (aRoleIds.indexOf(a.role) < 0) { aRoleIds.push(a.role); }
+                var vFill = a.grid ? oPrefill.grids[a.field_id] : oPrefill.values[a.field_id];
+                if (vFill === undefined) { return; }
+                if (!mCloned[a.role]) {
+                    // Fresh clone — see the note in _renderTabsForActiveRole
+                    mAllValues[a.role] = Object.assign({}, mAllValues[a.role] || {});
+                    mCloned[a.role] = true;
+                }
+                // Merge: only fill what the user (or a reloaded draft) left empty
+                var vHave  = mAllValues[a.role][a.field_id];
+                var bEmpty = vHave === undefined || vHave === null || vHave === "" ||
+                    (Array.isArray(vHave) && !vHave.length);
+                if (bEmpty) {
+                    mAllValues[a.role][a.field_id] = a.grid
+                        ? vFill.map(function (oRow) { return Object.assign({}, oRow); })
+                        : vFill;
+                }
             });
-            aRoleIds.forEach(function (sRoleId) {
-                mCurrent[sRoleId] = Object.assign({}, mCurrent[sRoleId] || {});
-                // Merge: only set if not already entered by the user
-                Object.keys(mFill).forEach(function (k) {
-                    if (!mCurrent[sRoleId][k] && mFill[k]) { mCurrent[sRoleId][k] = mFill[k]; }
-                });
+            oFormModel.setProperty("/values", mAllValues);
+        },
+
+        // A request on an existing BP is a CHANGE unless it adds something
+        // the BP doesn't have in S/4 yet — a role, or a new company code /
+        // sales area / purchasing org combination — which makes it an
+        // EXTEND. Both are posted by updateBusinessPartner the same way.
+        _requestType: function () {
+            var oRt = this._oRt;
+            if (oRt.getProperty("/mode") !== "EXTEND") { return "CREATE"; }
+            var aExisting = oRt.getProperty("/extendBpData/existing_roles") || [];
+            var bNewRole  = this._aAllAssignments.some(function (a) {
+                return aExisting.indexOf(a.role) < 0;
             });
-            oFormModel.setProperty("/values", mCurrent);
+            var mInst     = oRt.getProperty("/roleInstance") || {};
+            var bNewCombo = Object.keys(mInst).some(function (k) { return mInst[k] === "new"; });
+            return (bNewRole || bNewCombo) ? "EXTEND" : "CHANGE";
         },
 
         // ── BP Role Value Help ────────────────────────────────────────
@@ -743,6 +885,7 @@ sap.ui.define([
             var aFiltered = (sQuery
                 ? aAllItems.filter(function (o) {
                     return o.key.toLowerCase().includes(sQuery) ||
+                           o.technicalName.toLowerCase().includes(sQuery) ||
                            o.description.toLowerCase().includes(sQuery) ||
                            (o.scopeDisp || "").toLowerCase().includes(sQuery);
                   })
@@ -1023,6 +1166,7 @@ sap.ui.define([
                 this._oRt.setProperty("/numberRange", "\u2014");
                 this._oRt.setProperty("/nrDisp",      "\u2014");
             }
+            this._refreshConfigStatus();
             this._recomputeCanSave();
         },
 
@@ -1039,14 +1183,23 @@ sap.ui.define([
             if (this._pGroupParents) { return this._pGroupParents; }
             var oModel = this.getOwnerComponent().getModel();
             this._pGroupParents = oModel.bindList("/FieldGroups", null, null, null, {
-                $select: "group_id,parent_group_id_group_id"
+                $select: "group_id,parent_group_id_group_id,description,icon,sequence"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var oParentOf = {};
                 aCtx.forEach(function (c) {
-                    oParentOf[c.getProperty("group_id")] = c.getProperty("parent_group_id_group_id") || null;
-                });
+                    var sId = c.getProperty("group_id");
+                    oParentOf[sId] = c.getProperty("parent_group_id_group_id") || null;
+                    // Also fill the group metadata used for tab / section
+                    // headers, so descriptions are there before rendering
+                    // even if the onInit load hasn't returned yet.
+                    this._mGroups[sId] = {
+                        description: c.getProperty("description") || sId,
+                        icon       : c.getProperty("icon") || "",
+                        sequence   : c.getProperty("sequence") || 0
+                    };
+                }.bind(this));
                 return oParentOf;
-            }).catch(function () {
+            }.bind(this)).catch(function () {
                 return {}; // fall back to whatever's stored on the field if this fails
             });
             return this._pGroupParents;
@@ -1089,16 +1242,55 @@ sap.ui.define([
 
             Promise.all([
                 oModel.bindList("/BPRoleFields", null, [new Sorter("sequence")], [oFilter], {
-                    $expand: "field($select=field_id,description,data_type,display_type,length,source_table,value_table_code,value_table_source,main_group_group_id,sub_group_group_id,grid;" +
+                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,min_length,source_table,search_help_code,value_table_code,value_table_source,main_group_group_id,sub_group_group_id,grid," +
+                             "validation_trigger,message_type,message_text,sap_validation,sap_check_id;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)," +
-                             "grid_columns($select=column_name,description,data_type,display_type,length,source_table,value_table_code,value_table_source;" +
+                             "grid_columns($select=column_name,description,data_type,display_type,length,source_table,search_help_code,value_table_code,value_table_source;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)))",
                     $select: "role_role_id,field_field_id,field_status,sequence,read_only,default_value"
                 }).requestContexts(0, Infinity),
-                this._getGroupParentMap()
+                this._getGroupParentMap(),
+                // key / description values maintained for Dropdown grid columns
+                oModel.bindList("/GridColumnOptions", null, [new Sorter("sequence")], null, {
+                    $select: "field_field_id,column_name,option_key,option_text,sequence"
+                }).requestContexts(0, Infinity).catch(function () { return []; }),
+                // SAP Level Validation: screen field of each input slot (Param1–Param5) per Check ID
+                oModel.bindList("/SapChecks", null, null, null, {
+                    $select: "check_id,param1_field_field_id,param2_field_field_id,param3_field_field_id,param4_field_field_id,param5_field_field_id"
+                }).requestContexts(0, Infinity).catch(function () { return []; }),
+                // Field status maintained on BP Category and Account Group — combined
+                // with the role's own status to decide Required / Optional / Hidden
+                oModel.bindList("/BPCategoryFields", null, null, null, {
+                    $select: "category_category_id,field_field_id,field_status"
+                }).requestContexts(0, Infinity).catch(function () { return []; }),
+                oModel.bindList("/AccountGroupFields", null, null, null, {
+                    $select: "account_group_account_group_id,field_field_id,field_status"
+                }).requestContexts(0, Infinity).catch(function () { return []; })
             ]).then(function (aResults) {
+                this._mCatStatus = {};
+                (aResults[4] || []).forEach(function (o) {
+                    var sCat = o.getProperty("category_category_id");
+                    (this._mCatStatus[sCat] = this._mCatStatus[sCat] || {})[o.getProperty("field_field_id")] = o.getProperty("field_status");
+                }.bind(this));
+                this._mAgStatus = {};
+                (aResults[5] || []).forEach(function (o) {
+                    var sAg = o.getProperty("account_group_account_group_id");
+                    (this._mAgStatus[sAg] = this._mAgStatus[sAg] || {})[o.getProperty("field_field_id")] = o.getProperty("field_status");
+                }.bind(this));
+                this._mSapChecks = {};
+                (aResults[3] || []).forEach(function (o) {
+                    var sId = o.getProperty("check_id");
+                    this._mSapChecks[sId] = [1, 2, 3, 4, 5].map(function (i) {
+                        return { slot: i, fieldId: o.getProperty("param" + i + "_field_field_id") || "" };
+                    }).filter(function (p) { return !!p.fieldId; });
+                }.bind(this));
                 var aCtx      = aResults[0];
                 var oParentOf = aResults[1];
+                var oGridOpts = {};
+                (aResults[2] || []).forEach(function (o) {
+                    var sK = o.getProperty("field_field_id") + "|" + o.getProperty("column_name");
+                    (oGridOpts[sK] = oGridOpts[sK] || []).push({ code: o.getProperty("option_key"), text: o.getProperty("option_text") || o.getProperty("option_key") });
+                });
                 this._aAllAssignments = aCtx.map(function (c) {
                     var bGrid = c.getProperty("field/grid") === true;
                     var sSub  = c.getProperty("field/sub_group_group_id") || "";
@@ -1112,10 +1304,12 @@ sap.ui.define([
                     return {
                         role       : c.getProperty("role_role_id"),
                         field_id   : c.getProperty("field_field_id"),
+                        technicalName: c.getProperty("field/technical_name") || "",
                         description: c.getProperty("field/description") || c.getProperty("field_field_id"),
                         data_type  : c.getProperty("field/data_type") || "STRING",
                         display    : c.getProperty("field/display_type") || "INPUT",
                         length     : c.getProperty("field/length") || 0,
+                        minLength  : c.getProperty("field/min_length") || 0,
                         sourceTable: c.getProperty("field/source_table") || "",
                         // The Value Table linked to this field, and THAT
                         // table's own source_table (e.g. selecting the
@@ -1126,17 +1320,29 @@ sap.ui.define([
                         // resolution and _resolveGridColumnEntitySet's
                         // mirror of this for grid columns.
                         valueTableSource: c.getProperty("field/value_table_source") || "",
+                        searchHelp : c.getProperty("field/search_help_code") || "",
                         mainGroup  : sMain,
                         subGroup   : sSub,
+                        // roleStatus = BP Role setting; status = effective value after
+                        // BP Category / Account Group are applied (_applyConfigStatus)
+                        roleStatus : c.getProperty("field_status"),
                         status     : c.getProperty("field_status"),
                         readOnly   : c.getProperty("read_only") === true,
                         defaultVal : c.getProperty("default_value") || "",
                         sequence   : c.getProperty("sequence") || 0,
+                        // Validation tab of the field: its own Trigger, Message and
+                        // Message Type win over the rule's trigger / Default Message.
                         valFn      : c.getProperty("field/validation/function_name") || "",
-                        valTrigger : c.getProperty("field/validation/trigger_on") || "",
-                        valMsg     : c.getProperty("field/validation/error_message") || "",
+                        valTrigger : c.getProperty("field/validation_trigger")
+                                     || c.getProperty("field/validation/trigger_on") || "",
+                        valMsg     : (c.getProperty("field/message_text") || "").trim()
+                                     || c.getProperty("field/validation/error_message") || "",
+                        valMsgType : c.getProperty("field/message_type") || "ERROR",
                         valParam1  : c.getProperty("field/validation/input_param_1") || "",
                         valParam2  : c.getProperty("field/validation/input_param_2") || "",
+                        valParam3  : c.getProperty("field/validation/input_param_3") || "",
+                        // SAP Level Validation: Check ID run in SAP with the values of its ref screen fields
+                        sapCheckId : c.getProperty("field/sap_validation") === true ? (c.getProperty("field/sap_check_id") || "") : "",
                         // Grid-type fields (see FieldMaster.grid): the field is
                         // maintained as a mini table of columns rather than a
                         // single value — gridColumns holds that column set, and
@@ -1146,12 +1352,14 @@ sap.ui.define([
                         gridColumns: bGrid ? (c.getObject("field/grid_columns") || []).map(function (gc) {
                             return {
                                 column_name : gc.column_name,
+                                options     : oGridOpts[c.getProperty("field/field_id") + "|" + gc.column_name] || [],
                                 description : gc.description || gc.column_name,
                                 data_type   : gc.data_type || "STRING",
                                 display_type: gc.display_type || "INPUT",
                                 length      : gc.length,
                                 source_table: gc.source_table || "",
                                 value_table_code: gc.value_table_code || "",
+                                search_help_code: gc.search_help_code || "",
                                 // See valueTableSource above — same fallback,
                                 // scoped to this one grid column.
                                 value_table_source: gc.value_table_source || "",
@@ -1163,15 +1371,53 @@ sap.ui.define([
                         }) : []
                     };
                 }.bind(this));
+                this._applyConfigStatus();
                 return this._fetchPrereqFields(aResolvedRoles);
             }.bind(this)).then(function () {
                 this._setupActiveRole(aResolvedRoles);
                 this._renderRoleBar(aResolvedRoles, aPickedRoles);
+                // Existing BP: fill the (newly) resolved roles' fields
+                // with its S/4 data before they are rendered.
+                this._prefillExtendValues();
                 this._renderTabsForActiveRole();
             }.bind(this)).catch(function (oErr) {
                 MessageBox.error("Could not load fields for the selected roles: " +
                     (oErr && oErr.message || "error"));
             });
+        },
+
+        // ── Mandatory / optional / hidden: derived from configuration ──
+        // A field's effective status combines the status maintained on
+        //   - the BP Role (BP Roles > fields)          — always present
+        //   - the BP Category chosen on the request    — if the field is listed there
+        //   - the Account Group chosen on the request  — if the field is listed there
+        // with SAP's field-grouping priority: Hidden (SUPPRESS) > Required > Optional.
+        // So a field is mandatory when any of them requires it and none hides it.
+        _combineStatus: function (aStatuses) {
+            var a = aStatuses.filter(Boolean);
+            if (a.indexOf("SUPPRESS") >= 0) { return "SUPPRESS"; }
+            if (a.indexOf("REQUIRED") >= 0) { return "REQUIRED"; }
+            return "OPTIONAL";
+        },
+
+        // Recomputes a.status of every loaded field assignment from the current
+        // BP Category / Account Group. Returns true when anything changed.
+        _applyConfigStatus: function () {
+            var mCat = (this._mCatStatus || {})[this._oRt.getProperty("/categoryId")] || {};
+            var mAg  = (this._mAgStatus  || {})[this._oRt.getProperty("/bpAgId")]     || {};
+            var bChanged = false;
+            (this._aAllAssignments || []).forEach(function (a) {
+                var sNew = this._combineStatus([a.roleStatus, mCat[a.field_id], mAg[a.field_id]]);
+                if (sNew !== a.status) { a.status = sNew; bChanged = true; }
+            }.bind(this));
+            return bChanged;
+        },
+
+        // Category / Account Group changed after the fields were rendered:
+        // re-derive the statuses and redraw (entered values are kept).
+        _refreshConfigStatus: function () {
+            if (!(this._aAllAssignments || []).length || !this._oRt.getProperty("/activeRole")) { return; }
+            if (this._applyConfigStatus()) { this._renderTabsForActiveRole(); }
         },
 
         // Default the active role to a "general" (account_scope = BOTH) role when
@@ -1208,7 +1454,7 @@ sap.ui.define([
 
             return oModel.bindList("/BPRolePrereqFields", null,
                 [new Sorter("sequence")], [oFilter], {
-                    $expand: "field($select=field_id,description,data_type,display_type,length,source_table)",
+                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,min_length,source_table)",
                     $select: "role_role_id,field_field_id,sequence"
                 }
             ).requestContexts(0, 200).then(function (aCtx) {
@@ -1221,11 +1467,13 @@ sap.ui.define([
                     this._mRolePrereqFields[sRole].push({
                         role       : sRole,
                         field_id   : c.getProperty("field_field_id"),
+                        technicalName: c.getProperty("field/technical_name") || "",
                         description: c.getProperty("field/description") || c.getProperty("field_field_id"),
                         data_type  : c.getProperty("field/data_type") || "STRING",
                         display    : c.getProperty("field/display_type") || "INPUT",
                         sourceTable: c.getProperty("field/source_table") || "",
                         length     : c.getProperty("field/length") || 0,
+                        minLength  : c.getProperty("field/min_length") || 0,
                         status     : "REQUIRED",   // prereq fields are always required
                         readOnly   : false,
                         defaultVal : "",
@@ -1406,8 +1654,6 @@ sap.ui.define([
                 oTabs.addItem(new IconTabFilter({
                     key    : "__prereqs",
                     text   : "Prerequisites",
-                    icon   : "sap-icon://key",
-                    count  : String(aPrereqFields.length),
                     content: [oPrereqVBox]
                 }));
             }
@@ -1448,7 +1694,7 @@ sap.ui.define([
                         var oForm = new SimpleForm({
                             editable: true,
                             layout: "ResponsiveGridLayout",
-                            labelSpanXL: 4, labelSpanL: 4, labelSpanM: 4, labelSpanS: 12,
+                            labelSpanXL: 3, labelSpanL: 3, labelSpanM: 3, labelSpanS: 12,
                             columnsXL: 2, columnsL: 2, columnsM: 1
                         });
                         aNormalFields.forEach(function (f) {
@@ -1475,7 +1721,7 @@ sap.ui.define([
                 var oTab = new IconTabFilter({
                     key: sMain, text: oGrpMeta.description || sMain.replace(/_/g, " "),
                     tooltip: oGrpMeta.description || sMain.replace(/_/g, " "),
-                    count: String(aFields.length), icon: oGrpMeta.icon || "sap-icon://form",
+                    
                     content: [oTabContent]
                 });
                 this._aMainTabItems.push(oTab);
@@ -1499,7 +1745,7 @@ sap.ui.define([
             var oForm = new SimpleForm({
                 editable: true,
                 layout: "ResponsiveGridLayout",
-                labelSpanXL: 4, labelSpanL: 4, labelSpanM: 4, labelSpanS: 12,
+                labelSpanXL: 3, labelSpanL: 3, labelSpanM: 3, labelSpanS: 12,
                 columnsXL: 2, columnsL: 2, columnsM: 1
             });
             aPrereqFields.forEach(function (f) {
@@ -1527,12 +1773,15 @@ sap.ui.define([
             var oBpData = this._oRt.getProperty("/extendBpData");
             if (!oBpData || !oBpData.bp_number) return;
 
-            oModel.bindContext("/GetBPRoleInstances(...)")
+            var oBinding = oModel.bindContext("/GetBPRoleInstances(...)")
                 .setParameter("bp_number", oBpData.bp_number)
-                .setParameter("role_id",   sRoleId)
-                .execute()
-                .then(function (aInstances) {
-                    var aInst = Array.isArray(aInstances) ? aInstances : [];
+                .setParameter("role_id",   sRoleId);
+            // The result is read from the bound context — execute() itself
+            // resolves without it (see _runBpSearch).
+            oBinding.execute()
+                .then(function () {
+                    var oResult = oBinding.getBoundContext().getObject() || {};
+                    var aInst = Array.isArray(oResult.value) ? oResult.value : [];
                     this._mRoleInstances = this._mRoleInstances || {};
                     this._mRoleInstances[sRoleId] = aInst;
 
@@ -1668,7 +1917,7 @@ sap.ui.define([
                             new Column({ header: new Label({ text: "Action" }), hAlign: "End" })
                         ],
                         items: aRows
-                    })
+                    }).addStyleClass("sapMDMFormalTable mdmCompactRows")
                 ],
                 endButton: new Button({
                     text : "Close",
@@ -1785,12 +2034,8 @@ sap.ui.define([
                 if (v === undefined || v === null || String(v).trim() === "") { return false; }
                 // If the field has a value list and the list is loaded, validate the value
                 var sEntitySet = this._mFieldEntitySet && this._mFieldEntitySet[f.field_id];
-                if (sEntitySet && this._mValueListCache && this._mValueListCache[sEntitySet]) {
-                    var aCached = this._mValueListCache[sEntitySet];
-                    return aCached.some(function (item) {
-                        return item.code === String(v).trim();
-                    });
-                }
+                var r = this._matchListValue(sEntitySet, v, f);
+                if (r) { return r.ok; }
                 return true;  // no value list or not loaded yet → accept the value
             }.bind(this));
         },
@@ -1837,7 +2082,7 @@ sap.ui.define([
                         ]
                     })
                 }
-            });
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
             var oIntro = new Text({
                 text: "Attach supporting documents for this request — e.g. company registration, VAT certificate, signed authorisation."
@@ -1852,7 +2097,6 @@ sap.ui.define([
             this._oAttachmentsTab = new IconTabFilter({
                 key  : "__attachments",
                 text : "Attachments",
-                icon : "sap-icon://attachment",
                 count: aExisting.length ? String(aExisting.length) : "",
                 content: [oContent]
             });
@@ -1899,46 +2143,106 @@ sap.ui.define([
         // (field_status / length / validation), independent of each other,
         // so this is what makes live typing, blur, and Save/Submit all
         // agree on the same answer instead of drifting apart.
-        _runValidation: function (f, sValue) {
+        // Blocking errors only (Required, Min/Max Length, an Error-type rule):
+        // returns the message text, or null. Warnings / information from a
+        // rule are not blocking — use _validate / _applyValidation for those.
+        _runValidation: function (f, sValue, bLive) {
+            var r = this._validate(f, sValue, bLive);
+            return r && r.state === "Error" ? r.text : null;
+        },
+
+        // Full check of one value against its field setup.
+        // Returns null (fine) or { text, state } where state is the UI5 value
+        // state: "Error" blocks Save, "Warning" / "Information" only inform.
+        //   bLive = true: a field-level event (typing / change). The rule only
+        //   runs there when its Trigger is "On Field Change"; Save runs it always.
+        // Message and Message Type come from the field's Validation tab
+        // (valMsg / valMsgType), falling back to the rule's Default Message.
+        _validate: function (f, sValue, bLive) {
             var v = (sValue === undefined || sValue === null) ? "" : String(sValue);
+            var fnErr = function (s) { return { text: s, state: "Error" }; };
 
             if (f.status === "REQUIRED" && !v.trim()) {
-                return f.valMsg || "This field is required.";
+                return fnErr("This field is required.");
             }
 
-            if (f.length && v.length > f.length) {
-                return "Maximum length is " + f.length + " character" + (f.length === 1 ? "" : "s") +
-                       " (entered " + v.length + ").";
+            // A field with the length rule (checkMaxLength) checks Max / Min Length through
+            // that rule, so its Trigger, Message and Message Type apply; otherwise the
+            // lengths are a plain check.
+            var bLenRule = f.valFn === "checkMaxLength";
+            if (!bLenRule && f.length && v.length > f.length) {
+                return fnErr("Maximum length is " + f.length + " character" + (f.length === 1 ? "" : "s") +
+                       " (entered " + v.length + ").");
+            }
+            if (!bLenRule && f.minLength && v.trim() && v.length < f.minLength) {
+                return fnErr("Minimum length is " + f.minLength + " character" + (f.minLength === 1 ? "" : "s") +
+                       " (entered " + v.length + ").");
             }
 
             if (!f.valFn) { return null; }
+            if (bLive && f.valTrigger === "SAVE") { return null; }   // checked on Save only
 
+            var sDefault = this._ruleFails(f, v);
+            if (sDefault === null) { return null; }
+            var sState = f.valMsgType === "WARNING" ? "Warning"
+                : f.valMsgType === "INFORMATION" ? "Information" : "Error";
+            return { text: f.valMsg || sDefault, state: sState };
+        },
+
+        // Runs the rule's function. Returns null when the value passes,
+        // otherwise the built-in default text for that function.
+        _ruleFails: function (f, v) {
             switch (f.valFn) {
                 case "checkRequired":
-                    return v.trim() ? null : (f.valMsg || "This field is required.");
+                    // Mandatory / optional is not decided by a validation rule: it comes
+                    // from the field status on BP Role / BP Category / Account Group
+                    // (see _combineStatus) and is checked above as f.status === "REQUIRED".
+                    return null;
 
                 case "checkNumeric":
-                    return /^-?\d+(\.\d+)?$/.test(v.trim()) ? null
-                        : (f.valMsg || "Only numeric values are allowed.");
+                    if (!v.trim()) { return null; }   // empty = let Required handle it
+                    return /^-?\d+(\.\d+)?$/.test(v.trim()) ? null : "Only numeric values are allowed.";
 
                 case "checkEmailFormat":
-                    if (!v.trim()) { return null; }   // empty = let Required handle it
-                    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null
-                        : (f.valMsg || "Invalid email format.");
+                    if (!v.trim()) { return null; }
+                    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : "Invalid email format.";
 
                 case "checkDateRange":
                     if (!v.trim()) { return null; }
                     var oDate = new Date(v);
                     var oToday = new Date();
                     oToday.setHours(0, 0, 0, 0);
+                    // Input Parameter 1 = "today": the date may not lie in the past
                     if (f.valParam1 === "today" && oDate < oToday) {
-                        return f.valMsg || "Date must not be in the past.";
+                        return "Date must not be in the past.";
+                    }
+                    return null;
+
+                case "checkMaxLength":
+                    // Uses the field's own Max Length / Min Length (General tab).
+                    // Input Parameter 1 is only a fallback for a field without a Max Length.
+                    var iMax = f.length || parseInt(f.valParam1, 10) || 0;
+                    var iMin = f.minLength || 0;
+                    if (iMax && v.length > iMax) {
+                        return "Value exceeds maximum length of " + iMax + " characters (entered " + v.length + ").";
+                    }
+                    if (iMin && v.trim() && v.length < iMin) {
+                        return "Value is shorter than the minimum length of " + iMin + " characters (entered " + v.length + ").";
                     }
                     return null;
 
                 default:
                     return null;   // unknown function — pass silently
             }
+        },
+
+        // Shows the result of _validate on a control (Error / Warning /
+        // Information / None) and returns the blocking error text, or null.
+        _applyValidation: function (oCtrl, f, sValue, bLive) {
+            var r = this._validate(f, sValue, bLive);
+            oCtrl.setValueState(r ? r.state : "None");
+            oCtrl.setValueStateText(r ? r.text : "");
+            return r && r.state === "Error" ? r.text : null;
         },
 
         // Pushes CR_FIELD_VALUE-shaped entries for one field into aOut.
@@ -2021,12 +2325,10 @@ sap.ui.define([
                 f.display === "DATE_PICKER" ||
                 f.display === "DATEPICKER") {
                 var oDate = new DatePicker({ value: sPath, editable: bEditable, width: "100%" });
-                if (f.status === "REQUIRED") {
+                if (f.status === "REQUIRED" || f.valFn) {
                     oDate.attachChange(function (oEv) {
                         var sVal = oEv.getParameter("value");
-                        var sErr = this._runValidation(f, sVal);
-                        oEv.getSource().setValueState(sErr ? "Error" : "None");
-                        oEv.getSource().setValueStateText(sErr || "");
+                        this._applyValidation(oEv.getSource(), f, sVal, true);
                     }.bind(this));
                 }
                 return oDate;
@@ -2040,11 +2342,21 @@ sap.ui.define([
                 var sSource    = (this._mFieldSource && this._mFieldSource[f.field_id]) || f.sourceTable || f.valueTableSource;
                 // Check per-field override first (handles RF02D, KNVV, KNB1 where
                 // multiple fields share the same source_table but need different lookups)
-                var sEntitySet = SOURCE_TO_LOOKUP[sSource + "_" + f.field_id]
-                    || SOURCE_TO_LOOKUP["KNVV_" + f.field_id]
-                    || SOURCE_TO_LOOKUP["KNB1_" + f.field_id]
-                    || SOURCE_TO_LOOKUP["RF02D_" + f.field_id]
+                var sTech = (this._mFieldTech && this._mFieldTech[f.field_id]) || f.technicalName || f.field_id;
+                var sEntitySet = SOURCE_TO_LOOKUP[sSource + "_" + sTech]
+                    || SOURCE_TO_LOOKUP["KNVV_" + sTech]
+                    || SOURCE_TO_LOOKUP["KNB1_" + sTech]
+                    || SOURCE_TO_LOOKUP["RF02D_" + sTech]
                     || SOURCE_TO_LOOKUP[sSource];
+
+                // No built-in reference list for this table: if the field has a
+                // Search Help, serve its rows from the Value Table entries
+                // ("SH:<search help id>" pseudo entity set).
+                if (!sEntitySet && f.searchHelp) { sEntitySet = "SH:" + f.searchHelp; }
+                // A Search Help field always uses its own Search Help's Value Table
+                // (reference data): its entries are what the user picks from, and
+                // what a typed value is checked against.
+                if (f.display === "SEARCH_HELP" && f.searchHelp) { sEntitySet = "SH:" + f.searchHelp; }
 
                 // Store entity set per field_id so _arePrereqsComplete can validate
                 if (sEntitySet) {
@@ -2054,23 +2366,30 @@ sap.ui.define([
 
                 // ── DROPDOWN: render as ComboBox (inline list) ────────
                 if (f.display === "DROPDOWN") {
+                    // No source table / search help: use the values typed on the
+                    // field's own Dropdown Values tab ("FO:<field id>").
+                    if (!sEntitySet) {
+                        sEntitySet = "FO:" + f.field_id;
+                        this._mFieldEntitySet = this._mFieldEntitySet || {};
+                        this._mFieldEntitySet[f.field_id] = sEntitySet;
+                    }
                     var oCombo = new ComboBox({
                         selectedKey: sPath, editable: bEditable, width: "100%",
-                        placeholder: sEntitySet ? "Select\u2026" : "No value list configured"
+                        showSecondaryValues: true,
+                        placeholder: "Select\u2026"
                     });
                     if (sEntitySet) {
                         this._loadValueList(sEntitySet).then(function (aVals) {
                             aVals.forEach(function (v) {
-                                oCombo.addItem(new Item({ key: v.code, text: v.text }));
+                                oCombo.addItem(v.desc ? new ListItem({ key: v.code, text: v.text, additionalText: v.desc }) : new Item({ key: v.code, text: v.text }));
                             });
+                            if (!aVals.length) { oCombo.setPlaceholder("No value list configured"); }
                         }).catch(function () {});
                     }
-                    if (f.status === "REQUIRED") {
+                    if (f.status === "REQUIRED" || f.valFn) {
                         oCombo.attachChange(function (oEv) {
                             var sVal = oCombo.getSelectedKey() || oEv.getParameter("value") || "";
-                            var sErr = this._runValidation(f, sVal);
-                            oCombo.setValueState(sErr ? "Error" : "None");
-                            oCombo.setValueStateText(sErr || "");
+                            this._applyValidation(oCombo, f, sVal, true);
                         }.bind(this));
                     }
                     return oCombo;
@@ -2094,12 +2413,10 @@ sap.ui.define([
                 // regardless of whether a value list is configured, so
                 // clearing a required field, or typing/pasting past Field
                 // Master's Length, shows an error immediately.
-                if (f.length || f.status === "REQUIRED") {
+                if (f.length || f.minLength || f.status === "REQUIRED") {
                     oVhInput.attachLiveChange(function (oEv) {
                         var sVal = oEv.getParameter("value");
-                        var sErr = this._runValidation(f, sVal);
-                        oEv.getSource().setValueState(sErr ? "Error" : "None");
-                        oEv.getSource().setValueStateText(sErr || "");
+                        this._applyValidation(oEv.getSource(), f, sVal, true);
                     }.bind(this));
                 }
 
@@ -2115,7 +2432,7 @@ sap.ui.define([
                         // Required/Length violations take priority over the
                         // entity-list check — don't let "not found in list"
                         // overwrite a more fundamental error.
-                        var sPreErr = this._runValidation(f, sTyped);
+                        var sPreErr = this._runValidation(f, sTyped, true);
                         if (sPreErr) {
                             oSrc.setValueState("Error");
                             oSrc.setValueStateText(sPreErr);
@@ -2128,26 +2445,13 @@ sap.ui.define([
                             setTimeout(this._checkAndGateTabs.bind(this), 0);
                             return;
                         }
-                        // Check against cached value list
-                        var aCached = this._mValueListCache && this._mValueListCache[sEntitySet];
-                        if (aCached) {
-                            var bValid = aCached.some(function (v) {
-                                return v.code === sTyped ||
-                                       v.text.toLowerCase() === sTyped.toLowerCase();
-                            });
-                            oSrc.setValueState(bValid ? "None" : "Error");
-                            oSrc.setValueStateText(bValid ? "" : "Value not found in " + f.description + " list. Use the search icon to pick a valid value.");
-                        } else {
-                            // List not loaded yet — accept the value, server will validate
-                            oSrc.setValueState("None");
-                        }
-                        // Re-evaluate tab gating after validation state changes
-                        setTimeout(this._checkAndGateTabs.bind(this), 0);
+                        // Must be maintained in the reference data (value table entries)
+                        this._checkTypedListValue(oSrc, f, sEntitySet, sTyped);
                     }.bind(this));
                 }
 
                 oVhInput.attachValueHelpRequest(function () {
-                    this._openFieldVHDialog(f, sEntitySet);
+                    this._openFieldVHDialog(f, sEntitySet, null, oVhInput);
                 }.bind(this));
                 return oVhInput;
             }
@@ -2162,12 +2466,10 @@ sap.ui.define([
             // this only fired when a Validation Rule was assigned, so most
             // fields (just Required, or just a Length) never got any live
             // feedback at all, only a wall of errors at Save/Submit.
-            if (f.status === "REQUIRED" || f.length || (f.valFn && f.valTrigger === "FIELD")) {
+            if (f.status === "REQUIRED" || f.length || f.minLength || (f.valFn && f.valTrigger !== "SAVE")) {
                 oInput.attachLiveChange(function (oEv) {
                     var sVal = oEv.getParameter("value");
-                    var sErr = this._runValidation(f, sVal);
-                    oEv.getSource().setValueState(sErr ? "Error" : "None");
-                    oEv.getSource().setValueStateText(sErr || "");
+                    this._applyValidation(oEv.getSource(), f, sVal, true);
                 }.bind(this));
             }
             return oInput;
@@ -2197,10 +2499,14 @@ sap.ui.define([
         // belongs to, so the label is repeated here rather than only
         // relying on a normal field's label elsewhere in the panel.
         _buildGridFieldSection: function (f) {
-            var oLabel = new Label({ text: f.description, design: "Bold" });
-            oLabel.addStyleClass("sapUiTinyMarginTop");
-            var oSection = new VBox({ items: [oLabel, this._buildGridFieldControl(f)] });
-            oSection.addStyleClass("sapUiSmallMarginBeginEnd");
+            // Same two-column rhythm as the SimpleForm rows: the label sits right-aligned
+            // in the label column (3 of 12), the table starts where the inputs start.
+            var oLabel = new Label({ text: f.description + ":", textAlign: "End", width: "100%" });
+            var oLabelBox = new VBox({ width: "25%", items: [oLabel] });
+            oLabelBox.addStyleClass("mdmGridFieldLabelCol");
+            var oBody = new VBox({ width: "75%", items: [this._buildGridFieldControl(f)] });
+            oBody.addStyleClass("mdmGridFieldBody");
+            var oSection = new HBox({ width: "100%", alignItems: "Start", items: [oLabelBox, oBody] });
             oSection.addStyleClass("sapUiSmallMarginTop");
             oSection.addStyleClass("sapUiSmallMarginBottom");
             oSection.addStyleClass("mdmGridFieldSection");
@@ -2491,7 +2797,7 @@ sap.ui.define([
                         ])
                     })
                 }
-            });
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
             var oAddBtn = new Button({
                 text: "Add Row",
@@ -2601,19 +2907,19 @@ sap.ui.define([
         // name directly into the free-text Source Table override.
         //
         // IMPORTANT: value_table_code is the Value Table's own ID (e.g.
-        // "COMPANY_CODE"), NOT a SAP table name — SOURCE_TO_LOOKUP is keyed
+        // "BT0005"), NOT a SAP table name — SOURCE_TO_LOOKUP is keyed
         // by SAP table names like "T001", so value_table_code itself can
         // never match anything in it. What DOES match is that Value
-        // Table's own `source_table` (COMPANY_CODE -> T001), which the
+        // Table's own `source_table` (BT0005 -> T001), which the
         // service now projects separately as value_table_source. A
         // manually-typed Source Table override still wins when both are
         // set, same as a normal field's own resolution in _fieldControl.
         _resolveGridColumnEntitySet: function (gc) {
+            // a Search Help column checks against its Search Help's Value Table
+            if (gc.display_type === "SEARCH_HELP" && gc.search_help_code) { return "SH:" + gc.search_help_code; }
             var sKey = gc.source_table || gc.value_table_source;
-            if (!sKey) { return null; }
-            return SOURCE_TO_LOOKUP[sKey + "_" + gc.column_name]
-                || SOURCE_TO_LOOKUP[sKey]
-                || null;
+            return (sKey && (SOURCE_TO_LOOKUP[sKey + "_" + gc.column_name] || SOURCE_TO_LOOKUP[sKey]))
+                || (gc.search_help_code ? "SH:" + gc.search_help_code : null);
         },
 
         // Same data_type/display_type branching as _gridCellControl, but
@@ -2634,9 +2940,11 @@ sap.ui.define([
                 if (gc.display_type === "DROPDOWN") {
                     var oCombo = new ComboBox({
                         width: "100%",
-                        placeholder: sEntitySet ? "Select\u2026" : "No value list configured"
+                        placeholder: (sEntitySet || (gc.options && gc.options.length)) ? "Select\u2026" : "No value list configured"
                     });
-                    if (sEntitySet) {
+                    if (gc.options && gc.options.length) {
+                        gc.options.forEach(function (v) { oCombo.addItem(new Item({ key: v.code, text: v.text })); });
+                    } else if (sEntitySet) {
                         this._loadValueList(sEntitySet).then(function (aVals) {
                             aVals.forEach(function (v) { oCombo.addItem(new Item({ key: v.code, text: v.text })); });
                         }).catch(function () {});
@@ -2649,20 +2957,29 @@ sap.ui.define([
                     maxLength: gc.length || 0,
                     placeholder: sEntitySet ? "Type or search\u2026" : "Enter value\u2026"
                 });
-                if (sEntitySet) { this._loadValueList(sEntitySet); }
+                if (sEntitySet) {
+                    this._loadValueList(sEntitySet);
+                    oVhInput.attachChange(function (oEv) {
+                        var sTyped = (oEv.getParameter("value") || "").trim();
+                        var oSrc = oEv.getSource();
+                        var sLenErr = this._runValidation(gc, sTyped, true);
+                        if (sLenErr) { oSrc.setValueState("Error"); oSrc.setValueStateText(sLenErr); return; }
+                        if (!sTyped) { oSrc.setValueState("None"); return; }
+                        this._checkTypedListValue(oSrc, gc, sEntitySet, sTyped);
+                    }.bind(this));
+                }
                 if (gc.length) {
                     oVhInput.attachLiveChange(function (oEv) {
                         var sVal = oEv.getParameter("value");
-                        var sErr = this._runValidation(gc, sVal);
-                        oEv.getSource().setValueState(sErr ? "Error" : "None");
-                        oEv.getSource().setValueStateText(sErr || "");
+                        this._applyValidation(oEv.getSource(), gc, sVal, true);
                     }.bind(this));
                 }
                 oVhInput.attachValueHelpRequest(function () {
                     this._openFieldVHDialog(
                         { field_id: gc.column_name, description: gc.description },
                         sEntitySet,
-                        function (sCode) { oVhInput.setValue(sCode); }
+                        function (sCode) { oVhInput.setValue(sCode); },
+                        oVhInput
                     );
                 }.bind(this));
                 return oVhInput;
@@ -2672,12 +2989,10 @@ sap.ui.define([
                 type: gc.data_type === "INTEGER" || gc.data_type === "DECIMAL" ? "Number" : "Text",
                 maxLength: gc.length || 0
             });
-            if (gc.length || (gc.valFn && gc.valTrigger === "FIELD")) {
+            if (gc.length || (gc.valFn && gc.valTrigger !== "SAVE")) {
                 oCtrl.attachLiveChange(function (oEv) {
                     var sVal = oEv.getParameter("value");
-                    var sErr = this._runValidation(gc, sVal);
-                    oEv.getSource().setValueState(sErr ? "Error" : "None");
-                    oEv.getSource().setValueStateText(sErr || "");
+                    this._applyValidation(oEv.getSource(), gc, sVal, true);
                 }.bind(this));
             }
             return oCtrl;
@@ -2743,9 +3058,11 @@ sap.ui.define([
                 if (gc.display_type === "DROPDOWN") {
                     var oCombo = new ComboBox({
                         selectedKey: sPath, width: "100%",
-                        placeholder: sEntitySet ? "Select\u2026" : "No value list configured"
+                        placeholder: (sEntitySet || (gc.options && gc.options.length)) ? "Select\u2026" : "No value list configured"
                     });
-                    if (sEntitySet) {
+                    if (gc.options && gc.options.length) {
+                        gc.options.forEach(function (v) { oCombo.addItem(new Item({ key: v.code, text: v.text })); });
+                    } else if (sEntitySet) {
                         this._loadValueList(sEntitySet).then(function (aVals) {
                             aVals.forEach(function (v) { oCombo.addItem(new Item({ key: v.code, text: v.text })); });
                         }).catch(function () {});
@@ -2763,9 +3080,7 @@ sap.ui.define([
                 if (gc.length) {
                     oVhInput.attachLiveChange(function (oEv) {
                         var sVal = oEv.getParameter("value");
-                        var sErr = this._runValidation(gc, sVal);
-                        oEv.getSource().setValueState(sErr ? "Error" : "None");
-                        oEv.getSource().setValueStateText(sErr || "");
+                        this._applyValidation(oEv.getSource(), gc, sVal, true);
                     }.bind(this));
                 }
                 if (sEntitySet) {
@@ -2775,7 +3090,7 @@ sap.ui.define([
                         var oSrc = oEv.getSource();
 
                         // Length violation takes priority over the entity-list check.
-                        var sLenErr = this._runValidation(gc, sTyped);
+                        var sLenErr = this._runValidation(gc, sTyped, true);
                         if (sLenErr) {
                             oSrc.setValueState("Error");
                             oSrc.setValueStateText(sLenErr);
@@ -2783,17 +3098,14 @@ sap.ui.define([
                         }
 
                         if (!sTyped) { oSrc.setValueState("None"); return; }
-                        var aCached = this._mValueListCache && this._mValueListCache[sEntitySet];
-                        if (aCached) {
-                            var bValid = aCached.some(function (v) {
-                                return v.code === sTyped || v.text.toLowerCase() === sTyped.toLowerCase();
-                            });
-                            oSrc.setValueState(bValid ? "None" : "Error");
-                            oSrc.setValueStateText(bValid ? "" : "Value not found in " + gc.description + " list. Use the search icon to pick a valid value.");
-                        }
+                        this._checkTypedListValue(oSrc, gc, sEntitySet, sTyped);
                     }.bind(this));
                 }
-                oVhInput.attachValueHelpRequest(function () {
+                oVhInput.attachValueHelpRequest(function (oVhEv) {
+                    // The input in a table row is a CLONE of this template
+                    // control: the row's binding context lives on the clone
+                    // (the event source), not on oVhInput, so use the source.
+                    var oVhCell = oVhEv.getSource();
                     this._openFieldVHDialog(
                         { field_id: gc.column_name, description: gc.description },
                         sEntitySet,
@@ -2802,12 +3114,13 @@ sap.ui.define([
                             if (sExplicitRowBindPath) {
                                 oFormModel.setProperty(sExplicitRowBindPath.replace(/^form>/, "") + "/" + gc.column_name, sCode);
                             } else {
-                                var oRowCtx = oVhInput.getBindingContext("form");
+                                var oRowCtx = oVhCell.getBindingContext("form");
                                 if (oRowCtx) {
                                     oFormModel.setProperty(oRowCtx.getPath() + "/" + gc.column_name, sCode);
                                 }
                             }
-                        }.bind(this)
+                        }.bind(this),
+                        oVhCell
                     );
                 }.bind(this));
                 return oVhInput;
@@ -2818,12 +3131,10 @@ sap.ui.define([
                 type: gc.data_type === "INTEGER" || gc.data_type === "DECIMAL" ? "Number" : "Text",
                 maxLength: gc.length || 0
             });
-            if (gc.length || (gc.valFn && gc.valTrigger === "FIELD")) {
+            if (gc.length || (gc.valFn && gc.valTrigger !== "SAVE")) {
                 oCellInput.attachLiveChange(function (oEv) {
                     var sVal = oEv.getParameter("value");
-                    var sErr = this._runValidation(gc, sVal);
-                    oEv.getSource().setValueState(sErr ? "Error" : "None");
-                    oEv.getSource().setValueStateText(sErr || "");
+                    this._applyValidation(oEv.getSource(), gc, sVal, true);
                 }.bind(this));
             }
             return oCellInput;
@@ -2837,15 +3148,17 @@ sap.ui.define([
         // which need to write into a specific row's path (or, in the popup
         // dialog's case, a standalone unbound control) rather than a
         // top-level field's flat value.
-        _openFieldVHDialog: function (f, sEntitySet, fnOnSelect) {
+        _openFieldVHDialog: function (f, sEntitySet, fnOnSelect, oSrcInput) {
+            this._oFieldVHSrc = oSrcInput || null;   // its error state is cleared when a value is picked
             var oView = this.getView();
             this._oFieldVHMeta = f;
             this._fnFieldVHOnSelect = fnOnSelect || null;
 
             if (!this._oFieldVHModel) {
-                this._oFieldVHModel = new JSONModel({ items: [], allItems: [], busy: false, title: "" });
+                this._oFieldVHModel = new JSONModel({ items: [], allItems: [], busy: false, title: "", showDesc: true, keyLabel: "Key", descLabel: "Description" });
             }
             this._oFieldVHModel.setProperty("/title", f.description || f.field_id);
+            this._loadFieldVHColumns(f, sEntitySet);
             this._oFieldVHModel.setProperty("/busy", !!sEntitySet);
             this._oFieldVHModel.setProperty("/items", []);
 
@@ -2871,25 +3184,174 @@ sap.ui.define([
             }
         },
 
+        // Search Help definition + its value table rows, cached per search help id.
+        // Returns Promise<{ fields:[{pos,tech,desc,imp,exp,ref}], rows:[{f:[f1..f4], text}], keyPos, max }>.
+        _loadShData: function (sShId, bFresh) {
+            this._mShData = this._mShData || {};
+            if (this._mShData[sShId] && !bFresh) { return this._mShData[sShId]; }
+            var oModel = this.getOwnerComponent().getModel();
+            var p = oModel.bindContext("/SearchHelps('" + sShId + "')", null, { $$groupId: "$direct" }).requestObject().then(function (oSh) {
+                if (!oSh) { return { fields: [], rows: [], keyPos: 1, max: 500 }; }
+                var sVt = oSh.value_table_value_table_id;
+                return Promise.all([
+                    oModel.bindList("/SearchHelpFields", null, [new Sorter("position")],
+                        [new Filter("search_help_search_help_id", FilterOperator.EQ, sShId)], { $$groupId: "$direct" }).requestContexts(0, 10),
+                    oModel.bindList("/ValueTableEntries", null, [new Sorter("field1")],
+                        [new Filter("value_table_value_table_id", FilterOperator.EQ, sVt), new Filter("is_active", FilterOperator.EQ, true)],
+                        { $$groupId: "$direct" }).requestContexts(0, 5000)
+                ]).then(function (r) {
+                    var aF = r[0].map(function (c) {
+                        return { pos: c.getProperty("position"), tech: c.getProperty("technical_name") || "", desc: c.getProperty("description") || "",
+                                 imp: !!c.getProperty("is_import"), exp: !!c.getProperty("is_export"), ref: c.getProperty("ref_field_field_id") || "" };
+                    }).filter(function (f) { return f.tech; });
+                    var oKey = aF.filter(function (f) { return f.exp; })[0] || aF[0];
+                    var oData = {
+                        fields: aF,
+                        keyPos: oKey ? oKey.pos : 1,
+                        max: oSh.max_results || 500,
+                        rows: r[1].map(function (c) {
+                            return { f: [c.getProperty("field1") || "", c.getProperty("field2") || "", c.getProperty("field3") || "", c.getProperty("field4") || "", c.getProperty("field5") || ""],
+                                     text: c.getProperty("text") || "" };
+                        })
+                    };
+                    // resolved copy, for synchronous typed-value checks (_matchListValue)
+                    this._mShDataSync = this._mShDataSync || {};
+                    this._mShDataSync[sShId] = oData;
+                    return oData;
+                }.bind(this));
+            }.bind(this));
+            this._mShData[sShId] = p;
+            return p;
+        },
+
+        // ── Typed value of a Search Help / value-list field ───────────────
+        // A Search Help field can be typed into as well as picked. The typed
+        // value must be maintained in the reference data:
+        //   "SH:<id>" — an active entry of the Search Help's Value Table, in the key
+        //               (export) column, or matching an entry's text; the Search Help's
+        //               import fields narrow the entries by the values already on
+        //               the screen (e.g. Distribution Channel within the Sales Org).
+        //   others    — a code (or its description) of the field's lookup list.
+        // Case-insensitive. Returns null while the list is not loaded yet, otherwise
+        // { ok, code (the maintained spelling), text (error message when !ok) }.
+        _matchListValue: function (sEntitySet, sTyped, f) {
+            var s = String(sTyped === undefined || sTyped === null ? "" : sTyped).trim();
+            if (!s || !sEntitySet) { return null; }
+            var sLow = s.toLowerCase();
+            var sName = (f && f.description) || "this field";
+            var fnEq = function (a) { return String(a || "").toLowerCase() === sLow; };
+
+            if (String(sEntitySet).indexOf("SH:") === 0) {
+                var d = (this._mShDataSync || {})[sEntitySet.slice(3)];
+                if (!d) { return null; }
+                var aFil = (f && f.role) ? this._shImportFilters(d, f) : [];
+                var aRows = d.rows.filter(function (r) {
+                    return aFil.every(function (x) { return String(r.f[x.pos - 1]).toLowerCase() === x.value.toLowerCase(); });
+                });
+                var oRow = aRows.filter(function (r) { return fnEq(r.f[d.keyPos - 1]); })[0]
+                        || aRows.filter(function (r) { return r.text && fnEq(r.text); })[0];
+                if (oRow) { return { ok: true, code: String(oRow.f[d.keyPos - 1]) }; }
+                return { ok: false, text: "\"" + s + "\" is not maintained in the reference data of " + sName +
+                    (aFil.length ? " for " + aFil.map(function (x) { return x.label + " " + x.value; }).join(", ") : "") +
+                    ". Use the search icon to pick a valid value." };
+            }
+
+            var aList = (this._mValueListCache || {})[sEntitySet];
+            if (!aList) { return null; }
+            var oHit = aList.filter(function (v) { return fnEq(v.code); })[0]
+                    || aList.filter(function (v) { return fnEq(v.text) || (v.desc && fnEq(v.desc)); })[0];
+            if (oHit) { return { ok: true, code: String(oHit.code) }; }
+            return { ok: false, text: "\"" + s + "\" is not in the " + sName + " list. Use the search icon to pick a valid value." };
+        },
+
+        // Checks the typed value of a Search Help input (loading the list first when
+        // needed), shows the result on the control and replaces the typed text with
+        // the maintained spelling of the code (e.g. "de" -> "DE").
+        _checkTypedListValue: function (oSrc, f, sEntitySet, sTyped) {
+            var fnApply = function () {
+                if (oSrc.getValue().trim() !== sTyped) { return; }   // user typed on meanwhile
+                var r = this._matchListValue(sEntitySet, sTyped, f);
+                if (!r) { oSrc.setValueState("None"); return; }
+                if (r.ok) {
+                    if (r.code !== sTyped) { oSrc.setValue(r.code); }
+                    oSrc.setValueState("None");
+                    oSrc.setValueStateText("");
+                } else {
+                    oSrc.setValueState("Error");
+                    oSrc.setValueStateText(r.text);
+                }
+                setTimeout(this._checkAndGateTabs.bind(this), 0);
+            }.bind(this);
+            if (this._matchListValue(sEntitySet, sTyped, f)) { fnApply(); return; }
+            this._loadValueList(sEntitySet).then(fnApply).catch(function () { /* list unavailable */ });
+        },
+
+        // Import fields narrow the list: the current screen value of each import field's
+        // reference field must match the value table column. Returns [{pos, value, label}].
+        _shImportFilters: function (oData, f) {
+            var oForm = this.getView().getModel("form");
+            var aOut = [];
+            oData.fields.forEach(function (sf) {
+                if (!sf.imp || !sf.ref || !f || !f.role) { return; }
+                var v = oForm.getProperty("/values/" + f.role + "/" + sf.ref);
+                if (v === undefined || v === null || String(v).trim() === "") { return; }
+                aOut.push({ pos: sf.pos, value: String(v).trim(), label: sf.desc || sf.tech });
+            });
+            return aOut;
+        },
+
+        // Columns of the dialog: key = first export field, description = the other named
+        // fields of the row followed by the entry text.
+        _loadFieldVHColumns: function (f, sEntitySet) {
+            var oM = this._oFieldVHModel;
+            oM.setProperty("/showDesc", true);
+            oM.setProperty("/keyLabel", "Key");
+            oM.setProperty("/descLabel", "Description");
+            if (String(sEntitySet || "").indexOf("SH:") !== 0) { return; }
+            this._loadShData(sEntitySet.slice(3)).then(function (d) {
+                if (this._oFieldVHMeta !== f) { return; }
+                var oKey = d.fields.filter(function (x) { return x.pos === d.keyPos; })[0];
+                if (oKey) { oM.setProperty("/keyLabel", oKey.desc || oKey.tech); }
+            }.bind(this)).catch(function () { /* keep the defaults */ });
+        },
+
         _loadFieldVHItems: function (sEntitySet) {
             if (!sEntitySet) {
                 this._oFieldVHModel.setProperty("/busy", false);
                 this._oFieldVHModel.setProperty("/items", []);
                 return;
             }
-            this._loadValueList(sEntitySet).then(function (aVals) {
+            var f = this._oFieldVHMeta;
+            var pItems;
+            if (String(sEntitySet).indexOf("SH:") === 0) {
+                pItems = this._loadShData(sEntitySet.slice(3), true).then(function (d) {
+                    var aFil = this._shImportFilters(d, f);
+                    var sTitle = (f && (f.description || f.field_id)) || "";
+                    this._oFieldVHModel.setProperty("/title", sTitle + (aFil.length ? "  (" + aFil.map(function (x) { return x.label + " = " + x.value; }).join(", ") + ")" : ""));
+                    var aOut = [], mSeen = {};
+                    d.rows.forEach(function (r) {
+                        if (aOut.length >= d.max) { return; }
+                        if (!aFil.every(function (x) { return String(r.f[x.pos - 1]).toLowerCase() === x.value.toLowerCase(); })) { return; }
+                        var sCode = r.f[d.keyPos - 1];
+                        if (!sCode) { return; }
+                        // other named fields of the row are shown ahead of the text
+                        var aExtra = d.fields.filter(function (x) { return x.pos !== d.keyPos; }).map(function (x) { return r.f[x.pos - 1]; }).filter(Boolean);
+                        var sKeyId = r.f.join("|");
+                        if (mSeen[sKeyId]) { return; }
+                        mSeen[sKeyId] = true;
+                        aOut.push({ code: String(sCode), text: aExtra.concat(r.text ? [r.text] : []).join(" \u00B7 "), row: r });
+                    });
+                    this._oFieldVHShData = d;
+                    return aOut;
+                }.bind(this));
+            } else {
+                this._oFieldVHShData = null;
+                pItems = this._loadValueList(sEntitySet);
+            }
+            pItems.then(function (aVals) {
                 // _loadValueList caches and returns the SAME array object on
                 // every call for a given entity set (see _mValueListCache).
-                // Assigning that identical reference to both /allItems and
-                // /items here means a dialog reopened later for an
-                // already-loaded entity set hands the Table a reference it
-                // may have already seen, with nothing new to diff against —
-                // the same JSONModel staleness class of bug already worked
-                // around elsewhere in this file (see the fresh-clone note in
-                // _renderTabsForActiveRole). onFieldVHSearch never hits this
-                // because .filter() always builds a new array; a plain
-                // .slice() copy here gives /items that same guarantee on
-                // every load, not just after a search.
+                // A plain .slice() copy gives /items a fresh reference on every load.
                 this._oFieldVHModel.setProperty("/allItems", aVals);
                 this._oFieldVHModel.setProperty("/items", aVals.slice());
                 this._oFieldVHModel.setProperty("/busy", false);
@@ -2904,7 +3366,7 @@ sap.ui.define([
             this._oFieldVHModel.setProperty("/items", sQuery
                 ? aAllItems.filter(function (o) {
                     return o.code.toLowerCase().includes(sQuery) ||
-                           o.text.toLowerCase().includes(sQuery);
+                           (o.text || "").toLowerCase().includes(sQuery);
                   })
                 : aAllItems);
         },
@@ -2919,9 +3381,29 @@ sap.ui.define([
             } else {
                 var f = this._oFieldVHMeta;
                 if (!f) { return; }
-                // Write selected key into form model, namespaced by the field's role
-                this.getView().getModel("form")
-                    .setProperty("/values/" + f.role + "/" + f.field_id, oItem.code);
+                var oForm = this.getView().getModel("form");
+                var d = this._oFieldVHShData;
+                var aExp = d && oItem.row ? d.fields.filter(function (x) { return x.exp && x.ref; }) : [];
+                if (aExp.length && aExp.some(function (x) { return x.ref === f.field_id; })) {
+                    // Search Help export: every export field writes its value to its reference
+                    // screen field (the field the help was opened from is one of them)
+                    aExp.forEach(function (x) {
+                        oForm.setProperty("/values/" + f.role + "/" + x.ref, oItem.row.f[x.pos - 1]);
+                    });
+                } else if (aExp.length) {
+                    // The Search Help belongs to other fields (none of its exports points to the
+                    // field it was opened from, e.g. a help shared by two fields): only this
+                    // field gets the picked key; the other fields are left as they are.
+                    oForm.setProperty("/values/" + f.role + "/" + f.field_id, oItem.code);
+                } else {
+                    // Write selected key into form model, namespaced by the field's role
+                    oForm.setProperty("/values/" + f.role + "/" + f.field_id, oItem.code);
+                }
+            }
+            // a picked value comes from the reference data: clear any earlier "not maintained" error
+            if (this._oFieldVHSrc) {
+                this._oFieldVHSrc.setValueState("None");
+                this._oFieldVHSrc.setValueStateText("");
             }
             this._oFieldVHDialog.close();
             setTimeout(this._checkAndGateTabs.bind(this), 0);
@@ -2939,6 +3421,42 @@ sap.ui.define([
             if (this._mValueCache[sEntitySet]) { return this._mValueCache[sEntitySet]; }
 
             var oModel = this.getOwnerComponent().getModel();
+
+            // "SH:<id>" = the entries of the Search Help's Value Table. The key is the
+            // first export field (field 1 when none); the list serves dropdowns and
+            // typed-value validation, the help dialog builds its own rows (_loadFieldVHItems).
+            if (String(sEntitySet).indexOf("SH:") === 0) {
+                var pSh = this._loadShData(sEntitySet.slice(3)).then(function (d) {
+                    var aVals = [], mSeen = {};
+                    d.rows.forEach(function (r) {
+                        var sCode = r.f[d.keyPos - 1];
+                        if (!sCode || mSeen[sCode]) { return; }
+                        mSeen[sCode] = true;
+                        aVals.push({ code: String(sCode), text: String(sCode) + (r.text ? " \u2014 " + r.text : "") });
+                    });
+                    this._mValueListCache[sEntitySet] = aVals;
+                    return aVals;
+                }.bind(this));
+                this._mValueCache[sEntitySet] = pSh;
+                return pSh;
+            }
+
+            // "FO:<field id>" = the values typed on the field's Dropdown Values tab
+            if (String(sEntitySet).indexOf("FO:") === 0) {
+                var pFo = oModel.bindList("/FieldOptions", null, [new Sorter("sequence")],
+                    [new Filter("field_field_id", FilterOperator.EQ, sEntitySet.slice(3))])
+                    .requestContexts(0, 2000).then(function (aCtx) {
+                        var aVals = aCtx.map(function (c) {
+                            var sKey = c.getProperty("option_key");
+                            return { code: sKey, text: sKey, desc: c.getProperty("option_text") || "" };
+                        });
+                        this._mValueListCache[sEntitySet] = aVals;
+                        return aVals;
+                    }.bind(this));
+                this._mValueCache[sEntitySet] = pFo;
+                return pFo;
+            }
+
             var p = oModel.bindList("/" + sEntitySet, null, [new Sorter("code")], [
                 new Filter("active", FilterOperator.EQ, true)
             ]).requestContexts(0, 1000).then(function (aCtx) {
@@ -2993,10 +3511,89 @@ sap.ui.define([
                 MessageBox.warning("Please fix the following before submitting:\n\n" + aMissing.join("\n"));
                 return;
             }
+            // SAP Level Validation: one POST with every mapped check before submitting.
+            // E / T block and are shown on the field; W joins the "Please note" list.
+            this._oRt.setProperty("/busy", true);
+            this._runSapChecks().then(function (aSapNotes) {
+                this._oRt.setProperty("/busy", false);
+                if (aSapNotes === null) { return; }   // blocked: errors already shown
+                this._confirmSaveCreate(aSapNotes);
+            }.bind(this));
+        },
+
+        // Calls RunSapChecks with the values on screen (grid cells are not checked).
+        // Resolves to the W messages, or to null when an E / T result blocks the save.
+        _runSapChecks: function () {
+            var bAny = this._aAllAssignments.some(function (a) { return a.sapCheckId && a.status !== "SUPPRESS"; });
+            if (!bAny) { return Promise.resolve([]); }
+            var oAllValues = this.getView().getModel("form").getProperty("/values") || {};
+            var aFv = [], mSeen = {}, mDesc = {};
+            this._aAllAssignments.forEach(function (a) {
+                mDesc[a.field_id] = a.description;
+                if (a.grid || a.status === "SUPPRESS" || mSeen[a.role + "|" + a.field_id]) { return; }
+                mSeen[a.role + "|" + a.field_id] = true;
+                var v = (oAllValues[a.role] || {})[a.field_id];
+                if (v === undefined || v === null || !String(v).trim()) { return; }
+                aFv.push({ role_id: a.role, instance_no: 1, field_id: a.field_id, column_name: "", new_value: String(v) });
+            });
+            var sUrl = this.getOwnerComponent().getModel().getServiceUrl().replace(/\/$/, "") + "/RunSapChecks";
+            return fetch(sUrl, {
+                method : "POST",
+                headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                body   : JSON.stringify({ cr_id: this._oRt.getProperty("/crId") || null, field_values: aFv })
+            }).then(function (oResp) {
+                return oResp.json().then(function (o) {
+                    if (!oResp.ok) { throw new Error((o && o.error && o.error.message) || ("HTTP " + oResp.status)); }
+                    return (o && o.value) || [];
+                });
+            }).then(function (aRes) {
+                var aErr = [], aWarn = [];
+                aRes.forEach(function (r) {
+                    if (r.status === "OK") { return; }
+                    var sLine = "• " + (mDesc[r.field_id] || r.field_id) + ": " + (r.message || r.status);
+                    if (r.status === "W") { aWarn.push(sLine); }
+                    else if (r.status === "T") { aErr.push(sLine + " (technical error — contact the SAP team)"); }
+                    else { aErr.push(sLine); }
+                    this._showSapMessageOnField(r);
+                }.bind(this));
+                if (aErr.length) {
+                    MessageBox.error("SAP validation failed. Please fix the following before submitting:\n\n" + aErr.join("\n"));
+                    return null;
+                }
+                return aWarn;
+            }.bind(this)).catch(function (oErr) {
+                MessageBox.error("SAP validation could not be run:\n" + ((oErr && oErr.message) || String(oErr)));
+                return null;
+            });
+        },
+
+        // Shows an SAP check result (W / E / T) on the control of its FieldRef (role + field).
+        _showSapMessageOnField: function (r) {
+            var oCtl = null;
+            var sPath = "/values/" + r.role_id + "/" + r.field_id;
+            this.getView().findAggregatedObjects(true, function (o) {
+                if (oCtl || !o.getBinding || !o.setValueState) { return false; }
+                var oB = o.getBinding("value") || o.getBinding("selectedKey");
+                if (oB && oB.getModel && oB.getModel() === this.getView().getModel("form") && oB.getPath() === sPath) { oCtl = o; }
+                return false;
+            }.bind(this));
+            if (!oCtl) { return; }
+            oCtl.setValueState(r.status === "W" ? "Warning" : "Error");
+            oCtl.setValueStateText("SAP: " + (r.message || r.status));
+        },
+
+        _confirmSaveCreate: function (aSapNotes) {
+            var bResubmit = this._oRt.getProperty("/resubmit");
+            // Warning / Information messages of validation rules and SAP checks do not block — show them here
+            var aNotes = (this._aValNotes || []).concat(aSapNotes || []);
+            var sNotes = aNotes.length ? "\n\nPlease note:\n" + aNotes.join("\n") : "";
             MessageBox.confirm(
-                "Submit this change request for approval?",
+                (bResubmit
+                    ? "Resubmit the corrected request?\n\nIt will go through the full approval process " +
+                      "again and is posted to S/4HANA once the last approval is given."
+                    : "Submit this change request for approval?") + sNotes,
                 {
-                    title  : "Save & Create",
+                    title  : bResubmit ? "Save & Resubmit" : "Save & Create",
                     actions: [MessageBox.Action.YES, MessageBox.Action.NO],
                     onClose: function (sAction) {
                         if (sAction === MessageBox.Action.YES) { this._saveCR(true); }
@@ -3037,6 +3634,14 @@ sap.ui.define([
                 var aInstances  = (this._mRoleInstances && this._mRoleInstances[sRoleId])
                     ? this._mRoleInstances[sRoleId]
                     : null;
+                // Instances read from S/4 (GetBPRoleInstances — they carry
+                // a field_values JSON, not a fieldValues snapshot) only feed
+                // the "Show extensions" picker: the form holds the ONE
+                // combination being edited or added, the rest stays as it is
+                // in S/4. So only the form's values are sent, as one instance.
+                if (aInstances && aInstances.length && aInstances[0].fieldValues === undefined) {
+                    aInstances = null;
+                }
 
                 if (aInstances && aInstances.length) {
                     // ── Multi-instance: one CRBPRole row per instance ─
@@ -3101,7 +3706,7 @@ sap.ui.define([
             // ── 4. Assemble the full payload ─────────────────────────
             var oPayload = {
                 cr_id                : oRt.getProperty("/crId") || "",
-                request_type         : oRt.getProperty("/mode") === "EXTEND" ? "EXTEND" : "CREATE",
+                request_type         : this._requestType(),
                 bp_category          : oRt.getProperty("/categoryId") || "",
                 account_group        : oRt.getProperty("/bpAgId") || "",
                 reference_object_no  : (oRt.getProperty("/extendBpData/bp_number")) || "",
@@ -3197,9 +3802,9 @@ sap.ui.define([
 
                 if (bSubmit) {
                     MessageBox.success(
-                        "Change request " + sCrId + " submitted for approval.",
+                        (oResult && oResult.message) || ("Change request " + sCrId + " submitted for approval."),
                         {
-                            title  : "Submitted",
+                            title  : oRt.getProperty("/resubmit") ? "Resubmitted" : "Submitted",
                             onClose: function () {
                                 this.getOwnerComponent().getRouter().navTo("home");
                             }.bind(this)
@@ -3231,6 +3836,8 @@ sap.ui.define([
         // checks always run regardless of this flag).
         _validateRequired: function (bCheckRequired) {
             var aErrors = [];
+            this._aValNotes = [];   // non-blocking Warning / Information messages
+            this._mSapChecks = this._mSapChecks || {};
             var oAllValues = this.getView().getModel("form").getProperty("/values") || {};
 
             // Validate every (role, field) assignment independently — a field
@@ -3256,7 +3863,7 @@ sap.ui.define([
                 // Length safety net — grid fields excluded here since their
                 // value is an array of row-objects, not a single string;
                 // each grid cell already enforces its own Length live.
-                if (!a.grid && sStr.trim() && a.length && sStr.length > a.length) {
+                if (!a.grid && a.valFn !== "checkMaxLength" && sStr.trim() && a.length && sStr.length > a.length) {
                     aErrors.push("\u2022 " + a.description + " exceeds the maximum length of " + a.length + " characters.");
                     return;
                 }
@@ -3271,24 +3878,56 @@ sap.ui.define([
                 // entry.
                 if (!a.grid && sStr.trim()) {
                     var sEntitySet = this._mFieldEntitySet && this._mFieldEntitySet[a.field_id];
-                    if (sEntitySet && this._mValueListCache && this._mValueListCache[sEntitySet]) {
-                        var sTrimmed = sStr.trim();
-                        var bListValid = this._mValueListCache[sEntitySet].some(function (v) {
-                            return v.code === sTrimmed || (v.text && v.text.toLowerCase() === sTrimmed.toLowerCase());
-                        });
-                        if (!bListValid) {
-                            aErrors.push("\u2022 " + a.description + ": \"" + sTrimmed + "\" was not found in the " + a.description + " list. Use the search icon to pick a valid value.");
-                            return;
-                        }
+                    var oMatch = this._matchListValue(sEntitySet, sStr, a);
+                    if (oMatch && !oMatch.ok) {
+                        aErrors.push("\u2022 " + a.description + ": " + oMatch.text);
+                        return;
                     }
                 }
-                if (a.valFn && a.valTrigger === "SAVE" && sStr.trim()) {
-                    var sErr = this._runValidation(a, sVal);
-                    if (sErr) { aErrors.push("\u2022 " + a.description + ": " + sErr); }
+                if (!a.grid && a.valFn !== "checkMaxLength" && sStr.trim() && a.minLength && sStr.length < a.minLength) {
+                    aErrors.push("\u2022 " + a.description + " needs at least " + a.minLength + " characters.");
+                    return;
+                }
+                // Validation rule \u2014 on Save it runs whatever its Trigger (a rule set to
+                // "On Field Change" already showed live, but must still stop the Save).
+                // The field's Message Type decides: Error blocks, Warning / Information
+                // is listed for the user to confirm (see onSaveCreate).
+                if (!a.grid && a.valFn && sStr.trim()) {
+                    var oRes = this._validate(a, sVal, false);
+                    if (oRes && oRes.state === "Error") {
+                        aErrors.push("\u2022 " + a.description + ": " + oRes.text);
+                    } else if (oRes) {
+                        this._aValNotes.push("\u2022 " + a.description + ": " + oRes.text);
+                    }
+                }
+                // SAP Level Validation: SAP runs the Check ID with the values of the screen
+                // fields mapped to its input slots, so each of those that is on this request
+                // must be filled (SAP would answer E 001 "Input ... is missing").
+                if (a.sapCheckId && sStr.trim()) {
+                    (this._mSapChecks[a.sapCheckId] || []).forEach(function (p) {
+                        var oRef = null;
+                        var bOnScreen = this._aAllAssignments.some(function (b) {
+                            if (b.role === a.role && b.field_id === p.fieldId && b.status !== "SUPPRESS") { oRef = b; return true; }
+                            return false;
+                        });
+                        var vRef = mRoleVals[p.fieldId];
+                        if (bOnScreen && (vRef === undefined || vRef === null || !String(vRef).trim())) {
+                            aErrors.push("\u2022 " + a.description + ": " + (oRef.description || p.fieldId) +
+                                " (Param" + p.slot + ") is needed for SAP check " + a.sapCheckId + ".");
+                        }
+                    }.bind(this));
                 }
             }.bind(this));
 
             return aErrors;
+        },
+
+        // One-line summary shown on the collapsed header block; empty values
+        // (the "\u2014" placeholder) are left out.
+        fmtHeaderSummary: function (sCat, sRoles, sAg) {
+            return [sCat, sRoles, sAg].filter(function (v) {
+                return v && v !== "\u2014";
+            }).join("  \u00B7  ");
         },
 
         onCancel: function () {

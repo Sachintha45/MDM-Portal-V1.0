@@ -5,6 +5,7 @@
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
     xmlns:l="sap.ui.layout"
+    xmlns:u="sap.ui.unified"
     controllerName="mdm.portal.controller.ValueTables"
     displayBlock="true">
 
@@ -18,30 +19,25 @@
         <f:title>
             <f:DynamicPageTitle>
                 <f:heading>
-                    <VBox>
-                        <Title text="Value Tables" level="H2" wrapping="false"/>
-                        <!-- <HBox class="sapUiTinyMarginTop">
-                            <ObjectStatus id="countTotal" text="{ui>/totalCount} value tables"
-                                          state="Information"/>
-                        </HBox> -->
-                    </VBox>
+                    <Title text="Reference Data - Maintain Reference Data" level="H2" wrapping="false"/>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="Value Tables" level="H3" wrapping="false"/>
+                    <Title text="Reference Data" level="H3" wrapping="false"/>
                 </f:snappedHeading>
                 <f:actions>
-                    <OverflowToolbar style="Clear">
-                        <Button id="exportBtn" text="Export" icon="sap-icon://download"
-                                type="Transparent" press=".onExport">
-                            <layoutData>
-                                <OverflowToolbarLayoutData priority="Low" overflowText="Export"/>
-                            </layoutData>
-                        </Button>
-                        <Button id="addValueTableBtn" text="New Value Table" icon="sap-icon://add"
+                    <OverflowToolbar style="Clear" class="mdmTitleActions">
+                        <Button id="addValueTableBtn" text="Create" icon="sap-icon://add"
                                 type="Emphasized" press=".onAdd">
-                            <layoutData>
-                                <OverflowToolbarLayoutData priority="NeverOverflow"/>
-                            </layoutData>
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
+                        <Button id="downloadBtn" text="Download Reference Data" icon="sap-icon://download"
+                                tooltip="Download the selected reference data tables with their entries (all if none is selected)"
+                                press=".onDownload">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
+                        <Button id="listUploader" class="mdmUploadBtn" text="Upload Reference Data" icon="sap-icon://upload"
+                                tooltip="Choose Delta or Full Upload, then select the file" press=".onUploadPress">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
                     </OverflowToolbar>
                 </f:actions>
@@ -52,134 +48,110 @@
             <f:DynamicPageHeader pinnable="false" backgroundDesign="Translucent">
                 <VBox>
                 <l:Grid defaultSpan="XL3 L3 M6 S12" hSpacing="1" vSpacing="0.5"
-                        class="sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom">
+                        class="sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom mdmFilterReserve">
                     <l:content>
                         <VBox>
-                            <Label text="Value Table Name / Description" labelFor="filterSearch" design="Bold"/>
+                            <layoutData><l:GridData span="XL4 L4 M6 S12"/></layoutData>
+                            <Label text="Reference Data Table ID / Description" labelFor="filterSearch" design="Bold"/>
                             <Input id="filterSearch" placeholder="Search…" showClearIcon="true"
                                    width="100%" liveChange=".onFilterLiveChange"/>
                         </VBox>
                     </l:content>
                     <l:content>
                         <VBox>
-                            <Label text="Backend Table" labelFor="filterSourceTable" design="Bold"/>
-                            <Input id="filterSourceTable" placeholder="e.g. T001" showClearIcon="true"
+                            <Label text="SAP Reference Table" labelFor="filterBackend" design="Bold"/>
+                            <Input id="filterBackend" placeholder="e.g. T001" showClearIcon="true"
                                    width="100%" liveChange=".onFilterLiveChange"/>
                         </VBox>
                     </l:content>
                     <l:content>
                         <VBox>
-                            <Label text="Status" labelFor="filterStatus" design="Bold"/>
-                            <Select id="filterStatus" width="100%" change=".onFilterChange" forceSelection="false">
+                            <Label text="Status" labelFor="filterActive" design="Bold"/>
+                            <Select id="filterActive" width="100%" change=".onFilterChange" forceSelection="false">
                                 <core:Item key="" text="All"/>
-                                <core:Item key="ACTIVE" text="Active"/>
-                                <core:Item key="INACTIVE" text="Inactive"/>
+                                <core:Item key="true" text="Active"/>
+                                <core:Item key="false" text="Inactive"/>
                             </Select>
                         </VBox>
                     </l:content>
                 </l:Grid>
-                    <Toolbar style="Clear" class="sapUiSmallMarginTop">
-                        <ToolbarSpacer/>
-                        <Button text="Clear" type="Transparent" press=".onClearFilters"/>
-                        <Button text="Go" type="Emphasized" press=".onGo"/>
-                    </Toolbar>
                 </VBox>
             </f:DynamicPageHeader>
         </f:header>
 
         <f:content>
-            <VBox>
-                <MessageStrip id="pageMessageStrip" text="" type="Information"
-                              showCloseButton="true" visible="false"
-                              class="sapUiSmallMarginBegin sapUiSmallMarginEnd sapUiSmallMarginTop"/>
-
+            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
                 <Table id="valueTable"
                     items="{
-                        path: '/ValueTables',
+                        path: '/ValueTableOverview',
+                        startIndex: 0,
+                        length: 10,
                         parameters: {
                             $count: true,
-                            $select: 'value_table_id,description,source_table,input_1,input_2,input_3,output_key,output_desc,status',
                             $orderby: 'value_table_id asc'
                         }
                     }"
-                    growing="true" growingThreshold="50" growingScrollToLoad="true"
-                    noDataText="No value tables found"
+                    noDataText="No reference data found"
                     mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"
                     selectionChange=".onSelectionChange"
-                    class="sapMDMFormalTable">
+                    class="sapMDMFormalTable mdmCompactRows">
 
                     <headerToolbar>
                         <OverflowToolbar id="tableToolbar" style="Clear">
-                            <Title id="tableTitle" text="Value Tables" level="H3"/>
+                            <Title id="tableTitle" text="Reference Data" level="H3"/>
                             <ToolbarSpacer/>
                             <Button id="bulkActivateBtn" text="Activate" icon="sap-icon://accept"
-                                    type="Success" visible="false" press=".onBulkActivate">
+                                    type="Success" visible="false" press=".onBulkActive">
                                 <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                             </Button>
-                            <Button id="bulkDeleteBtn" text="Delete" icon="sap-icon://delete"
-                                    type="Negative" visible="false" press=".onBulkDelete">
+                            <Button id="bulkDeactivateBtn" text="Deactivate" icon="sap-icon://decline"
+                                    visible="false" press=".onBulkInactive">
                                 <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                             </Button>
                             <ToolbarSeparator id="bulkSeparator" visible="false"/>
                             <Button icon="sap-icon://action-settings"
                                     type="Transparent" tooltip="Column settings"
                                     press=".onColumnSettings">
-                                <layoutData>
-                                    <OverflowToolbarLayoutData priority="Low"/>
-                                </layoutData>
+                                <layoutData><OverflowToolbarLayoutData priority="Low"/></layoutData>
                             </Button>
                         </OverflowToolbar>
                     </headerToolbar>
 
                     <columns>
-                        <Column id="colId"          width="8rem"  vAlign="Middle" importance="High">
-                            <Label text="Value Table Name" design="Bold"/></Column>
-                        <Column id="colDescription" width="9rem"  vAlign="Middle" importance="High">
+                        <Column id="colId"          width="12rem"  vAlign="Middle" importance="High">
+                            <Label text="Reference Data Table ID" design="Bold"/></Column>
+                        <Column id="colDescription" width="10rem" vAlign="Middle" importance="High">
                             <Label text="Description" design="Bold"/></Column>
-                        <Column id="colSourceTable" width="6rem"  vAlign="Middle" importance="High">
-                            <Label text="Backend Table" design="Bold"/></Column>
-                        <Column id="colInput1"      width="4rem"  vAlign="Middle" importance="Low">
-                            <Label text="Input 1" design="Bold"/></Column>
-                        <Column id="colInput2"      width="4rem"  vAlign="Middle" importance="Low">
-                            <Label text="Input 2" design="Bold"/></Column>
-                        <Column id="colInput3"      width="4rem"  vAlign="Middle" importance="Low">
-                            <Label text="Input 3" design="Bold"/></Column>
-                        <Column id="colOutputKey"   width="5rem"  vAlign="Middle" importance="Medium">
-                            <Label text="Output Key" design="Bold"/></Column>
-                        <Column id="colOutputDesc"  width="5rem"  vAlign="Middle" importance="Low">
-                            <Label text="Output Description" design="Bold"/></Column>
-                        <Column id="colUsedBy"      width="5rem"  vAlign="Middle" hAlign="Center" importance="Medium">
-                            <Label text="Used By" design="Bold"/></Column>
-                        <Column id="colStatus"      width="5rem"  vAlign="Middle" hAlign="Center" importance="High">
+                        <Column id="colBackend"     width="9rem"  vAlign="Middle" importance="High">
+                            <Label text="SAP Reference Table" design="Bold"/></Column>
+                        <Column id="colSource"      width="5rem"  vAlign="Middle" importance="High">
+                            <Label text="Source" design="Bold"/></Column>
+                        <Column id="colSearchHelps" width="8rem"  vAlign="Middle" importance="Low">
+                            <Label text="Search Helps" design="Bold"/></Column>
+                        <Column id="colLoaded"      width="10rem" vAlign="Middle" importance="Medium">
+                            <Label text="Last Updated" design="Bold"/></Column>
+                        <Column id="colActive"      width="5rem"  vAlign="Middle" importance="High">
                             <Label text="Status" design="Bold"/></Column>
-                        <Column id="colActions"     width="3rem"  vAlign="Middle" hAlign="End" importance="High"/>
                     </columns>
 
                     <items>
-                        <ColumnListItem type="Active" press=".onRowPress">
+                        <ColumnListItem type="Navigation" press=".onRowPress">
                             <cells>
                                 <Link text="{value_table_id}" press=".onLinkPress" wrapping="false"/>
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
-                                <ObjectIdentifier text="{source_table}"/>
-                                <Text text="{= ${input_1} ? ${input_1} : '\u2014'}" wrapping="false"/>
-                                <Text text="{= ${input_2} ? ${input_2} : '\u2014'}" wrapping="false"/>
-                                <Text text="{= ${input_3} ? ${input_3} : '\u2014'}" wrapping="false"/>
-                                <Text text="{output_key}" wrapping="false"/>
-                                <Text text="{= ${output_desc} ? ${output_desc} : '\u2014'}" wrapping="false"/>
+                                <Text text="{= ${backend_table} ? ${backend_table} : '—'}" wrapping="false"/>
+                                <Text text="{source}" wrapping="false"/>
+                                <Text text="{search_help_count}" wrapping="false"/>
+                                <Text text="{path: 'last_loaded_at', formatter: '.fmtUpload'}" wrapping="false"/>
                                 <ObjectStatus
-                                    text="{parts: [{path: 'value_table_id'}, {path: 'ui>/usedByCounts'}], formatter: '.formatUsedBy'}"
-                                    state="None"/>
-                                <ObjectStatus
-                                    text="{= ${status} === 'ACTIVE' ? 'Active' : 'Inactive'}"
-                                    state="{= ${status} === 'ACTIVE' ? 'Success' : 'Error'}"/>
-                                <Button icon="sap-icon://overflow" type="Transparent"
-                                        tooltip="More actions" press=".onRowMenuPress"/>
+                                    text="{= ${path:'is_active',targetType:'any'} ? 'Active' : 'Inactive'}"
+                                    state="{= ${path:'is_active',targetType:'any'} ? 'Success' : 'Error'}"/>
                             </cells>
                         </ColumnListItem>
                     </items>
                 </Table>
-            </VBox>
+            </ScrollContainer>
         </f:content>
     </f:DynamicPage>
 </mvc:View>

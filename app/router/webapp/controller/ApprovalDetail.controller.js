@@ -335,6 +335,7 @@ sap.ui.define([
                 oVm.setProperty("/infoBannerVisible", !!sBanner);
 
                 oVm.setProperty("/status", that._oCr.status || "");
+                oVm.setProperty("/postingError", that._oCr.posting_error || "");
                 var sSubtitle = "Submitted by " + (that._oCr.requester || "\u2014") +
                     (that._oCr.submitted_at ? " on " + new Date(that._oCr.submitted_at).toLocaleDateString() : "") +
                     (that._oCr.strategy_strategy_id ? " \u00b7 Strategy " + that._oCr.strategy_strategy_id : "");
@@ -563,7 +564,7 @@ sap.ui.define([
                         })
                     });
                 })
-            });
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
             return new VBox({
                 class: "sapUiTinyMarginBottom",
@@ -652,7 +653,7 @@ sap.ui.define([
                         new Column({ header: new Label({ text: "Uploaded By", design: "Bold" }), width: "9rem" }),
                         new Column({ header: new Label({ text: "Uploaded On", design: "Bold" }), width: "12rem" })
                     ]
-                });
+                }).addStyleClass("sapMDMFormalTable mdmCompactRows");
                 aAtts.forEach(function (a) {
                     var sSize;
                     if (a.size_bytes < 1024) { sSize = a.size_bytes + " B"; }
@@ -896,8 +897,32 @@ sap.ui.define([
             })
             .then(function (oData) {
                 var oResult = (oData && oData.value) ? oData.value : oData;
+                var fnBack  = function () {
+                    that.getOwnerComponent().getRouter().navTo("myApprovals");
+                };
+
+                // Last approval: the request was posted to S/4HANA right
+                // away. Tell the approver the outcome now instead of
+                // letting the row silently vanish from the Pending list.
+                if (oResult && oResult.postingAttempted) {
+                    oVm.setProperty("/busy", false);
+                    if (oResult.postingSuccess) {
+                        MessageBox.success(
+                            "Request " + that._sCrId + " is fully approved and has been posted to S/4HANA." +
+                            (oResult.postedObjectNo ? "\n\nBusiness Partner: " + oResult.postedObjectNo : ""),
+                            { title: "Posted", onClose: fnBack });
+                    } else {
+                        MessageBox.error(
+                            "Request " + that._sCrId + " is fully approved, but posting to S/4HANA failed:\n\n" +
+                            (oResult.postingMessage || "No error details were returned.") +
+                            "\n\nThe requester has been notified and can correct the data or retry.",
+                            { title: "Posting Failed", onClose: fnBack });
+                    }
+                    return;
+                }
+
                 MessageToast.show((oResult && oResult.message) || (that._sCrId + " " + sAction.toLowerCase() + "ed."));
-                that.getOwnerComponent().getRouter().navTo("myApprovals");
+                fnBack();
             })
             .catch(function (oErr) {
                 oVm.setProperty("/busy", false);

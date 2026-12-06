@@ -17,8 +17,9 @@ build-parameters:
         - node -e "const fs=require('fs');let p=JSON.parse(fs.readFileSync('gen/srv/package.json','utf8'));delete p.main;p.scripts.start='cds-serve';fs.writeFileSync('gen/srv/package.json',JSON.stringify(p,null,2))"
         # Remove server.js — cds-serve handles bootstrapping
         - rm -f gen/srv/srv/server.js
-        # Pre-copy UI5 webapp into approuter
-        - node -e "const fs=require('fs'),p=require('path');function cp(src,dst){const st=fs.statSync(src);if(st.isDirectory()){fs.mkdirSync(dst,{recursive:true});fs.readdirSync(src).forEach(f=>cp(p.join(src,f),p.join(dst,f)))}else{fs.copyFileSync(src,dst)}};cp('app/webapp','app/router/webapp');cp('app/router/index.html','app/router/webapp/index.html')"
+        # Pre-copy UI5 webapp into approuter (clear the old copy first so
+        # files deleted from app/webapp don't linger in the deployed app)
+        - node -e "const fs=require('fs'),p=require('path');fs.rmSync('app/router/webapp',{recursive:true,force:true});function cp(src,dst){const st=fs.statSync(src);if(st.isDirectory()){fs.mkdirSync(dst,{recursive:true});fs.readdirSync(src).forEach(f=>cp(p.join(src,f),p.join(dst,f)))}else{fs.copyFileSync(src,dst)}};cp('app/webapp','app/router/webapp');cp('app/router/index.html','app/router/webapp/index.html')"
 
 modules:
   # ── CAP Service Module ────────────────────────────────────────────

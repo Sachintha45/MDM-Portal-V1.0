@@ -8,11 +8,12 @@ sap.ui.define([
     "sap/m/ActionSheet",
     "sap/m/Button",
     "sap/m/MessageBox",
-    "mdm/portal/util/ColumnSettings"
+    "mdm/portal/util/ColumnSettings",
+    "mdm/portal/util/ListPaging"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
     JSONModel, MessageToast, ActionSheet, Button, MessageBox,
-    ColumnSettings
+    ColumnSettings, ListPaging
 ) {
     "use strict";
 
@@ -42,19 +43,24 @@ sap.ui.define([
             oRouter.getRoute("fieldMaster").attachPatternMatched(this._onRouteMatched, this);
 
             this._oColumnSettings = ColumnSettings(this, {
-                storageKey: "mdmportal.fieldMaster.columnVisibility",
+                storageKey: "mdmportal.fieldMaster.columnVisibility.v5",
                 columns: [
+                    { id: "colFieldCode",   label: "Field ID" },
                     { id: "colDescription", label: "Description" },
+                    { id: "colFieldName",   label: "Technical Name" },
                     { id: "colDataType",    label: "Data Type" },
-                    { id: "colLength",      label: "Length" },
-                    { id: "colValueTable",  label: "Value Table" },
+                    { id: "colLength",      label: "Length", defaultHidden: true },
+                    { id: "colMasterDataType", label: "Master Data Type" },
                     { id: "colDisplayType", label: "Display Type" },
-                    { id: "colValidation",  label: "Validation" },
-                    { id: "colGrid",        label: "Grid" },
+                    { id: "colValueTable",  label: "Search Help" },
+                    { id: "colValidation",  label: "Validation", defaultHidden: true },
+                    { id: "colGrid",        label: "Grid", defaultHidden: true },
                     { id: "colStatus",      label: "Status" }
                 ]
             });
             this._oColumnSettings.init();
+
+            ListPaging.attach(this, "fieldTable");   // the same pager bar as every other screen
         },
 
         // ── Route matched ────────────────────────────────────────────────
@@ -121,7 +127,8 @@ sap.ui.define([
         // ── Named formatter for Display Type ─────────────────────────────
         // Referenced in view as: formatter: '.formatDisplayType'
         // Replaces the inline function() that the XML parser rejects.
-        formatDisplayType: function (sCode, oMap) {
+        formatDisplayType: function (sCode, oMap, bGrid) {
+            if (this._isActive(bGrid)) { return "Grid"; }   // a grid field is stored as the grid flag
             if (!sCode) { return "—"; }
             if (!oMap || typeof oMap !== "object") { return sCode; }
             return oMap[sCode] || sCode;
@@ -243,8 +250,8 @@ sap.ui.define([
 _applyFilters: function () {
     var sSearch    = this.byId("filterSearch").getValue();
     var sMDT       = this.byId("filterMasterDataType").getSelectedKey();
-    var sDispType  = this.byId("filterDisplayType").getSelectedKey();
-    var sActive    = this.byId("filterActive").getSelectedKey();
+    var oAct       = this.byId("filterActive");
+    var sActive    = oAct ? oAct.getSelectedKey() : "";
 
     var aFilters = [];
 
@@ -252,20 +259,16 @@ _applyFilters: function () {
         aFilters.push(new Filter({
             filters: [
                 new Filter({ path: "field_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                 new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
             ],
             and: false
         }));
     }
 
-    // ✅ navigate through main_group (FieldGroups) to reach master_data_type FK
+    // the field's own Master Data Type
     if (sMDT) {
-        aFilters.push(new Filter("main_group/master_data_type_master_data_type_id", FilterOperator.EQ, sMDT));
-    }
-
-    // ✅ direct property on FieldMasters
-    if (sDispType) {
-        aFilters.push(new Filter("display_type", FilterOperator.EQ, sDispType));
+        aFilters.push(new Filter("master_data_type_master_data_type_id", FilterOperator.EQ, sMDT));
     }
 
     // ✅ direct property on FieldMasters
@@ -284,21 +287,41 @@ _applyFilters: function () {
         onClearFilters: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterMasterDataType").setSelectedKey("");
-            this.byId("filterDisplayType").setSelectedKey("");
-            this.byId("filterActive").setSelectedKey("");
+            var oA = this.byId("filterActive");
+            if (oA) { oA.setSelectedKey(""); }
             var oBinding = this.byId("fieldTable").getBinding("items");
             if (oBinding) {
-                oBinding.filter([]);
+                            oBinding.filter([]);
                 oBinding.attachEventOnce("dataReceived", this._updateCount, this);
             }
         },
 
         // ── Selection ────────────────────────────────────────────────────
+        // Clear the checked rows after a bulk action and hide the bulk buttons.
+        _clearSelection: function (bRefresh) {
+            var oTable = this.byId("fieldTable");
+            oTable.removeSelections(true);
+            this.onSelectionChange();
+            if (bRefresh) {
+                var oBinding = oTable.getBinding("items");
+                if (oBinding) { oBinding.attachEventOnce("dataReceived", this._updateCount, this); oBinding.refresh(); }
+            }
+        },
+
         onSelectionChange: function () {
             var bHasSelect = this.byId("fieldTable").getSelectedItems().length > 0;
             this.byId("bulkDeleteBtn").setVisible(bHasSelect);
-            this.byId("bulkActivateBtn").setVisible(bHasSelect);
+            // Activate only makes sense when at least one selected field is
+            // still inactive.
+            this.byId("bulkActivateBtn").setVisible(this._getInactive(this.byId("fieldTable").getSelectedItems()).length > 0);
             this.byId("bulkSeparator").setVisible(bHasSelect);
+        },
+
+        _getInactive: function (aItems) {
+            return aItems.filter(function (oItem) {
+                var oCtx = oItem.getBindingContext();
+                return oCtx && !this._isActive(oCtx.getProperty("active"));
+            }.bind(this));
         },
 
         // ── Bulk operations ──────────────────────────────────────────────
@@ -316,18 +339,22 @@ _applyFilters: function () {
         },
 
         _deleteFields: function (aItems) {
+            var that = this;
             var oModel = this.getOwnerComponent().getModel();
             var aPromises = aItems.map(function (oItem) {
                 return oItem.getBindingContext().delete("$auto");
             });
             Promise.all(aPromises)
-                .then(function () { MessageToast.show("Deleted successfully."); })
+                .then(function () { MessageToast.show("Deleted successfully."); that._clearSelection(true); })
                 .catch(function (oErr) { MessageBox.error("Delete failed: " + oErr.message); });
         },
 
         onBulkActivate: function () {
             var aSelected = this.byId("fieldTable").getSelectedItems();
             if (!aSelected.length) { MessageBox.warning("Please select at least one field."); return; }
+            // leave out fields that are already active
+            aSelected = this._getInactive(aSelected);
+            if (!aSelected.length) { MessageToast.show("The selected field(s) are already active."); return; }
             MessageBox.confirm("Activate " + aSelected.length + " field(s)?", {
                 title   : "Confirm Activation",
                 onClose : function (sAction) {
@@ -339,6 +366,7 @@ _applyFilters: function () {
         },
 
         _activateFields: function (aItems) {
+            var that = this;
             // OData v4: patch each context individually — no callFunction
             var oModel = this.getOwnerComponent().getModel();
             var aPromises = aItems.map(function (oItem) {
@@ -349,7 +377,7 @@ _applyFilters: function () {
                 .then(function () {
                     return oModel.submitBatch("$auto");
                 })
-                .then(function () { MessageToast.show("Activated successfully."); })
+                .then(function () { MessageToast.show("Activated successfully."); that._clearSelection(true); })
                 .catch(function (oErr) { MessageBox.error("Activation failed: " + oErr.message); });
         },
 
@@ -413,56 +441,6 @@ _applyFilters: function () {
             this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: "NEW" });
         },
 
-        // ── Export ───────────────────────────────────────────────────────
-        // FIX: v4 getContexts() is synchronous — it returns a plain array,
-        // NOT a Promise. Calling .then() on an array throws immediately.
-        // Use requestContexts() which returns a genuine Promise.
-        onExport: function () {
-            var oBinding = this.byId("fieldTable").getBinding("items");
-            if (!oBinding) { return; }
-
-            var iLength = oBinding.getLength();
-            oBinding.requestContexts(0, iLength)
-                .then(function (aContexts) {
-                    var aData = aContexts.map(function (oCtx) {
-                        return {
-                            "Field Name"  : oCtx.getProperty("field_id"),
-                            "Description" : oCtx.getProperty("description"),
-                            "Data Type"   : oCtx.getProperty("data_type"),
-                            "Main Group"  : oCtx.getProperty("main_group/description"),
-                            "Sub Group"   : oCtx.getProperty("sub_group/description"),
-                            "Length"      : oCtx.getProperty("length") || "",
-                            "Display Type": oCtx.getProperty("display_type"),
-                            "Active"      : oCtx.getProperty("active") ? "Yes" : "No"
-                        };
-                    });
-                    this._downloadCSV(aData, "field-master.csv");
-                }.bind(this))
-                .catch(function (oErr) {
-                    MessageBox.error("Export failed: " + oErr.message);
-                });
-        },
-
-        _downloadCSV: function (aData, sFilename) {
-            if (!aData || !aData.length) { MessageToast.show("No data to export."); return; }
-            var aKeys = Object.keys(aData[0]);
-            var sCSV  = aKeys.join(",") + "\n" +
-                aData.map(function (oRow) {
-                    return aKeys.map(function (sKey) {
-                        var sVal = String(oRow[sKey] !== undefined ? oRow[sKey] : "");
-                        return '"' + sVal.replace(/"/g, '""') + '"';
-                    }).join(",");
-                }).join("\n");
-
-            var oBlob = new Blob([sCSV], { type: "text/csv;charset=utf-8;" });
-            var sUrl  = URL.createObjectURL(oBlob);
-            var oLink = document.createElement("a");
-            oLink.href     = sUrl;
-            oLink.download = sFilename;
-            oLink.click();
-            URL.revokeObjectURL(sUrl);
-        },
-
         // FIX: validateField used oModel.callFunction() which is OData v2 only.
         // In OData v4, bound/unbound actions are called via bindContext.
         // Adjust the action path to match your CAP service definition.
@@ -484,10 +462,6 @@ _applyFilters: function () {
                 .catch(function (oErr) {
                     MessageBox.error("Validation error: " + oErr.message);
                 });
-        },
-
-        onImport: function () {
-            MessageToast.show("Import — coming soon!");
         }
     });
 });

@@ -19,6 +19,7 @@ sap.ui.define([
             this._oViewModel = new JSONModel({
                 busy        : false,
                 isDirty     : false,
+                editMode    : false,
                 selectedTab : "general",
                 fieldCount  : "0"
             });
@@ -32,6 +33,7 @@ sap.ui.define([
         _onRouteMatched: function (oEvent) {
             var sId = decodeURIComponent(oEvent.getParameter("arguments").categoryId);
             this._oViewModel.setProperty("/isDirty", false);
+            this._oViewModel.setProperty("/editMode", false);
             this._oViewModel.setProperty("/selectedTab", "general");
             this.byId("detailTabs").setSelectedKey("general");
             this.getView().getModel("assigned").setProperty("/items", []);
@@ -232,6 +234,7 @@ sap.ui.define([
         },
 
         onFieldRowPress: function (oEvent) {
+            if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
             var sFieldId = oEvent.getSource().getBindingContext("assigned").getProperty("field_id");
             this._openFieldAssignmentEdit({
                 collection        : "/BPCategoryFields",
@@ -269,6 +272,8 @@ sap.ui.define([
             });
         },
 
+        onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
+
         // ── Save (description / icon / active only) ──────────────────
         onSave: function () {
             var sDesc = this.byId("inDescription").getValue().trim();
@@ -282,6 +287,7 @@ sap.ui.define([
                 .then(function () {
                     this._oViewModel.setProperty("/busy", false);
                     this._oViewModel.setProperty("/isDirty", false);
+                    this._oViewModel.setProperty("/editMode", false);
                     MessageToast.show("Category saved successfully.");
                     var oCtx = this.getView().getBindingContext();
                     if (oCtx) {
@@ -300,7 +306,7 @@ sap.ui.define([
             var fnGoBack = function () {
                 this.getOwnerComponent().getModel().resetChanges("bpCategoryUpdate");
                 this._oViewModel.setProperty("/isDirty", false);
-                this.onNavBack();
+                this._oViewModel.setProperty("/editMode", false);   // back to the read-only view
             }.bind(this);
             if (this._oViewModel.getProperty("/isDirty")) {
                 MessageBox.confirm("Discard unsaved changes?", {

@@ -8,7 +8,7 @@
             <Button text="Add" type="Emphasized" icon="sap-icon://add" press=".onAdd"/>
         </headerContent>
         <content>
-            <Table id="mdtTable"
+            <Table id="mdtTable" class="sapMDMFormalTable mdmCompactRows"
                    items="{/MasterDataTypes}"
                    growing="true"
                    growingThreshold="20"
