@@ -31,15 +31,14 @@
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
                         <Button id="downloadBtn" text="Download Reference Data" icon="sap-icon://download"
-                                tooltip="Download the selected reference data tables with their entries (all if none is selected)"
+                                tooltip="Download the upload template, or the data of the selected reference data tables with their entries (all if none is selected)"
                                 press=".onDownload">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
-                        <u:FileUploader id="listUploader" class="mdmUploadBtn" buttonOnly="true" buttonText="Upload Reference Data"
-                                        icon="sap-icon://upload" style="Default" fileType="xlsx,xls,csv" multiple="false"
-                                        sameFilenameAllowed="true" change=".onUploadFile">
-                            <u:layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></u:layoutData>
-                        </u:FileUploader>
+                        <Button id="listUploader" class="mdmUploadBtn" text="Upload Reference Data" icon="sap-icon://upload"
+                                tooltip="Choose Delta or Full Upload, then select the file" press=".onUploadPress">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
                     </OverflowToolbar>
                 </f:actions>
             </f:DynamicPageTitle>

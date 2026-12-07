@@ -27,7 +27,9 @@
   },
   "cds": {
     "server": {
-      "body_parser": { "limit": "10mb" }
+      "body_parser": {
+        "limit": "10mb"
+      }
     },
     "requires": {
       "db": {
@@ -48,6 +50,15 @@
         "credentials": {
           "destination": "DOX_SBX",
           "path": "/sap/opu/odata/sap/API_BUSINESS_PARTNER"
+        }
+      },
+      "ZMDM_VALIDATION_SRV": {
+        "kind": "odata-v2",
+        "model": "srv/external/ZMDM_VALIDATION_SRV",
+        "csrf": true,
+        "credentials": {
+          "destination": "DOX_SBX",
+          "path": "/sap/opu/odata/sap/ZMDM_VALIDATION_SRV"
         }
       }
     },

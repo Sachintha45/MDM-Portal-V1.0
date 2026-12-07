@@ -9,10 +9,11 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/GroupHeaderListItem",
     "sap/ui/core/format/DateFormat",
-    "mdm/portal/util/TechnicalName"
+    "mdm/portal/util/TechnicalName",
+    "mdm/portal/util/ChangeHistory"
 ], function (
     Controller, Fragment, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, GroupHeaderListItem, DateFormat, TechnicalName
+    MessageToast, MessageBox, GroupHeaderListItem, DateFormat, TechnicalName, ChangeHistory
 ) {
     "use strict";
 
@@ -38,6 +39,7 @@ sap.ui.define([
         },
 
         onInit: function () {
+            ChangeHistory.setupModel(this.getView());
             this._oViewModel = new JSONModel({
                 busy            : false,
                 isNew           : false,
@@ -45,6 +47,7 @@ sap.ui.define([
                 isDirty         : false,
                 selectedTab     : "general",
                 subGroupCount   : "0",
+                isSub           : false,      // a sub group has no Sub Groups tab
                 assignedFieldCount: "0"
             });
             this.getView().setModel(this._oViewModel, "view");
@@ -176,7 +179,7 @@ sap.ui.define([
 
                         var oCtx = this.getView().getBindingContext();
                         if (!oCtx) {
-                            MessageToast.show("Group not found");
+                            MessageToast.show("Section not found");
                             this.onNavBack();
                             return;
                         }
@@ -254,11 +257,12 @@ sap.ui.define([
 
         // ── Header refresh ────────────────────────────────────────────
         _refreshHeader: function (oData) {
+            this._setIsSub(!!oData.parent_group_id_group_id);
             var sGroupId = oData.group_id || "";
             var sDesc    = oData.description || "";
             var sTitle   = sGroupId
                 ? (sGroupId + (sDesc ? " — " + sDesc : ""))
-                : "New Group";
+                : "New Section";
 
             var oTitle = this.byId("pageTitle");
             if (oTitle) { oTitle.setText(sTitle); }
@@ -266,7 +270,7 @@ sap.ui.define([
             // Update breadcrumb last item
             var oBreadcrumb = this.byId("pageBreadcrumb");
             if (oBreadcrumb) {
-                oBreadcrumb.setCurrentLocationText(sGroupId || "New Group");
+                oBreadcrumb.setCurrentLocationText(sGroupId || "New Section");
             }
 
             // Icon preview is handled by the {icon} binding on the control —
@@ -313,15 +317,25 @@ sap.ui.define([
             var sSrc = oEvent.getParameter("value");
             var oIcon = this.byId("iconPreview");
             try {
-                oIcon.setSrc(sSrc);
+                if (oIcon) { oIcon.setSrc(sSrc); }
             } catch (e) {
                 // Invalid icon string — just leave the preview
             }
             this._oViewModel.setProperty("/isDirty", true);
         },
 
+        // Only a main group can have sub groups, so the Sub Groups tab is hidden for a sub group
+        _setIsSub: function (bSub) {
+            this._oViewModel.setProperty("/isSub", bSub);
+            if (bSub && this._oViewModel.getProperty("/selectedTab") === "subGroups") {
+                this._oViewModel.setProperty("/selectedTab", "general");
+                this.byId("detailTabs").setSelectedKey("general");
+            }
+        },
+
         onParentGroupChange: function (oEvent) {
             var sKey = oEvent.getSource().getSelectedKey();
+            this._setIsSub(!!sKey);
             this._updateParentHint(sKey);
             this._oViewModel.setProperty("/isDirty", true);
         },
@@ -369,20 +383,6 @@ sap.ui.define([
                 this._oViewModel.setProperty("/subGroupCount", String(aItems.length));
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Could not load sub groups: " + e.message);
-            });
-        },
-
-        onSubGroupRowPress: function (oEvent) {
-            var sGroupId = oEvent.getSource().getBindingContext("subGroups").getProperty("group_id");
-            this.getOwnerComponent().getRouter().navTo("fieldGroupDetail", {
-                groupId: encodeURIComponent(sGroupId.toLowerCase())
-            });
-        },
-
-        onSubGroupLinkPress: function (oEvent) {
-            var sGroupId = oEvent.getSource().getBindingContext("subGroups").getProperty("group_id");
-            this.getOwnerComponent().getRouter().navTo("fieldGroupDetail", {
-                groupId: encodeURIComponent(sGroupId.toLowerCase())
             });
         },
 
@@ -744,20 +744,6 @@ sap.ui.define([
             this.getView().getModel("assignFgPicker").setProperty("/selectedCount", iCount);
         },
 
-        onFieldRowPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assignedFields").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", {
-                fieldId: encodeURIComponent(sFieldId.toLowerCase())
-            });
-        },
-
-        onFieldLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assignedFields").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", {
-                fieldId: encodeURIComponent(sFieldId.toLowerCase())
-            });
-        },
-
         // Unassign a field from the group shown on this page — mirrors
         // onAssignFgConfirm, but clears the FK instead of setting it.
         // A field can appear in a MAIN group's list either because its own
@@ -816,31 +802,12 @@ sap.ui.define([
         },
 
         // ── Change log tab ───────────────────────────────────────────
+        // Change History tab: every change with the parameter, old and new value (server AuditLog)
         _loadChangeLog: function () {
             var oCtx = this.getView().getBindingContext();
-            if (!oCtx) { return; }
-            var sGroupId = oCtx.getProperty("group_id");
-            if (!sGroupId) { return; }
-
-            // Populate managed-field strip
-            var oVm = this._oViewModel;
-            oVm.setProperty("/clCreatedAt",  this._fmtDate(oCtx.getProperty("createdAt")));
-            oVm.setProperty("/clCreatedBy",  oCtx.getProperty("createdBy")  || "\u2014");
-            oVm.setProperty("/clModifiedAt", this._fmtDate(oCtx.getProperty("modifiedAt")));
-            oVm.setProperty("/clModifiedBy", oCtx.getProperty("modifiedBy") || "\u2014");
-
-            var oTable   = this.byId("logTable");
-            var oBinding = oTable && oTable.getBinding("items");
-            if (!oBinding) { return; }
-            // newest first, and re-read every time (an unchanged filter would
-            // otherwise keep serving the rows loaded the first time)
-            oBinding.sort(new Sorter("acted_at", true));
-            oBinding.filter([
-                new Filter("entity_name", FilterOperator.EQ, "FieldGroup"),
-                new Filter("entity_key",  FilterOperator.EQ, sGroupId)
-            ]);
-            if (oBinding.isSuspended && oBinding.isSuspended()) { oBinding.resume(); }
-            else { oBinding.refresh(); }
+            var sGroupId = oCtx && oCtx.getProperty("group_id");
+            if (!sGroupId || this._oViewModel.getProperty("/isNew")) { this.getView().getModel("history").setProperty("/items", []); return; }
+            ChangeHistory.loadLog(this.getView(), "FieldGroup", sGroupId);
         },
 
         _fmtDate: function (sVal) {
@@ -853,7 +820,6 @@ sap.ui.define([
             var sTechName = this.byId("inTechnicalName").getValue().trim().toUpperCase();
             var sDesc    = this.byId("inDescription").getValue().trim();
             var sMDT     = this.byId("selMasterDataType").getSelectedKey();
-            var sSeq     = this.byId("inSequence").getValue().trim();
 
             // Basic validation
             var bIsNew = this._oViewModel.getProperty("/isNew");
@@ -871,10 +837,6 @@ sap.ui.define([
             }
             if (!sMDT) {
                 MessageBox.error("Master Data Type is required.");
-                return;
-            }
-            if (!sSeq || isNaN(parseInt(sSeq, 10))) {
-                MessageBox.error("A valid Sequence number is required.");
                 return;
             }
 
@@ -939,13 +901,14 @@ sap.ui.define([
                 .then(function (bWasCreated) {
                     this._oViewModel.setProperty("/busy",    false);
                     this._oViewModel.setProperty("/isDirty", false);
-                    MessageToast.show("Group saved successfully.");
+                    MessageToast.show("Section saved successfully.");
 
                     if (bWasCreated) {
                         // Navigate back to the list so it reloads with the new row.
                         // Delay slightly so the toast actually paints before the
                         // route change tears the page down.
                         this._oCreateListBinding = null;
+                        this._oViewModel.setProperty("/leaveOk", true);   // saved: leave without asking
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
                         this._oViewModel.setProperty("/editMode", false);
@@ -966,6 +929,8 @@ sap.ui.define([
 
         // ── Cancel ───────────────────────────────────────────────────
         onCancel: function () {
+            // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+            if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
             var fnGoBack = function () {
                 this.getOwnerComponent().getModel().resetChanges("fieldGroupUpdate");
                 this._oViewModel.setProperty("/isDirty", false);
@@ -984,49 +949,6 @@ sap.ui.define([
             } else {
                 fnGoBack();
             }
-        },
-
-        // ── Copy ─────────────────────────────────────────────────────
-        onCopy: function () {
-            var oCtx = this.getView().getBindingContext();
-            if (!oCtx) {
-                MessageToast.show("No group selected to copy.");
-                return;
-            }
-            // Clear any stale pending create/patch from a previous copy attempt.
-            this.getOwnerComponent().getModel().resetChanges("fieldGroupUpdate");
-            oCtx.requestObject().then(function (oData) {
-                // Reuse the standard new-record flow (which defers the create to
-                // the fieldGroupUpdate batch — no premature blank-ID POST), then
-                // pre-fill it with the copied values.
-                this._createNew(oData.parent_group_id_group_id || null);
-
-                var oNewCtx = this.getView().getBindingContext();
-                if (oNewCtx) {
-                    oNewCtx.setProperty("description", oData.description + " (Copy)");
-                    oNewCtx.setProperty("icon", oData.icon || "sap-icon://group");
-                    oNewCtx.setProperty("sequence", (oData.sequence || 0) + 1);
-                    oNewCtx.setProperty("active", false);
-                    if (oData.master_data_type_master_data_type_id) {
-                        oNewCtx.setProperty("master_data_type_master_data_type_id",
-                            oData.master_data_type_master_data_type_id);
-                    }
-                }
-
-                this.byId("selMasterDataType").setSelectedKey(oData.master_data_type_master_data_type_id || "");
-                this.byId("selParentGroup").setSelectedKey(oData.parent_group_id_group_id || "");
-                this._oViewModel.setProperty("/isDirty", true);
-
-                this._refreshHeader({
-                    group_id   : "",
-                    description: oData.description + " (Copy)",
-                    active     : false,
-                    parent_group_id_group_id: oData.parent_group_id_group_id
-                });
-
-                this.byId("detailTabs").setSelectedKey("general");
-                MessageToast.show("Group copied — enter a new Technical Name and press Save.");
-            }.bind(this));
         },
 
         // ── Navigation ───────────────────────────────────────────────

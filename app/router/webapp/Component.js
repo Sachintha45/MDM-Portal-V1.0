@@ -4,7 +4,10 @@ sap.ui.define([
     ,"mdm/portal/util/TruncationTooltip"
     ,"mdm/portal/util/ColumnResizing"
     ,"mdm/portal/util/TablePager"
-], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager) {
+    ,"mdm/portal/util/LeaveGuard"
+    ,"mdm/portal/util/CascadeFilters"
+    ,"mdm/portal/util/DropdownHeader"
+], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager, LeaveGuard, CascadeFilters, DropdownHeader) {
     "use strict";
 
     // Update groups used by each detail screen. A failed Save leaves the new
@@ -13,7 +16,6 @@ sap.ui.define([
     // leave the screen. Leaving a detail screen therefore discards whatever is
     // still pending in that screen's groups.
     var DETAIL_GROUPS = {
-        validationRuleDetail   : ["validationUpdate", "validationLinks"],
         valueTableDetail       : ["valueTableUpdate", "entryEdit"],
         fieldMasterDetail      : ["fieldMasterUpdate", "fieldUsageAssign"],
         accountGroupDetail     : ["accountGroupUpdate", "accountGroupFieldsCreate"],
@@ -31,6 +33,7 @@ sap.ui.define([
             UIComponent.prototype.init.apply(this, arguments);
             TruncationTooltip.install();
             ColumnResizing.install();
+            DropdownHeader.install();   // fixed title row in two-column dropdowns
             var oRouter = this.getRouter();
             var sPrev = null;
             oRouter.attachRouteMatched(function (oEvent) {
@@ -45,6 +48,10 @@ sap.ui.define([
                 sPrev = sName;
             }, this);
             TablePager.install(oRouter);
+            // ask before leaving a record that is being created / has unsaved changes
+            LeaveGuard.install(oRouter);
+            // header filters of the list pages narrow each other down
+            CascadeFilters.install(oRouter);
             oRouter.initialize();
         }
     });

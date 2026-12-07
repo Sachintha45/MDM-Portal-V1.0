@@ -120,7 +120,7 @@
                                                ${status} === 'POSTING_FAILED' ? 'Error' : 'None'}"/>
                                     <!-- Why S/4HANA rejected the posting — full text in a dialog -->
                                     <Link text="View error"
-                                          visible="{parts: ['status', 'posting_error'], formatter: '.formatPostingErrorVisible'}"
+                                          visible="{parts: [{path: 'status', targetType: 'any'}, {path: 'posting_error', targetType: 'any'}], formatter: '.formatPostingErrorVisible'}"
                                           tooltip="{posting_error}"
                                           press=".onPostingErrorPress"/>
                                 </VBox>
@@ -132,7 +132,7 @@
                                 <Button icon="{= ${status} === 'DRAFT' ? 'sap-icon://delete' : 'sap-icon://cancel'}"
                                         type="Transparent"
                                         tooltip="{= ${status} === 'DRAFT' ? 'Delete Draft' : 'Cancel Request'}"
-                                        visible="{= ${status} === 'DRAFT' || ${status} === 'IN_APPROVAL' || ${status} === 'SENT_BACK'}"
+                                        visible="{= ${path:'status', targetType:'any'} === 'DRAFT' || ${path:'status', targetType:'any'} === 'IN_APPROVAL' || ${path:'status', targetType:'any'} === 'SENT_BACK'}"
                                         press=".onDeleteRow"/>
                             </cells>
                         </ColumnListItem>

@@ -19,10 +19,10 @@
         <f:title>
             <f:DynamicPageTitle>
                 <f:heading>
-                    <Title text="Search Help - Maintain Search Helps" level="H2" wrapping="false"/>
+                    <Title text="Search Help - Maintain Search Help" level="H2" wrapping="false"/>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="Search Helps" level="H3" wrapping="false"/>
+                    <Title text="Search Help" level="H3" wrapping="false"/>
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
@@ -30,15 +30,14 @@
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
                         <Button id="downloadBtn" text="Download Search Helps" icon="sap-icon://download"
-                                tooltip="Download the selected search helps with their fields (all if none is selected)"
+                                tooltip="Download the upload template, or the data of the selected search helps with their fields (all if none is selected)"
                                 press=".onDownload">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
-                        <u:FileUploader id="listUploader" class="mdmUploadBtn" buttonOnly="true" buttonText="Upload Search Helps"
-                                        icon="sap-icon://upload" style="Default" fileType="xlsx,xls,csv" multiple="false"
-                                        sameFilenameAllowed="true" change=".onUploadFile">
-                            <u:layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></u:layoutData>
-                        </u:FileUploader>
+                        <Button id="listUploader" class="mdmUploadBtn" text="Upload Search Helps" icon="sap-icon://upload"
+                                tooltip="Choose Delta or Full Upload, then select the file" press=".onUploadPress">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
                     </OverflowToolbar>
                 </f:actions>
             </f:DynamicPageTitle>
@@ -62,6 +61,7 @@
                             <ComboBox id="filterVt" width="100%" showClearIcon="true" showSecondaryValues="true" filterSecondaryValues="true"
                                       selectionChange=".onFilterChange" change=".onFilterChange"
                                       items="{path: '/ValueTables', sorter: {path: 'value_table_id'}, parameters: {$select: 'value_table_id,description'}}">
+                                <customData><core:CustomData key="mdmHeads" value="Reference Data Table|Description"/></customData>
                                 <core:ListItem key="{value_table_id}" text="{value_table_id}" additionalText="{description}"/>
                             </ComboBox>
                         </VBox>
@@ -98,7 +98,7 @@
 
                     <headerToolbar>
                         <OverflowToolbar id="tableToolbar" style="Clear">
-                            <Title id="tableTitle" text="Search Helps" level="H3"/>
+                            <Title id="tableTitle" text="Search Help" level="H3"/>
                             <ToolbarSpacer/>
                             <Button id="bulkActivateBtn" text="Activate" icon="sap-icon://accept"
                                     type="Success" visible="false" press=".onBulkActive">

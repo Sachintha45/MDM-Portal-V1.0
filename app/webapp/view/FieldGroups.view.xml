@@ -22,7 +22,7 @@
 
                 <f:heading>
                     <VBox>
-                        <Title text="{i18n>fieldGroups.title}" level="H2" wrapping="false"/>
+                        <Title text="Section - Maintain Section" level="H2" wrapping="false"/>
                         <!-- <HBox class="sapUiTinyMarginTop">
                             <ObjectStatus id="countMain" text="{ui>/mainCount} main"
                                           state="Information" class="sapUiTinyMarginEnd"/>
@@ -33,7 +33,7 @@
                 </f:heading>
 
                 <f:snappedHeading>
-                    <Title text="{i18n>fieldGroups.title}" level="H3" wrapping="false"/>
+                    <Title text="Section" level="H3" wrapping="false"/>
                 </f:snappedHeading>
 
                 <f:actions>
@@ -47,24 +47,12 @@
                                 <SegmentedButtonItem key="MATERIAL" text="{i18n>toggle.material}"/>
                             </items>
                         </SegmentedButton>
-                        <ToolbarSeparator/>
-                        <Button id="exportBtn"
-                                text="{i18n>btn.export}"
-                                icon="sap-icon://download"
-                                type="Transparent"
-                                press=".onExport">
-                            <layoutData>
-                                <OverflowToolbarLayoutData priority="Low"/>
-                            </layoutData>
+                        <Button id="addGroupBtn" text="Create" icon="sap-icon://add" type="Emphasized" press=".onAdd">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
-                        <Button id="addGroupBtn"
-                                text="{i18n>fieldGroups.newGroup}"
-                                icon="sap-icon://add"
-                                type="Emphasized"
-                                press=".onAdd">
-                            <layoutData>
-                                <OverflowToolbarLayoutData priority="NeverOverflow"/>
-                            </layoutData>
+                        <Button id="exportBtn" text="Download Section" icon="sap-icon://download"
+                                tooltip="Download the sections" press=".onExport">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
                     </OverflowToolbar>
                 </f:actions>
@@ -126,35 +114,26 @@
 
         <!-- ── Table ─────────────────────────────────────────────── -->
         <f:content>
-            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
+            <ScrollContainer id="groupScroll" height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
                 <MessageStrip id="pageMessageStrip" text="" type="Information"
                               showCloseButton="true" visible="false"
                               class="sapUiSmallMarginBegin sapUiSmallMarginEnd sapUiSmallMarginTop"/>
 
                 <Table
                     id="groupTable"
-                    items="{
-                        path: '/FieldGroups',
-                        startIndex: 0,
-                        length: 10,
-                        parameters: {
-                            $count: true,
-                            $expand: 'master_data_type($select=master_data_type_id,description,object_class)',
-                            $select: 'group_id,technical_name,description,icon,sequence,active,master_data_type_master_data_type_id,parent_group_id_group_id,master_data_type',
-                            $orderby: 'sequence asc,group_id asc'
-                        }
-                    }"
+                    items="{tree>/rows}"
                     noDataText="No field groups found"
                     mode="MultiSelect"
                     fixedLayout="true"
                     alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"
                     selectionChange=".onSelectionChange"
+                    updateFinished=".onRowsUpdated"
                     class="sapMDMFormalTable">
 
                     <headerToolbar>
                         <OverflowToolbar id="tableToolbar" style="Clear">
-                            <Title id="tableTitle" text="{i18n>fieldGroups.title}" level="H3"/>
+                            <Title id="tableTitle" text="Section" level="H3"/>
                             <ToolbarSpacer/>
                             <Button id="bulkActivateBtn" text="{i18n>btn.activate}"
                                     icon="sap-icon://accept" type="Success"
@@ -182,8 +161,8 @@
                     </headerToolbar>
 
                     <columns>
-                        <Column id="colGroupId"    width="8rem"  vAlign="Middle" importance="High">
-                            <Label text="Field Group ID" design="Bold"/>
+                        <Column id="colGroupId"    width="14rem" vAlign="Middle" importance="High">
+                            <Label text="Section ID" design="Bold"/>
                         </Column>
                         <Column id="colTechnicalName" width="12rem" vAlign="Middle" importance="High">
                             <Label text="Technical Name" design="Bold"/>
@@ -191,44 +170,47 @@
                         <Column id="colDescription" width="auto" vAlign="Middle" importance="High">
                             <Label text="{i18n>col.description}" design="Bold"/>
                         </Column>
-                        <Column id="colType"       width="7rem"  vAlign="Middle" hAlign="Center" importance="High">
-                            <Label text="{i18n>col.type}" design="Bold"/>
+                        <Column id="colMdt"        width="11rem" vAlign="Middle" importance="High">
+                            <Label text="Master Data Type" design="Bold"/>
+                        </Column>
+                        <Column id="colType"       width="8rem"  vAlign="Middle" importance="High">
+                            <Label text="Section Type" design="Bold"/>
                         </Column>
                         <Column id="colParent"     width="7rem"  vAlign="Middle" importance="Medium">
                             <Label text="{i18n>filter.parentGroup}" design="Bold"/>
                         </Column>
-                        <Column id="colStatus"     width="5rem"  vAlign="Middle" hAlign="Center" importance="High">
+                        <Column id="colStatus"     width="6rem"  vAlign="Middle" importance="High">
                             <Label text="{i18n>lbl.status}" design="Bold"/>
                         </Column>
-                        <Column id="colActions"    width="3rem"  vAlign="Middle" hAlign="End" importance="High"/>
                     </columns>
 
                     <items>
                         <ColumnListItem type="Active" press=".onRowPress">
                             <cells>
 
-                                <Link text="{group_id}" press=".onGroupLinkPress" wrapping="false"/>
+                                <!-- tree: indent, expand / collapse arrow (main groups with sub groups), section id -->
+                                <HBox alignItems="Center" wrap="NoWrap">
+                                    <HBox width="{tree>indent}"/>
+                                    <core:Icon src="{= ${tree>expanded} ? 'sap-icon://navigation-down-arrow' : 'sap-icon://navigation-right-arrow'}"
+                                               visible="{tree>hasChildren}"
+                                               tooltip="{= ${tree>expanded} ? 'Collapse' : 'Expand'}"
+                                               useIconTooltip="false"
+                                               class="mdmTreeToggle sapUiTinyMarginEnd"
+                                               press=".onToggle"/>
+                                    <Link text="{tree>id}" press=".onGroupLinkPress" wrapping="false"/>
+                                </HBox>
 
-                                <Text text="{technical_name}" wrapping="false"/>
+                                <Text text="{tree>tech}" wrapping="false"/>
 
-                                <Text text="{description}" wrapping="false" maxLines="1"/>
+                                <Text text="{tree>desc}" wrapping="false" maxLines="1"/>
 
-                                <!-- Main Group chip vs Sub Group chip -->
-                                <ObjectStatus
-                                    text="{path: 'parent_group_id_group_id', formatter: '.formatTypeText'}"
-                                    state="{path: 'parent_group_id_group_id', formatter: '.formatTypeState'}"/>
+                                <Text text="{tree>mdtText}" wrapping="false"/>
 
-                                <Text text="{path: 'parent_group_id_group_id', formatter: '.formatParent'}"
-                                      wrapping="false"/>
+                                <Text text="{tree>typeText}" wrapping="false"/>
 
-                                <ObjectStatus
-                                    text="{path: 'active', formatter: '.formatActiveText'}"
-                                    state="{path: 'active', formatter: '.formatActiveState'}"/>
+                                <Text text="{tree>parentText}" wrapping="false"/>
 
-                                <Button icon="sap-icon://overflow"
-                                        type="Transparent"
-                                        tooltip="More actions"
-                                        press=".onRowMenuPress"/>
+                                <ObjectStatus text="{tree>statusText}" state="{tree>statusState}"/>
                             </cells>
                         </ColumnListItem>
                     </items>

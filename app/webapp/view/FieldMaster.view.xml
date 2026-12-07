@@ -16,7 +16,6 @@
     -->
     <f:DynamicPage
         id="fieldMasterPage"
-        showFooter="true"
         fitContent="true"
         toggleHeaderOnTitleClick="false" headerExpanded="true"
         preserveHeaderStateOnScroll="false"
@@ -323,32 +322,6 @@
                 </Table>
             </ScrollContainer>
         </f:content>
-
-        <!-- ── Pagination ─────────────────────────────────── -->
-        <f:footer>
-            <OverflowToolbar id="pagerBar" class="mdmPagerBar">
-                <Text text="{ui>/pageRange}"/>
-                <ToolbarSpacer/>
-                <Label text="Rows per page" labelFor="pageSizeSel"/>
-                <Select id="pageSizeSel" width="5rem" selectedKey="{ui>/pageSize}"
-                        change=".onPageSizeChange">
-                    <core:Item key="10" text="10"/>
-                    <core:Item key="25" text="25"/>
-                    <core:Item key="50" text="50"/>
-                    <core:Item key="100" text="100"/>
-                </Select>
-                <ToolbarSeparator/>
-                <Button icon="sap-icon://close-command-field" type="Transparent" tooltip="First page"
-                        enabled="{= ${ui>/page} > 1}" press=".onPageFirst"/>
-                <Button icon="sap-icon://navigation-left-arrow" type="Transparent" tooltip="Previous page"
-                        enabled="{= ${ui>/page} > 1}" press=".onPagePrev"/>
-                <Text text="Page {ui>/page} of {ui>/pages}" wrapping="false"/>
-                <Button icon="sap-icon://navigation-right-arrow" type="Transparent" tooltip="Next page"
-                        enabled="{= ${ui>/page} &lt; ${ui>/pages}}" press=".onPageNext"/>
-                <Button icon="sap-icon://open-command-field" type="Transparent" tooltip="Last page"
-                        enabled="{= ${ui>/page} &lt; ${ui>/pages}}" press=".onPageLast"/>
-            </OverflowToolbar>
-        </f:footer>
 
     </f:DynamicPage>
 

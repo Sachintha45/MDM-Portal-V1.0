@@ -3,6 +3,7 @@
     xmlns:mvc="sap.ui.core.mvc"
     xmlns="sap.m"
     xmlns:core="sap.ui.core"
+    xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     xmlns:u="sap.ui.unified"
     controllerName="mdm.portal.controller.SearchHelpDetail"
@@ -17,7 +18,7 @@
                         <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
                         <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
                             <Link text="Screen Setup" press=".onNavBack"/>
-                            <Link text="Search Helps"  press=".onNavBack"/>
+                            <Link text="Search Help"  press=".onNavBack"/>
                         </Breadcrumbs>
                     </contentLeft>
                 </Bar>
@@ -25,7 +26,7 @@
 
             <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
                 <HBox alignItems="Center">
-                    <core:Icon src="sap-icon://table-view" size="2rem" visible="false" color="Accent8" class="sapUiSmallMarginEnd"/>
+                    <core:Icon src="sap-icon://table-view" size="2rem" visible="false" class="sapUiSmallMarginEnd"/>
                     <Title id="pageTitle" text="{view>/title}" level="H2" wrapping="false"/>
                 </HBox>
             </VBox>
@@ -44,7 +45,7 @@
                                         <Input id="inId" value="{sh>/search_help_id}" placeholder="Generated on save" editable="false"/>
                                     </VBox>
                                     <VBox>
-                                        <Label text="Description" labelFor="inDescription"/>
+                                        <Label text="Description" required="true" labelFor="inDescription"/>
                                         <Input id="inDescription" value="{sh>/description}" placeholder="e.g. Division by sales area"
                                                maxLength="100" editable="{view>/editMode}" liveChange=".onChanged"/>
                                     </VBox>
@@ -55,8 +56,9 @@
                                         <ComboBox id="selVt" selectedKey="{sh>/value_table}" width="100%"
                                                   showSecondaryValues="true" visible="{view>/editMode}" filterSecondaryValues="true"
                                                   placeholder="Select the value table to read"
-                                                  selectionChange=".onValueTableChange"
+                                                  selectionChange=".onValueTableChange" change=".onValueTableChange"
                                                   items="{path: 'vt>/items'}">
+                                            <customData><core:CustomData key="mdmHeads" value="Reference Data Table|Description"/></customData>
                                             <core:ListItem key="{vt>value_table_id}" text="{vt>value_table_id}" additionalText="{vt>description}"/>
                                         </ComboBox>
                                     </VBox>
@@ -84,7 +86,7 @@
                                     <Column><Label text="Description" design="Bold"/></Column>
                                     <Column width="6rem"><Label text="Import" design="Bold"/></Column>
                                     <Column width="6rem"><Label text="Export" design="Bold"/></Column>
-                                    <Column width="16rem"><Label text="Ref screen field" design="Bold"/></Column>
+                                    <Column width="20rem"><Label text="Ref screen field" design="Bold" required="true"/></Column>
                                 </columns>
                                 <items>
                                     <ColumnListItem vAlign="Middle">
@@ -93,7 +95,21 @@
                                             <Text text="{sh>description}" wrapping="false"/>
                                             <CheckBox selected="{sh>is_import}" editable="{view>/editMode}" select=".onChanged"/>
                                             <CheckBox selected="{sh>is_export}" editable="{view>/editMode}" select=".onChanged"/>
-                                            <Text text="{path: 'sh>ref_field', formatter: '.refText'}" wrapping="false"/>
+                                            <HBox>
+                                                <Text text="{path: 'sh>ref_field', formatter: '.refText'}" wrapping="false"
+                                                      visible="{= !${view>/editMode} }"/>
+                                                <ComboBox visible="{view>/editMode}" width="100%"
+                                                        selectedKey="{sh>ref_field}" selectionChange=".onChanged"
+                                                        showSecondaryValues="true" filterSecondaryValues="true"
+                                                        valueState="{= ${view>/editMode} &amp;&amp; !${sh>ref_field} ? 'Error' : 'None' }"
+                                                        valueStateText="Reference screen field is mandatory."
+                                                        placeholder="Select the screen field"
+                                                        items="{path: 'fieldList>/items', templateShareable: true}">
+                                                    <customData><core:CustomData key="mdmHeads" value="Technical Name|Description · Field ID"/></customData>
+                                                    <core:ListItem key="{fieldList>field_id}" text="{fieldList>technical_name}"
+                                                                   additionalText="{fieldList>description} · {fieldList>field_id}"/>
+                                                </ComboBox>
+                                            </HBox>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
@@ -105,8 +121,8 @@
                     </IconTabFilter>
 
                     <!-- TAB 2 - Usage -->
-                    <IconTabFilter id="tabUsage" text="Usage" key="usage" count="{view>/usageCount}">
-<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Usage" level="H4"/></Toolbar></headerToolbar><content>
+                    <IconTabFilter id="tabUsage" text="Assigned Fields" key="usage" count="{view>/usageCount}">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Assigned Fields" level="H4"/></Toolbar></headerToolbar><content>
                         <Table id="usageTable" class="sapMDMFormalTable" noDataText="Not used by any screen field yet."
                                fixedLayout="true" alternateRowColors="true" items="{usage>/items}">
                             <columns>
@@ -128,6 +144,35 @@
                         </Table>
                     </content></Panel>
 </IconTabFilter>
+
+                    <!-- Change History: created / last changed (same on every detail page) -->
+                    <IconTabFilter text="Change History" key="history">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change History" level="H4"/></Toolbar></headerToolbar><content>
+                        <Table id="historyTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No changes recorded yet." fixedLayout="true"
+                               alternateRowColors="true" items="{history>/items}">
+                            <columns>
+                                <Column width="11rem"><Label text="Date / Time" design="Bold"/></Column>
+                                <Column width="9rem"><Label text="User" design="Bold"/></Column>
+                                <Column width="6rem"><Label text="Action" design="Bold"/></Column>
+                                <Column width="14rem"><Label text="Changed Field" design="Bold"/></Column>
+                                <Column><Label text="Old Value" design="Bold"/></Column>
+                                <Column><Label text="New Value" design="Bold"/></Column>
+                            </columns>
+                            <items>
+                                <ColumnListItem>
+                                    <cells>
+                                        <Text text="{= ${history>first} ? ${history>on} : '' }" wrapping="false"/>
+                                        <Text text="{= ${history>first} ? ${history>by} : '' }" wrapping="false"/>
+                                        <ObjectStatus text="{= ${history>first} ? ${history>action} : '' }" state="{history>state}"/>
+                                        <Text text="{history>param}" class="mdmBoldText"/>
+                                        <Text text="{history>oldv}" maxLines="3"/>
+                                        <Text text="{history>newv}" maxLines="3"/>
+                                    </cells>
+                                </ColumnListItem>
+                            </items>
+                        </Table>
+                    </content></Panel>
+                    </IconTabFilter>
 
                 </items>
             </IconTabBar>

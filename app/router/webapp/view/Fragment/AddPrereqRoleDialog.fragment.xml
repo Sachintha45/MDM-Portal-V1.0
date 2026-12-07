@@ -21,6 +21,7 @@
                              class="sapUiTinyMarginBottom"/>
 
                 <Table id="dlgRolesTable"
+                   class="sapMDMFormalTable mdmCompactRows"
                        mode="MultiSelect"
                        growing="true" growingThreshold="100"
                        noDataText="No selectable roles found"

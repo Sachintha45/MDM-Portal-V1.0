@@ -201,21 +201,33 @@ sap.ui.define([
         onAdd: function () { this.getOwnerComponent().getRouter().navTo("valueTableDetail", { valueTableId: "NEW" }); },
 
         onDownloadTemplate: function () { ValueTableIO.downloadCombinedTemplate(); },
+        // Download: first Template or Data is chosen
         onDownload: function () {
-            var aIds = this.byId("valueTable").getSelectedContexts().map(function (c) { return c.getProperty("value_table_id"); });
-            this.getView().setBusy(true);
-            ValueTableIO.downloadCombined(this.getOwnerComponent().getModel(), aIds)
-                .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
-                .then(function () { this.getView().setBusy(false); }.bind(this));
+            ValueTableIO.askDownloadType("Download Reference Data",
+                "The selected reference data tables with their values (all if none is selected), in the upload layout.",
+                function (bFormat) {
+                    var aIds = this.byId("valueTable").getSelectedContexts().map(function (c) { return c.getProperty("value_table_id"); });
+                    this.getView().setBusy(true);
+                    (bFormat ? ValueTableIO.downloadCombinedFormat() : ValueTableIO.downloadCombined(this.getOwnerComponent().getModel(), aIds))
+                        .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
+                        .then(function () { this.getView().setBusy(false); }.bind(this));
+                }.bind(this));
         },
 
         // ── Upload Value Tables (header level) ───
-        onUploadFile: function (oEvent) {
-            var oUploader = oEvent.getSource();
-            var oFile = (oEvent.getParameter("files") || [])[0];
-            if (!oFile) { return; }
+        // Upload: first Delta or Full is chosen, then the file dialog opens
+        onUploadPress: function () {
+            ValueTableIO.askUploadType("Upload Reference Data",
+                "Delta: Adds new tables and values and updates existing ones. Nothing is deleted.",
+                "Full: The existing entries of the tables in the file are deleted and replaced by the file.",
+                function (bFullChoice) {
+                    ValueTableIO.pickFile(function (oFile) { this._uploadFile(oFile, bFullChoice); }.bind(this));
+                }.bind(this));
+        },
+        _uploadFile: function (oFile, bFullChoice) {
+            var oUploader = { clear: function () {} };
             ValueTableIO.parseCombinedFile(oFile).then(function (aRows) {
-                ValueTableIO.confirmCombinedUpload(aRows, function (bFull) {
+                ValueTableIO.confirmCombinedUpload(aRows, bFullChoice, function (bFull) {
                     this.getView().setBusy(true);
                     ValueTableIO.uploadCombined(this.getOwnerComponent().getModel(), aRows, function (iDone, iAll) {
                         this.getView().setBusyIndicatorDelay(0);

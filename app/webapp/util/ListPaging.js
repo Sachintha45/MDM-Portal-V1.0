@@ -1,7 +1,6 @@
 sap.ui.define([
-    "sap/m/OverflowToolbar", "sap/m/ToolbarSpacer", "sap/m/ToolbarSeparator",
-    "sap/m/Text", "sap/m/Label", "sap/m/Select", "sap/m/Button", "sap/ui/core/Item"
-], function (OverflowToolbar, ToolbarSpacer, ToolbarSeparator, Text, Label, Select, Button, Item) {
+    "mdm/portal/util/PagerBar"
+], function (PagerBar) {
     "use strict";
 
     /**
@@ -15,8 +14,6 @@ sap.ui.define([
      *
      * Filtering the list (binding.filter) goes back to page 1 automatically.
      */
-    var SIZES = ["10", "25", "50", "100"];
-
     function Pager(oController, sTableId) {
         this._c = oController;
         this._sTableId = sTableId;
@@ -38,29 +35,14 @@ sap.ui.define([
 
     Pager.prototype._build = function () {
         var that = this;
-        this._oRange = new Text({ text: "" });
-        this._oSize = new Select({
-            width: "5rem", selectedKey: String(this._iSize),
-            items: SIZES.map(function (n) { return new Item({ key: n, text: n }); }),
-            change: function () {
-                that._iSize = parseInt(that._oSize.getSelectedKey(), 10) || 10;
-                that._iPage = 1;
-                that._load();
+        this._pb = PagerBar.create({
+            size: this._iSize,
+            onSize: function (n) { that._iSize = n; that._iPage = 1; that._load(); },
+            onGo: function (w) {
+                that.go(w === "first" ? 1 : w === "prev" ? that._iPage - 1 : w === "next" ? that._iPage + 1 : that._iPages);
             }
         });
-        this._oFirst = new Button({ icon: "sap-icon://close-command-field", type: "Transparent", tooltip: "First page", press: function () { that.go(1); } });
-        this._oPrev  = new Button({ icon: "sap-icon://navigation-left-arrow", type: "Transparent", tooltip: "Previous page", press: function () { that.go(that._iPage - 1); } });
-        this._oPageTxt = new Text({ text: "Page 1 of 1", wrapping: false });
-        this._oNext  = new Button({ icon: "sap-icon://navigation-right-arrow", type: "Transparent", tooltip: "Next page", press: function () { that.go(that._iPage + 1); } });
-        this._oLast  = new Button({ icon: "sap-icon://open-command-field", type: "Transparent", tooltip: "Last page", press: function () { that.go(that._iPages); } });
-        this._oBar = new OverflowToolbar({
-            content: [
-                this._oRange, new ToolbarSpacer(),
-                new Label({ text: "Rows per page" }), this._oSize,
-                new ToolbarSeparator(),
-                this._oFirst, this._oPrev, this._oPageTxt, this._oNext, this._oLast
-            ]
-        }).addStyleClass("mdmPagerBar");
+        this._oBar = this._pb.control;
         this._apply();
         this._sync();
         // the bar is the bottom row of the table card itself (inside the scroll container, under the table)
@@ -112,14 +94,7 @@ sap.ui.define([
     };
 
     Pager.prototype._sync = function () {
-        var iFrom = this._iTotal ? (this._iPage - 1) * this._iSize + 1 : 0;
-        var iTo = Math.min(this._iPage * this._iSize, this._iTotal);
-        this._oRange.setText(iFrom + "–" + iTo + " of " + this._iTotal);
-        this._oPageTxt.setText("Page " + this._iPage + " of " + this._iPages);
-        this._oFirst.setEnabled(this._iPage > 1);
-        this._oPrev.setEnabled(this._iPage > 1);
-        this._oNext.setEnabled(this._iPage < this._iPages);
-        this._oLast.setEnabled(this._iPage < this._iPages);
+        this._pb.setState({ page: this._iPage, pages: this._iPages, size: this._iSize, total: this._iTotal });
     };
 
     // the total comes from the list's own $count

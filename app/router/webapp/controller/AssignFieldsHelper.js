@@ -165,6 +165,7 @@ sap.ui.define([
                 var aStaged = aSelected.map(function (oCtxData) {
                     var oRow = {
                         field_id    : oCtxData.field_id,
+                        technical_name: oCtxData.technical_name,
                         description : oCtxData.description,
                         data_type   : oCtxData.data_type,
                         display_type: oCtxData.display_type,

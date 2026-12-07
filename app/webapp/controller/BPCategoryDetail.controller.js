@@ -139,12 +139,13 @@ sap.ui.define([
             oModel.bindList("/BPCategoryFields", null, [new Sorter("sequence")], [
                 new Filter("category_category_id", FilterOperator.EQ, sCat)
             ], {
-                $expand: "field($select=field_id,description,data_type,main_group_group_id,sub_group_group_id)",
+                $expand: "field($select=field_id,technical_name,description,data_type,main_group_group_id,sub_group_group_id)",
                 $select: "category_category_id,field_field_id,field_status,sequence,multiple_values"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var aItems = aCtx.map(function (c) {
                     return {
                         field_id       : c.getProperty("field_field_id"),
+                        technical_name : c.getProperty("field/technical_name") || "",
                         description    : c.getProperty("field/description") || "",
                         data_type      : c.getProperty("field/data_type") || "",
                         main_group     : c.getProperty("field/main_group_group_id") || "\u2014",
@@ -246,10 +247,6 @@ sap.ui.define([
                 showMultipleValues: true,
                 onDone            : this._loadFields.bind(this)
             });
-        },
-        onFieldLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assigned").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId.toLowerCase()) });
         },
 
         onAssignField: function () {

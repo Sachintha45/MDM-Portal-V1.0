@@ -11,23 +11,15 @@ build-parameters:
   before-all:
     - builder: custom
       commands:
-        # Deploy code only: stash seed CSVs so cds build emits no hdbtabledata. Restored in after-all.
-        - node -e "const fs=require('fs'),os=require('os'),p=require('path');const s=p.join(os.tmpdir(),'mdm-seed-stash');fs.rmSync(s,{recursive:true,force:true});fs.mkdirSync(s,{recursive:true});for(const f of fs.readdirSync('db/data')){if(f.endsWith('.csv'))fs.renameSync(p.join('db/data',f),p.join(s,f))}"
         - npm ci
         - npx cds build --production
         # Fix start command — use cds-serve (available in @sap/cds runtime)
         - node -e "const fs=require('fs');let p=JSON.parse(fs.readFileSync('gen/srv/package.json','utf8'));delete p.main;p.scripts.start='cds-serve';fs.writeFileSync('gen/srv/package.json',JSON.stringify(p,null,2))"
         # Remove server.js — cds-serve handles bootstrapping
-        # Portable replacement for `rm -f` (works on Windows too)
-        - node -e "require('fs').rmSync('gen/srv/srv/server.js',{force:true})"
-        # Pre-copy UI5 webapp into approuter
-        - node -e "const fs=require('fs'),p=require('path');function cp(src,dst){const st=fs.statSync(src);if(st.isDirectory()){fs.mkdirSync(dst,{recursive:true});fs.readdirSync(src).forEach(f=>cp(p.join(src,f),p.join(dst,f)))}else{fs.copyFileSync(src,dst)}};cp('app/webapp','app/router/webapp');cp('app/router/index.html','app/router/webapp/index.html')"
-
-  after-all:
-    - builder: custom
-      commands:
-        # Restore the seed CSVs — the working tree must look untouched after a build
-        - node -e "const fs=require('fs'),os=require('os'),p=require('path');const s=p.join(os.tmpdir(),'mdm-seed-stash');if(fs.existsSync(s)){for(const f of fs.readdirSync(s))fs.renameSync(p.join(s,f),p.join('db/data',f));fs.rmSync(s,{recursive:true,force:true})}"
+        - rm -f gen/srv/srv/server.js
+        # Pre-copy UI5 webapp into approuter (clear the old copy first so
+        # files deleted from app/webapp don't linger in the deployed app)
+        - node -e "const fs=require('fs'),p=require('path');fs.rmSync('app/router/webapp',{recursive:true,force:true});function cp(src,dst){const st=fs.statSync(src);if(st.isDirectory()){fs.mkdirSync(dst,{recursive:true});fs.readdirSync(src).forEach(f=>cp(p.join(src,f),p.join(dst,f)))}else{fs.copyFileSync(src,dst)}};cp('app/webapp','app/router/webapp');cp('app/router/index.html','app/router/webapp/index.html')"
 
 modules:
   # ── CAP Service Module ────────────────────────────────────────────

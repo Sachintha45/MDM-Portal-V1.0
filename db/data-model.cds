@@ -1,5 +1,5 @@
 namespace mdm.portal;
-using { managed } from '@sap/cds/common';
+using { managed, cuid } from '@sap/cds/common';
 using { mdm.portal } from '../db/data-model';
 
 
@@ -59,6 +59,8 @@ type DataType               : String(20) @assert.range enum { STRING; INTEGER; D
 type FieldStatus            : String(10) @assert.range enum { REQUIRED; OPTIONAL; SUPPRESS; };
 type ActiveStatus           : String(10) @assert.range enum { ACTIVE; INACTIVE; };
 type TriggerOn              : String(10) @assert.range enum { FIELD; SAVE; };
+type ValidationMode         : String(10) @assert.range enum { RULE; SAP; };
+type MessageType            : String(15) @assert.range enum { INFORMATION; WARNING; ERROR; };
 type AccountType            : String(10) @assert.range enum { CUSTOMER; VENDOR; };
 type AccountScope           : String(10) @assert.range enum { CUSTOMER; VENDOR; BOTH; };
 type AssignmentMode         : String(10) @assert.range enum { INTERNAL; EXTERNAL; };
@@ -186,18 +188,60 @@ entity FieldMaster : managed {
         master_data_type : Association to MasterDataType;  // chosen when the field is created, not changeable
         description     : String(100)  not null;
         data_type       : DataType     not null;
-        length          : Integer;
+        length          : Integer;                // Max Length (required on the screen)
+        min_length      : Integer;                // Min Length (optional, <= length)
         decimals        : Integer;
         main_group      : Association to FieldGroup;
         sub_group       : Association to FieldGroup;
         search_help     : Association to SearchHelp;
         display_type    : DisplayType  not null;
         validation      : Association to ValidationRule;
+        // Validation tab (Field Validation Setup spec): Input fields choose Rule or SAP;
+        // trigger / message type / message are kept on the field itself.
+        validation_mode    : ValidationMode default 'RULE';
+        validation_trigger : TriggerOn      default 'FIELD';
+        message_type       : MessageType    default 'ERROR';
+        message_text       : String(200);
+        // SAP Level Validation: the value is checked in SAP by the chosen Check ID
+        sap_validation     : Boolean        not null default false;
+        sap_check_id       : String(30);
         source_table    : String(40);
         source_field    : String(40);
         active          : Boolean      not null default true;
         grid            : Boolean      not null default false;
         grid_columns    : Composition of many GridColumn on grid_columns.field_field_id = $self.field_id;
+}
+
+// SAP Level Validation — the portal's MAPPING for one SAP check (guide v2,
+// DataCheckMapping): which screen field supplies each input slot Param1–Param5.
+// The checks and the names of their slots are owned by SAP and read live from
+// ZMDM_VALIDATION_SRV/CheckRegistrySet (service entity SapCheckRegistry).
+// The value checked (FieldValue) is the field that carries the Check ID
+// (FieldMaster.sap_check_id); its messages are shown on that field (FieldRef).
+// e.g. BP_SALES_AREA: value = Division, Param1 (VKORG) -> BPF087, Param2 (VTWEG) -> BPF088
+entity SapCheck : managed {
+    key check_id     : String(30);                    // CheckRegistrySet.CheckId
+        param1_field : Association to FieldMaster;    // screen field for registry Param1
+        param2_field : Association to FieldMaster;
+        param3_field : Association to FieldMaster;
+        param4_field : Association to FieldMaster;
+        param5_field : Association to FieldMaster;
+}
+
+// Every SAP validation response, kept against the portal request number: SAP keeps
+// no log of these calls. One row per check sent.
+entity SapCheckResult : cuid, managed {
+    request_id  : String(40);     // RequestId sent (CR number, or NEW-... before the first save)
+    moment      : String(20);     // SUBMIT | FINAL_APPROVAL
+    check_id    : String(30);
+    field_ref   : String(60);     // <role>.<field id>[#instance]
+    field_value : String(255);
+    params      : String(1000);   // Param1–Param5 sent, as JSON
+    status      : String(2);      // OK | W | E | T
+    msg_class   : String(20);
+    msg_no      : String(3);
+    message     : String(500);
+    mock        : Boolean default false;   // answered by the local mock, not SAP
 }
 
 // Values offered by a field whose display_type is DROPDOWN.

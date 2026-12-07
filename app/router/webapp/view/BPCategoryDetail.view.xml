@@ -7,7 +7,7 @@
     controllerName="mdm.portal.controller.BPCategoryDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
         <content>
             <VBox>
                 <Bar class="sapMPageHeader">
@@ -53,17 +53,12 @@
                                                maxLength="100" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
-                                        <Label text="Icon" labelFor="inIcon"/>
-                                        <Input id="inIcon" value="{icon}" placeholder="e.g. sap-icon://person-placeholder"
-                                               editable="{view>/editMode}" maxLength="40" liveChange=".onFieldChange"/>
-                                    </VBox>
-                                    <VBox>
                                         <Label text="Active" labelFor="swActive"/>
                                         <Switch id="swActive" state="{active}" enabled="{view>/editMode}"
                                                 customTextOn="Yes" customTextOff="No"
                                                 change=".onFieldChange"/>
                                     </VBox>
-                                    <VBox class="sapUiSmallMarginTop">
+                                    <VBox>
                                         <Label text="Applicable To" labelFor="inApplicable"/>
                                         <Input id="inApplicable" value="Customer · Vendor · Both" editable="false"/>
                                       
@@ -86,24 +81,24 @@
                                 <Button text="Assign Field" icon="sap-icon://add" type="Transparent"
                                         press=".onAssignField" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
-                            <Table id="fieldsTable" noDataText="No fields assigned to this category yet."
+                            <Table id="fieldsTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No fields assigned to this category yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{assigned>/items}">
                                 <columns>
-                                    <Column width="7rem"><Label text="Field Name" design="Bold"/></Column>
+                                    <Column width="11rem"><Label text="Technical Name" design="Bold"/></Column>
                                     <Column><Label text="Description" design="Bold"/></Column>
                                     <Column width="7rem"><Label text="Main Group" design="Bold"/></Column>
                                     <Column width="7rem"><Label text="Sub Group" design="Bold"/></Column>
                                     <Column width="6rem"><Label text="Data Type" design="Bold"/></Column>
                                     <Column width="6rem" hAlign="Center"><Label text="Field Status" design="Bold"/></Column>
-                                    <Column width="7rem" hAlign="Center"><Label text="Is Multiple Value" design="Bold"/></Column>
-                                    <Column width="4rem" hAlign="End"><Label text="Seq" design="Bold"/></Column>
+                                    <Column width="7rem" hAlign="Center" visible="false"><Label text="Is Multiple Value" design="Bold"/></Column>
+                                    <Column width="4rem" hAlign="End" visible="false"><Label text="Seq" design="Bold"/></Column>
                                     <Column width="3rem" hAlign="End" visible="{view>/editMode}"/>
                                 </columns>
                                 <items>
                                     <ColumnListItem type="Active" press=".onFieldRowPress">
                                         <cells>
-                                            <Link text="{assigned>field_id}" press=".onFieldLinkPress" wrapping="false"/>
+                                            <Text text="{= ${assigned>technical_name} || ${assigned>field_id} }" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{assigned>description}" wrapping="false"/>
                                             <Text text="{assigned>main_group}" wrapping="false"/>
                                             <Text text="{assigned>sub_group}" wrapping="false"/>
@@ -130,7 +125,7 @@
                     </IconTabFilter>
 
                     <!-- TAB 3 - Change Log -->
-                                        <IconTabFilter text="Change Log" key="changelog">
+                                        <IconTabFilter text="Change History" key="changelog">
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Record Information" level="H5"/></Toolbar></headerToolbar><content>

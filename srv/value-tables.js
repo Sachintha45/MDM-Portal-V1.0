@@ -22,6 +22,37 @@ const clean = (v, n) => {
 };
 const techNames = (vt) => FIELDS.map((f, i) => vt['field' + (i + 1) + '_tech_name']);
 const techCount = (vt) => techNames(vt).filter(Boolean).length;
+
+// ── Change History (AuditLog) ─────────────────────────────────────────
+// Written in the request's own transaction, so a change that is rolled back leaves no log row.
+// Keys of before/after are the readable names shown on the Change History tab.
+const audit = async (tx, req, name, key, action, before, after) => {
+    try {
+        await tx.run(INSERT.into('mdm.portal.AuditLog').entries({
+            audit_id: cds.utils.uuid(), entity_name: name, entity_key: key, action,
+            actor: (req.user && req.user.id) || 'system', acted_at: new Date(),
+            before_value: before ? JSON.stringify(before) : null,
+            after_value: after ? JSON.stringify(after) : null
+        }));
+    } catch (e) { console.error(`[audit] ${name} ${key}:`, e.message); }
+};
+// "1000 / 10 / 00": the key fields of a value, for the log
+const valueKey = (e) => FIELDS.map(f => e[f]).filter(v => v !== null && v !== undefined && v !== '').join(' / ') || '(empty key)';
+// search help header and fields as one flat object
+async function shSnapshot(tx, id) {
+    const h = await tx.run(SELECT.one.from(T.SH).where({ search_help_id: id }));
+    if (!h) { return null; }
+    const o = { 'Description': h.description, 'Reference Data Table': h.value_table_value_table_id, 'Active': h.is_active !== false };
+    const aF = await tx.run(SELECT.from(T.SHF).where({ search_help_search_help_id: id }).orderBy('position'));
+    aF.forEach(f => {
+        const p = `Field ${f.position} (${f.technical_name})`;
+        o[`${p} Description`] = f.description;
+        o[`${p} Import`] = !!f.is_import;
+        o[`${p} Export`] = !!f.is_export;
+        o[`${p} Ref Screen Field`] = f.ref_field_field_id;
+    });
+    return o;
+}
 const lim = [40, 40, 40, 40, 40];
 
 // One-time rename of value table IDs (VH### / VT###) -> RD#### (value table, its values and the search helps that use it).
@@ -246,16 +277,32 @@ module.exports = function registerValueTables(srv) {
         if (err) { return req.reject(/already exists/.test(err) || /read-only/.test(err) ? 409 : 400, err); }
         if (o.ID) {
             const id = o.ID; delete o.ID;
+            const cur = await tx.run(SELECT.one.from(T.VE).where({ ID: id }));
             await tx.run(UPDATE(T.VE).set(o).where({ ID: id }));
+            if (cur) {
+                const kb = valueKey(cur), ka = valueKey(o);
+                await audit(tx, req, 'ValueTable', cur.value_table_value_table_id, 'UPDATE',
+                    { [`Value ${kb}`]: cur.text || '', [`Value ${kb} Active`]: cur.is_active !== false },
+                    { [`Value ${ka}`]: o.text || '', [`Value ${ka} Active`]: o.is_active !== false });
+            }
             return { ID: id };
         }
         o.ID = cds.utils.uuid(); o.value_table_value_table_id = d.value_table;
         await tx.run(INSERT.into(T.VE).entries(o));
+        await audit(tx, req, 'ValueTable', d.value_table, 'UPDATE', null, { [`Value ${valueKey(o)} added`]: o.text || '(no text)' });
         return { ID: o.ID };
     });
     srv.before('DELETE', 'ValueTableEntries', async (req) => {
         const { vt } = await entryContext(req, { ID: req.data.ID });
         if (vt && vt.source === 'SAP') { return req.reject(409, `Value table ${vt.value_table_id} is loaded from SAP and is read-only.`); }
+        try {
+            const tx = cds.tx(req);
+            const cur = await tx.run(SELECT.one.from(T.VE).where({ ID: req.data.ID }));
+            if (cur) {
+                await audit(tx, req, 'ValueTable', cur.value_table_value_table_id, 'UPDATE',
+                    { [`Value ${valueKey(cur)} removed`]: cur.text || '(no text)' }, null);
+            }
+        } catch (e) { /* the delete itself goes on */ }
     });
 
     // ── Upload (file rows -> entries) ──────────────────────────────────
@@ -490,6 +537,7 @@ module.exports = function registerValueTables(srv) {
             const cur = await tx.run(SELECT.from(T.VE).where({ value_table_value_table_id: id }));
             const mCur = {}; cur.forEach(c => { mCur[keyOf(vt, c)] = c; });
             const aNew = []; const touched = new Set();
+            const n0 = { c: created, u: updated, d: deactivated };
             for (const e of byVt[id]) {
                 const c = mCur[keyOf(vt, e)];
                 if (c) {
@@ -509,6 +557,10 @@ module.exports = function registerValueTables(srv) {
                 deactivated += aGone.length;
             }
             await tx.run(UPDATE(T.VT).set({ last_loaded_at: now }).where({ value_table_id: id }));
+            await audit(tx, req, 'ValueTable', id, 'UPDATE', null, {
+                [`Values uploaded (${mode === 'FULL' ? 'Full' : 'Delta'})`]:
+                    `${created - n0.c} created, ${updated - n0.u} updated${mode === 'FULL' ? `, ${deactivated - n0.d} deactivated` : ''}`
+            });
         }
         return { success: true, message: `${created} created, ${updated} updated${mode === 'FULL' ? `, ${deactivated} deactivated` : ''}.`, created, updated, deactivated, errors: [] };
     });
@@ -544,8 +596,8 @@ module.exports = function registerValueTables(srv) {
             };
             if (!row.description) { return bad(`Description is mandatory for Field ${i + 1} (${names[i]}).`); }
             if (row.description.length > 40) { return bad(`Description of Field ${i + 1} is longer than 40 characters.`); }
-            if (row.ref_field_field_id && !okRef.has(row.ref_field_field_id)) { return bad(`Reference screen field ${row.ref_field_field_id} does not exist.`); }
-            if (!row.is_import && !row.is_export) { row.ref_field_field_id = null; }   // display column only
+            if (!row.ref_field_field_id) { return bad(`Reference screen field is mandatory for Field ${i + 1} (${names[i]}).`); }
+            if (!okRef.has(row.ref_field_field_id)) { return bad(`Reference screen field ${row.ref_field_field_id} does not exist.`); }
             if (row.is_export) { exports++; }
             rowsOut.push(row);
         }
@@ -553,6 +605,7 @@ module.exports = function registerValueTables(srv) {
 
         let id = clean(d.search_help_id);
         const isActive = d.is_active === undefined || d.is_active === null ? true : !!d.is_active;
+        const shBefore = id ? await shSnapshot(tx, id) : null;
         if (id) {
             const cur = await tx.run(SELECT.one.from(T.SH).where({ search_help_id: id }));
             if (!cur) { return req.reject(404, `Search help ${id} does not exist.`); }
@@ -565,6 +618,7 @@ module.exports = function registerValueTables(srv) {
             await tx.run(INSERT.into(T.SH).entries({ search_help_id: id, description: desc, value_table_value_table_id: vt.value_table_id, max_results: maxRes, is_active: isActive }));
         }
         await tx.run(INSERT.into(T.SHF).entries(rowsOut.map(r => Object.assign({ search_help_search_help_id: id }, r))));
+        await audit(tx, req, 'SearchHelp', id, shBefore ? 'UPDATE' : 'CREATE', shBefore, await shSnapshot(tx, id));
         return { search_help_id: id };
     });
 
@@ -668,10 +722,10 @@ module.exports = function registerValueTables(srv) {
                             let hit = [];
                             for (const t of tiers) { hit = screenFields.filter(t); if (hit.length) { break; } }
                             if (hit.length === 1) { row.ref_field_field_id = hit[0].field_id; }
-                            else if (!hit.length) { warns.push({ row: i + 1, message: `Reference screen field ${ref} does not exist; ${names[k]} was saved without a reference.` }); }
+                            else if (!hit.length) { gerr(i, `Reference screen field ${ref} does not exist (${names[k]}).`); }
                             else { gerr(i, `Reference screen field ${ref} is not unique (${hit.map(f => f.field_id).join(', ')}); use the Field ID.`); }
                         }
-                        if (!row.is_import && !row.is_export) { row.ref_field_field_id = null; }
+                        if (!ref) { gerr(i, `Reference screen field is mandatory for ${names[k]}.`); }
                         if (row.is_export) { exports++; }
                         rowsOut.push(row);
                     }

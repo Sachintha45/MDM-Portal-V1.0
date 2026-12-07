@@ -271,17 +271,29 @@ sap.ui.define([
             if (this._pGroupParents) { return this._pGroupParents; }
             var oModel = this.getOwnerComponent().getModel();
             this._pGroupParents = oModel.bindList("/FieldGroups", null, null, null, {
-                $select: "group_id,parent_group_id_group_id"
+                $select: "group_id,parent_group_id_group_id,description"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var oParentOf = {};
+                this._mGroupDesc = {};
                 aCtx.forEach(function (c) {
-                    oParentOf[c.getProperty("group_id")] = c.getProperty("parent_group_id_group_id") || null;
-                });
+                    var sId = c.getProperty("group_id");
+                    oParentOf[sId] = c.getProperty("parent_group_id_group_id") || null;
+                    this._mGroupDesc[sId] = c.getProperty("description") || "";
+                }.bind(this));
                 return oParentOf;
-            }).catch(function () {
+            }.bind(this)).catch(function () {
                 return {}; // fall back to whatever's stored on the field if this fails
             });
             return this._pGroupParents;
+        },
+        // Group (section) description for display, falling back to its ID.
+        _groupText: function (sGroupId) {
+            return (this._mGroupDesc && this._mGroupDesc[sGroupId]) || sGroupId || "";
+        },
+        // "Main ▸ Sub" display text using section descriptions.
+        _groupPath: function (sMain, sSub) {
+            return this._groupText(sMain) +
+                (sSub && sSub !== sMain ? " ▸ " + this._groupText(sSub) : "");
         },
         _findRootGroup: function (sGroupId, oParentOf) {
             var sCurrent = sGroupId;
@@ -329,7 +341,7 @@ sap.ui.define([
                     ],
                     [new Filter("role_role_id", FilterOperator.EQ, sRole)],
                     {
-                        $expand: "field($select=field_id,description,data_type,main_group_group_id,sub_group_group_id)",
+                        $expand: "field($select=field_id,technical_name,description,data_type,main_group_group_id,sub_group_group_id)",
                         $select: "role_role_id,field_field_id,field_status,sequence"
                     }
                 ).requestContexts(0, Infinity).then(function (aCtx) {
@@ -354,13 +366,14 @@ sap.ui.define([
                         var sFid  = c.getProperty("field_field_id");
                         return {
                             field_id       : sFid,
+                            technical_name : c.getProperty("field/technical_name") || "",
                             description    : c.getProperty("field/description") || "",
                             data_type      : c.getProperty("field/data_type")   || "",
                             main_group     : sMain,
                             sub_group      : sSub,
                             // group_key drives the table's built-in grouping
                             group_key      : sMain + "||" + sSub,
-                            group_path     : sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : ""),
+                            group_path     : this._groupPath(sMain, sSub),
                             field_status   : c.getProperty("field_status"),
                             sequence       : c.getProperty("sequence"),
                             is_prerequisite: !!oPrereqSet[sFid]
@@ -402,13 +415,14 @@ sap.ui.define([
                     var sMain = sSub ? this._findRootGroup(sSub, oParentOf) : (o.main_group || "");
                     return {
                         field_id       : o.field_id,
+                        technical_name : o.technical_name || "",
                         description    : o.description || "",
                         data_type      : o.data_type    || "",
                         display_type   : o.display_type || "",
                         main_group     : sMain,
                         sub_group      : sSub,
                         group_key      : sMain + "||" + sSub,
-                        group_path     : sMain + (sSub && sSub !== sMain ? " ▸ " + sSub : ""),
+                        group_path     : this._groupPath(sMain, sSub),
                         field_status   : o.field_status,
                         sequence       : o.sequence,
                         default_value  : "",
@@ -483,9 +497,9 @@ sap.ui.define([
                     // Count how many items share this group (approximate — UI5 passes count to factory)
                     return {
                         key : sKey,
-                        text: sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "")
+                        text: oCtx.getProperty("main_group") ? this._groupPath(sMain, sSub) : sMain
                     };
-                }),
+                }.bind(this)),
                 new Sorter("sequence")
             ]);
         },
@@ -501,7 +515,7 @@ sap.ui.define([
             var aParts = sKey.split("||");
             var sMain  = aParts[0] || "\u2014";
             var sSub   = aParts[1] || "";
-            var sDisplay = sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "");
+            var sDisplay = aParts[0] ? this._groupPath(sMain, sSub) : sMain;
             var sTitle   = sDisplay + (iCount ? "\u2002\u00b7\u2002" + iCount + " field" + (iCount !== 1 ? "s" : "") : "");
             return new sap.m.GroupHeaderListItem({
                 title    : sTitle,
@@ -518,7 +532,7 @@ sap.ui.define([
                 return oModel.bindList("/BPRolePrereqFields", null, [new Sorter("sequence")], [
                     new Filter("role_role_id", FilterOperator.EQ, sRole)
                 ], {
-                    $expand: "field($select=field_id,description,data_type,main_group_group_id,sub_group_group_id)",
+                    $expand: "field($select=field_id,technical_name,description,data_type,main_group_group_id,sub_group_group_id)",
                     $select: "role_role_id,field_field_id,sequence"
                 }).requestContexts(0, Infinity).then(function (aCtx) {
                     var aItems = aCtx.map(function (c) {
@@ -528,9 +542,10 @@ sap.ui.define([
                             : (c.getProperty("field/main_group_group_id") || "");
                         return {
                             field_id   : c.getProperty("field_field_id"),
+                            technical_name: c.getProperty("field/technical_name") || "",
                             description: c.getProperty("field/description") || "",
                             data_type  : c.getProperty("field/data_type") || "",
-                            group_path : (sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "")) || "\u2014",
+                            group_path : this._groupPath(sMain, sSub) || "\u2014",
                             sequence   : c.getProperty("sequence")
                         };
                     }.bind(this));
@@ -713,22 +728,8 @@ sap.ui.define([
                 onDone       : this._loadAssignedFields.bind(this)
             });
         },
-        onFieldLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assigned").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId.toLowerCase()) });
-        },
-        onPrereqLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("prereq").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId.toLowerCase()) });
-        },
-        onPrereqRolePress: function (oEvent) {
-            var sId = oEvent.getSource().getBindingContext("prereqroles").getProperty("role_id");
-            this.getOwnerComponent().getRouter().navTo("bpRoleDetail", { roleId: encodeURIComponent(sId.toLowerCase()) });
-        },
-        onPrereqRoleLinkPress: function (oEvent) {
-            var sId = oEvent.getSource().getBindingContext("prereqroles").getProperty("role_id");
-            this.getOwnerComponent().getRouter().navTo("bpRoleDetail", { roleId: encodeURIComponent(sId.toLowerCase()) });
-        },
+        // No navigation from the role's tables to other records (field / prerequisite role):
+        // the user is in the middle of maintaining this role.
 
         // ── Add actions (stubs that point to where dialogs would go) ─
         onAssignFields: function () {
@@ -995,6 +996,7 @@ sap.ui.define([
                         // route change tears the page down.
                         this._aPendingFields = [];
                         this._oCreateListBinding = null;
+                        this._oViewModel.setProperty("/leaveOk", true);   // saved: leave without asking
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
                         this._oViewModel.setProperty("/editMode", false);
@@ -1010,6 +1012,8 @@ sap.ui.define([
         },
 
         onCancel: function () {
+            // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+            if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
             var fnGoBack = function () {
                 this.getOwnerComponent().getModel().resetChanges("bpRoleUpdate");
                 this._oViewModel.setProperty("/isDirty", false);

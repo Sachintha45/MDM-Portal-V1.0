@@ -17,6 +17,25 @@ sap.ui.define([
     var bDone = false;
     var oHover = null;
 
+    function hasHeader(oCol) {
+        var oH = oCol.getHeader && oCol.getHeader();
+        return !!(oH && oH.getText && String(oH.getText() || "").trim());
+    }
+
+    // The column that takes the width that is left, so the table never shows empty space:
+    // the column the view left without a width (e.g. Description), kept after a drag;
+    // otherwise the last column with a header. Never an action column (no header, e.g. the ✕
+    // remove column) — such a column keeps its own small width, else it would stretch into a
+    // wide empty area after a drag.
+    function fillColumn(aVis) {
+        var aHead = aVis.filter(hasHeader);
+        if (!aHead.length) { return aVis[aVis.length - 1]; }
+        var oMarked = aHead.filter(function (c) { return c.data("mdmFill") === "1"; })[0];
+        if (oMarked) { return oMarked; }
+        var aFlex = aHead.filter(function (c) { var w = c.getWidth(); return !w || w === "auto"; });
+        return aFlex.length ? aFlex[aFlex.length - 1] : aHead[aHead.length - 1];
+    }
+
     // { th, oCol } when the pointer is on the right edge of a resizable header cell
     function zone(e) {
         var t = e.target;
@@ -32,11 +51,19 @@ sap.ui.define([
         var aVis = oTable && oTable.getColumns ? oTable.getColumns().filter(function (c) { return c.getVisible() && !c.isPopin() && !c.isHidden(); }) : [];
         if (!aVis.length) { return null; }
         var oNav = null;
-        // The last column always takes whatever width is left, so the table is never wider or
-        // narrower than its container (no empty space on the right). That is why its own right
-        // edge cannot be dragged; drag the edge of any other column instead.
-        if (aVis[aVis.length - 1] === oCol) { return null; }
-        return { th: th, oCol: oCol, aVis: aVis, nav: oNav };
+        // The fill column always takes whatever width is left, so the table is never wider or
+        // narrower than its container (no empty space). Dragging the fill column's own right edge
+        // resizes its right neighbour the other way instead (see onDown). Action columns (no
+        // header) are not resizable.
+        if (!hasHeader(oCol)) { return null; }
+        var oFill = fillColumn(aVis);
+        var oNext = null;
+        if (oCol === oFill) {
+            var iAt = aVis.indexOf(oCol);
+            oNext = aVis.slice(iAt + 1).filter(hasHeader)[0] || null;
+            if (!oNext) { return null; }      // fill column at the right end: nothing to trade with
+        }
+        return { th: th, oCol: oCol, aVis: aVis, nav: oNav, fill: oFill, next: oNext };
     }
 
     function onHover(e) {
@@ -49,12 +76,65 @@ sap.ui.define([
         oHover = th;
     }
 
+    // Right edge of the fill column: its right neighbour gets narrower / wider by the same amount
+    // while the fill column keeps taking the width that is left, so the edge follows the pointer
+    // and the table keeps its width.
+    function dragFillEdge(e, z) {
+        var oTbl = z.th.closest("table");
+        var thNext = document.getElementById(z.next.getId());
+        if (!oTbl || !thNext) { return; }
+        // every other column keeps the width it has now
+        var aFrozen = [];
+        Array.prototype.forEach.call(oTbl.querySelectorAll("thead th"), function (th) {
+            if (th === z.th) { return; }
+            var w = Math.round(th.getBoundingClientRect().width);
+            if (w > 0) { th.style.width = w + "px"; }
+            var oc = Element.registry.get(th.id);
+            if (oc && oc.isA && oc.isA("sap.m.Column") && oc !== z.next) { aFrozen.push({ oc: oc, w: w + "px" }); }
+        });
+        z.th.style.width = "auto";
+        var iStartX = e.clientX;
+        var iStartNext = Math.round(thNext.getBoundingClientRect().width);
+        var iFillStart = Math.round(z.th.getBoundingClientRect().width);
+        var iNew = iStartNext;
+        document.body.classList.add("mdmColResizing");
+        z.th.classList.add("mdmColActive");
+        function onMove(ev) {
+            var d = Math.round(ev.clientX - iStartX);
+            // neither column gets narrower than the minimum
+            d = Math.min(d, iStartNext - MIN_WIDTH);
+            d = Math.max(d, MIN_WIDTH - iFillStart);
+            iNew = iStartNext - d;
+            thNext.style.width = iNew + "px";
+        }
+        function onUp() {
+            document.removeEventListener("pointermove", onMove, true);
+            document.removeEventListener("pointerup", onUp, true);
+            document.removeEventListener("pointercancel", onUp, true);
+            document.body.classList.remove("mdmColResizing");
+            z.th.classList.remove("mdmColActive");
+            // keep the widths when the table is rendered again
+            aFrozen.forEach(function (f) { if (f.oc !== z.oCol) { f.oc.setWidth(f.w); } });
+            z.next.setWidth(iNew + "px");
+            z.oCol.data("mdmFill", "1");
+            z.oCol.setWidth("auto");
+            var fnStop = function (ce) { ce.stopPropagation(); ce.preventDefault(); };
+            document.addEventListener("click", fnStop, { capture: true, once: true });
+            setTimeout(function () { document.removeEventListener("click", fnStop, true); }, 0);
+        }
+        onMove(e);
+        document.addEventListener("pointermove", onMove, true);
+        document.addEventListener("pointerup", onUp, true);
+        document.addEventListener("pointercancel", onUp, true);
+    }
+
     function onDown(e) {
         if (e.button !== undefined && e.button !== 0) { return; }
         var z = zone(e);
         if (!z) { return; }
         e.preventDefault();
         e.stopPropagation();
+        if (z.next) { dragFillEdge(e, z); return; }
 
         // Every visible column gets its current width in px first. Then the column on the left of the
         // dragged edge and its right neighbour share the movement, so the table keeps its width and
@@ -77,7 +157,8 @@ sap.ui.define([
         // exactly (like a spreadsheet). The last column takes whatever width is left; when nothing is left
         // the table becomes wider than its container and scrolls.
         var oTbl = z.th.closest("table");
-        var oLast = z.aVis[z.aVis.length - 1];
+        var oLast = z.fill;
+        oLast.data("mdmFill", "1");
         var oLastTh = z.nav || document.getElementById(oLast.getId());
         // the last column only needs its minimum width: it shrinks when another column is made wider
         var iLastW = z.nav ? 20 : 60;

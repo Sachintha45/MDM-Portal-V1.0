@@ -516,8 +516,11 @@ sap.ui.define([
             }.bind(this)).catch(this._loadError("account groups"));
 
             // Field Groups (for tab labels / icons)
-            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")])
-                .requestContexts(0, 1000).then(function (aCtx) {
+            // Explicit $select: the model uses autoExpandSelect, so without it
+            // only the key comes back and tabs/sections show the raw group ID.
+            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")], null, {
+                $select: "group_id,description,icon,sequence"
+            }).requestContexts(0, 1000).then(function (aCtx) {
                     aCtx.forEach(function (c) {
                         this._mGroups[c.getProperty("group_id")] = {
                             description: c.getProperty("description") || c.getProperty("group_id"),
@@ -562,6 +565,7 @@ sap.ui.define([
             if (sKey) {
                 this._oRt.setProperty("/subtitle", "New BP \u00b7 select roles to generate the form");
             }
+            this._refreshConfigStatus();
             this._recomputeCanSave();
         },
 
@@ -622,7 +626,7 @@ sap.ui.define([
                                         ]
                                     })
                                 }
-                            })
+                            }).addStyleClass("sapMDMFormalTable mdmCompactRows")
                         ]}).addStyleClass("sapUiSmallMargin")
                     ],
                     endButton: new Button({
@@ -1162,6 +1166,7 @@ sap.ui.define([
                 this._oRt.setProperty("/numberRange", "\u2014");
                 this._oRt.setProperty("/nrDisp",      "\u2014");
             }
+            this._refreshConfigStatus();
             this._recomputeCanSave();
         },
 
@@ -1178,14 +1183,23 @@ sap.ui.define([
             if (this._pGroupParents) { return this._pGroupParents; }
             var oModel = this.getOwnerComponent().getModel();
             this._pGroupParents = oModel.bindList("/FieldGroups", null, null, null, {
-                $select: "group_id,parent_group_id_group_id"
+                $select: "group_id,parent_group_id_group_id,description,icon,sequence"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var oParentOf = {};
                 aCtx.forEach(function (c) {
-                    oParentOf[c.getProperty("group_id")] = c.getProperty("parent_group_id_group_id") || null;
-                });
+                    var sId = c.getProperty("group_id");
+                    oParentOf[sId] = c.getProperty("parent_group_id_group_id") || null;
+                    // Also fill the group metadata used for tab / section
+                    // headers, so descriptions are there before rendering
+                    // even if the onInit load hasn't returned yet.
+                    this._mGroups[sId] = {
+                        description: c.getProperty("description") || sId,
+                        icon       : c.getProperty("icon") || "",
+                        sequence   : c.getProperty("sequence") || 0
+                    };
+                }.bind(this));
                 return oParentOf;
-            }).catch(function () {
+            }.bind(this)).catch(function () {
                 return {}; // fall back to whatever's stored on the field if this fails
             });
             return this._pGroupParents;
@@ -1228,7 +1242,8 @@ sap.ui.define([
 
             Promise.all([
                 oModel.bindList("/BPRoleFields", null, [new Sorter("sequence")], [oFilter], {
-                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,source_table,search_help_code,value_table_code,value_table_source,main_group_group_id,sub_group_group_id,grid;" +
+                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,min_length,source_table,search_help_code,value_table_code,value_table_source,main_group_group_id,sub_group_group_id,grid," +
+                             "validation_trigger,message_type,message_text,sap_validation,sap_check_id;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)," +
                              "grid_columns($select=column_name,description,data_type,display_type,length,source_table,search_help_code,value_table_code,value_table_source;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)))",
@@ -1238,8 +1253,37 @@ sap.ui.define([
                 // key / description values maintained for Dropdown grid columns
                 oModel.bindList("/GridColumnOptions", null, [new Sorter("sequence")], null, {
                     $select: "field_field_id,column_name,option_key,option_text,sequence"
+                }).requestContexts(0, Infinity).catch(function () { return []; }),
+                // SAP Level Validation: screen field of each input slot (Param1–Param5) per Check ID
+                oModel.bindList("/SapChecks", null, null, null, {
+                    $select: "check_id,param1_field_field_id,param2_field_field_id,param3_field_field_id,param4_field_field_id,param5_field_field_id"
+                }).requestContexts(0, Infinity).catch(function () { return []; }),
+                // Field status maintained on BP Category and Account Group — combined
+                // with the role's own status to decide Required / Optional / Hidden
+                oModel.bindList("/BPCategoryFields", null, null, null, {
+                    $select: "category_category_id,field_field_id,field_status"
+                }).requestContexts(0, Infinity).catch(function () { return []; }),
+                oModel.bindList("/AccountGroupFields", null, null, null, {
+                    $select: "account_group_account_group_id,field_field_id,field_status"
                 }).requestContexts(0, Infinity).catch(function () { return []; })
             ]).then(function (aResults) {
+                this._mCatStatus = {};
+                (aResults[4] || []).forEach(function (o) {
+                    var sCat = o.getProperty("category_category_id");
+                    (this._mCatStatus[sCat] = this._mCatStatus[sCat] || {})[o.getProperty("field_field_id")] = o.getProperty("field_status");
+                }.bind(this));
+                this._mAgStatus = {};
+                (aResults[5] || []).forEach(function (o) {
+                    var sAg = o.getProperty("account_group_account_group_id");
+                    (this._mAgStatus[sAg] = this._mAgStatus[sAg] || {})[o.getProperty("field_field_id")] = o.getProperty("field_status");
+                }.bind(this));
+                this._mSapChecks = {};
+                (aResults[3] || []).forEach(function (o) {
+                    var sId = o.getProperty("check_id");
+                    this._mSapChecks[sId] = [1, 2, 3, 4, 5].map(function (i) {
+                        return { slot: i, fieldId: o.getProperty("param" + i + "_field_field_id") || "" };
+                    }).filter(function (p) { return !!p.fieldId; });
+                }.bind(this));
                 var aCtx      = aResults[0];
                 var oParentOf = aResults[1];
                 var oGridOpts = {};
@@ -1265,6 +1309,7 @@ sap.ui.define([
                         data_type  : c.getProperty("field/data_type") || "STRING",
                         display    : c.getProperty("field/display_type") || "INPUT",
                         length     : c.getProperty("field/length") || 0,
+                        minLength  : c.getProperty("field/min_length") || 0,
                         sourceTable: c.getProperty("field/source_table") || "",
                         // The Value Table linked to this field, and THAT
                         // table's own source_table (e.g. selecting the
@@ -1278,15 +1323,26 @@ sap.ui.define([
                         searchHelp : c.getProperty("field/search_help_code") || "",
                         mainGroup  : sMain,
                         subGroup   : sSub,
+                        // roleStatus = BP Role setting; status = effective value after
+                        // BP Category / Account Group are applied (_applyConfigStatus)
+                        roleStatus : c.getProperty("field_status"),
                         status     : c.getProperty("field_status"),
                         readOnly   : c.getProperty("read_only") === true,
                         defaultVal : c.getProperty("default_value") || "",
                         sequence   : c.getProperty("sequence") || 0,
+                        // Validation tab of the field: its own Trigger, Message and
+                        // Message Type win over the rule's trigger / Default Message.
                         valFn      : c.getProperty("field/validation/function_name") || "",
-                        valTrigger : c.getProperty("field/validation/trigger_on") || "",
-                        valMsg     : c.getProperty("field/validation/error_message") || "",
+                        valTrigger : c.getProperty("field/validation_trigger")
+                                     || c.getProperty("field/validation/trigger_on") || "",
+                        valMsg     : (c.getProperty("field/message_text") || "").trim()
+                                     || c.getProperty("field/validation/error_message") || "",
+                        valMsgType : c.getProperty("field/message_type") || "ERROR",
                         valParam1  : c.getProperty("field/validation/input_param_1") || "",
                         valParam2  : c.getProperty("field/validation/input_param_2") || "",
+                        valParam3  : c.getProperty("field/validation/input_param_3") || "",
+                        // SAP Level Validation: Check ID run in SAP with the values of its ref screen fields
+                        sapCheckId : c.getProperty("field/sap_validation") === true ? (c.getProperty("field/sap_check_id") || "") : "",
                         // Grid-type fields (see FieldMaster.grid): the field is
                         // maintained as a mini table of columns rather than a
                         // single value — gridColumns holds that column set, and
@@ -1315,6 +1371,7 @@ sap.ui.define([
                         }) : []
                     };
                 }.bind(this));
+                this._applyConfigStatus();
                 return this._fetchPrereqFields(aResolvedRoles);
             }.bind(this)).then(function () {
                 this._setupActiveRole(aResolvedRoles);
@@ -1327,6 +1384,40 @@ sap.ui.define([
                 MessageBox.error("Could not load fields for the selected roles: " +
                     (oErr && oErr.message || "error"));
             });
+        },
+
+        // ── Mandatory / optional / hidden: derived from configuration ──
+        // A field's effective status combines the status maintained on
+        //   - the BP Role (BP Roles > fields)          — always present
+        //   - the BP Category chosen on the request    — if the field is listed there
+        //   - the Account Group chosen on the request  — if the field is listed there
+        // with SAP's field-grouping priority: Hidden (SUPPRESS) > Required > Optional.
+        // So a field is mandatory when any of them requires it and none hides it.
+        _combineStatus: function (aStatuses) {
+            var a = aStatuses.filter(Boolean);
+            if (a.indexOf("SUPPRESS") >= 0) { return "SUPPRESS"; }
+            if (a.indexOf("REQUIRED") >= 0) { return "REQUIRED"; }
+            return "OPTIONAL";
+        },
+
+        // Recomputes a.status of every loaded field assignment from the current
+        // BP Category / Account Group. Returns true when anything changed.
+        _applyConfigStatus: function () {
+            var mCat = (this._mCatStatus || {})[this._oRt.getProperty("/categoryId")] || {};
+            var mAg  = (this._mAgStatus  || {})[this._oRt.getProperty("/bpAgId")]     || {};
+            var bChanged = false;
+            (this._aAllAssignments || []).forEach(function (a) {
+                var sNew = this._combineStatus([a.roleStatus, mCat[a.field_id], mAg[a.field_id]]);
+                if (sNew !== a.status) { a.status = sNew; bChanged = true; }
+            }.bind(this));
+            return bChanged;
+        },
+
+        // Category / Account Group changed after the fields were rendered:
+        // re-derive the statuses and redraw (entered values are kept).
+        _refreshConfigStatus: function () {
+            if (!(this._aAllAssignments || []).length || !this._oRt.getProperty("/activeRole")) { return; }
+            if (this._applyConfigStatus()) { this._renderTabsForActiveRole(); }
         },
 
         // Default the active role to a "general" (account_scope = BOTH) role when
@@ -1363,7 +1454,7 @@ sap.ui.define([
 
             return oModel.bindList("/BPRolePrereqFields", null,
                 [new Sorter("sequence")], [oFilter], {
-                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,source_table)",
+                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,min_length,source_table)",
                     $select: "role_role_id,field_field_id,sequence"
                 }
             ).requestContexts(0, 200).then(function (aCtx) {
@@ -1382,6 +1473,7 @@ sap.ui.define([
                         display    : c.getProperty("field/display_type") || "INPUT",
                         sourceTable: c.getProperty("field/source_table") || "",
                         length     : c.getProperty("field/length") || 0,
+                        minLength  : c.getProperty("field/min_length") || 0,
                         status     : "REQUIRED",   // prereq fields are always required
                         readOnly   : false,
                         defaultVal : "",
@@ -1825,7 +1917,7 @@ sap.ui.define([
                             new Column({ header: new Label({ text: "Action" }), hAlign: "End" })
                         ],
                         items: aRows
-                    })
+                    }).addStyleClass("sapMDMFormalTable mdmCompactRows")
                 ],
                 endButton: new Button({
                     text : "Close",
@@ -1942,12 +2034,8 @@ sap.ui.define([
                 if (v === undefined || v === null || String(v).trim() === "") { return false; }
                 // If the field has a value list and the list is loaded, validate the value
                 var sEntitySet = this._mFieldEntitySet && this._mFieldEntitySet[f.field_id];
-                if (sEntitySet && this._mValueListCache && this._mValueListCache[sEntitySet]) {
-                    var aCached = this._mValueListCache[sEntitySet];
-                    return aCached.some(function (item) {
-                        return item.code === String(v).trim();
-                    });
-                }
+                var r = this._matchListValue(sEntitySet, v, f);
+                if (r) { return r.ok; }
                 return true;  // no value list or not loaded yet → accept the value
             }.bind(this));
         },
@@ -1994,7 +2082,7 @@ sap.ui.define([
                         ]
                     })
                 }
-            });
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
             var oIntro = new Text({
                 text: "Attach supporting documents for this request — e.g. company registration, VAT certificate, signed authorisation."
@@ -2055,46 +2143,106 @@ sap.ui.define([
         // (field_status / length / validation), independent of each other,
         // so this is what makes live typing, blur, and Save/Submit all
         // agree on the same answer instead of drifting apart.
-        _runValidation: function (f, sValue) {
+        // Blocking errors only (Required, Min/Max Length, an Error-type rule):
+        // returns the message text, or null. Warnings / information from a
+        // rule are not blocking — use _validate / _applyValidation for those.
+        _runValidation: function (f, sValue, bLive) {
+            var r = this._validate(f, sValue, bLive);
+            return r && r.state === "Error" ? r.text : null;
+        },
+
+        // Full check of one value against its field setup.
+        // Returns null (fine) or { text, state } where state is the UI5 value
+        // state: "Error" blocks Save, "Warning" / "Information" only inform.
+        //   bLive = true: a field-level event (typing / change). The rule only
+        //   runs there when its Trigger is "On Field Change"; Save runs it always.
+        // Message and Message Type come from the field's Validation tab
+        // (valMsg / valMsgType), falling back to the rule's Default Message.
+        _validate: function (f, sValue, bLive) {
             var v = (sValue === undefined || sValue === null) ? "" : String(sValue);
+            var fnErr = function (s) { return { text: s, state: "Error" }; };
 
             if (f.status === "REQUIRED" && !v.trim()) {
-                return f.valMsg || "This field is required.";
+                return fnErr("This field is required.");
             }
 
-            if (f.length && v.length > f.length) {
-                return "Maximum length is " + f.length + " character" + (f.length === 1 ? "" : "s") +
-                       " (entered " + v.length + ").";
+            // A field with the length rule (checkMaxLength) checks Max / Min Length through
+            // that rule, so its Trigger, Message and Message Type apply; otherwise the
+            // lengths are a plain check.
+            var bLenRule = f.valFn === "checkMaxLength";
+            if (!bLenRule && f.length && v.length > f.length) {
+                return fnErr("Maximum length is " + f.length + " character" + (f.length === 1 ? "" : "s") +
+                       " (entered " + v.length + ").");
+            }
+            if (!bLenRule && f.minLength && v.trim() && v.length < f.minLength) {
+                return fnErr("Minimum length is " + f.minLength + " character" + (f.minLength === 1 ? "" : "s") +
+                       " (entered " + v.length + ").");
             }
 
             if (!f.valFn) { return null; }
+            if (bLive && f.valTrigger === "SAVE") { return null; }   // checked on Save only
 
+            var sDefault = this._ruleFails(f, v);
+            if (sDefault === null) { return null; }
+            var sState = f.valMsgType === "WARNING" ? "Warning"
+                : f.valMsgType === "INFORMATION" ? "Information" : "Error";
+            return { text: f.valMsg || sDefault, state: sState };
+        },
+
+        // Runs the rule's function. Returns null when the value passes,
+        // otherwise the built-in default text for that function.
+        _ruleFails: function (f, v) {
             switch (f.valFn) {
                 case "checkRequired":
-                    return v.trim() ? null : (f.valMsg || "This field is required.");
+                    // Mandatory / optional is not decided by a validation rule: it comes
+                    // from the field status on BP Role / BP Category / Account Group
+                    // (see _combineStatus) and is checked above as f.status === "REQUIRED".
+                    return null;
 
                 case "checkNumeric":
-                    return /^-?\d+(\.\d+)?$/.test(v.trim()) ? null
-                        : (f.valMsg || "Only numeric values are allowed.");
+                    if (!v.trim()) { return null; }   // empty = let Required handle it
+                    return /^-?\d+(\.\d+)?$/.test(v.trim()) ? null : "Only numeric values are allowed.";
 
                 case "checkEmailFormat":
-                    if (!v.trim()) { return null; }   // empty = let Required handle it
-                    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null
-                        : (f.valMsg || "Invalid email format.");
+                    if (!v.trim()) { return null; }
+                    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim()) ? null : "Invalid email format.";
 
                 case "checkDateRange":
                     if (!v.trim()) { return null; }
                     var oDate = new Date(v);
                     var oToday = new Date();
                     oToday.setHours(0, 0, 0, 0);
+                    // Input Parameter 1 = "today": the date may not lie in the past
                     if (f.valParam1 === "today" && oDate < oToday) {
-                        return f.valMsg || "Date must not be in the past.";
+                        return "Date must not be in the past.";
+                    }
+                    return null;
+
+                case "checkMaxLength":
+                    // Uses the field's own Max Length / Min Length (General tab).
+                    // Input Parameter 1 is only a fallback for a field without a Max Length.
+                    var iMax = f.length || parseInt(f.valParam1, 10) || 0;
+                    var iMin = f.minLength || 0;
+                    if (iMax && v.length > iMax) {
+                        return "Value exceeds maximum length of " + iMax + " characters (entered " + v.length + ").";
+                    }
+                    if (iMin && v.trim() && v.length < iMin) {
+                        return "Value is shorter than the minimum length of " + iMin + " characters (entered " + v.length + ").";
                     }
                     return null;
 
                 default:
                     return null;   // unknown function — pass silently
             }
+        },
+
+        // Shows the result of _validate on a control (Error / Warning /
+        // Information / None) and returns the blocking error text, or null.
+        _applyValidation: function (oCtrl, f, sValue, bLive) {
+            var r = this._validate(f, sValue, bLive);
+            oCtrl.setValueState(r ? r.state : "None");
+            oCtrl.setValueStateText(r ? r.text : "");
+            return r && r.state === "Error" ? r.text : null;
         },
 
         // Pushes CR_FIELD_VALUE-shaped entries for one field into aOut.
@@ -2177,12 +2325,10 @@ sap.ui.define([
                 f.display === "DATE_PICKER" ||
                 f.display === "DATEPICKER") {
                 var oDate = new DatePicker({ value: sPath, editable: bEditable, width: "100%" });
-                if (f.status === "REQUIRED") {
+                if (f.status === "REQUIRED" || f.valFn) {
                     oDate.attachChange(function (oEv) {
                         var sVal = oEv.getParameter("value");
-                        var sErr = this._runValidation(f, sVal);
-                        oEv.getSource().setValueState(sErr ? "Error" : "None");
-                        oEv.getSource().setValueStateText(sErr || "");
+                        this._applyValidation(oEv.getSource(), f, sVal, true);
                     }.bind(this));
                 }
                 return oDate;
@@ -2207,6 +2353,10 @@ sap.ui.define([
                 // Search Help, serve its rows from the Value Table entries
                 // ("SH:<search help id>" pseudo entity set).
                 if (!sEntitySet && f.searchHelp) { sEntitySet = "SH:" + f.searchHelp; }
+                // A Search Help field always uses its own Search Help's Value Table
+                // (reference data): its entries are what the user picks from, and
+                // what a typed value is checked against.
+                if (f.display === "SEARCH_HELP" && f.searchHelp) { sEntitySet = "SH:" + f.searchHelp; }
 
                 // Store entity set per field_id so _arePrereqsComplete can validate
                 if (sEntitySet) {
@@ -2236,12 +2386,10 @@ sap.ui.define([
                             if (!aVals.length) { oCombo.setPlaceholder("No value list configured"); }
                         }).catch(function () {});
                     }
-                    if (f.status === "REQUIRED") {
+                    if (f.status === "REQUIRED" || f.valFn) {
                         oCombo.attachChange(function (oEv) {
                             var sVal = oCombo.getSelectedKey() || oEv.getParameter("value") || "";
-                            var sErr = this._runValidation(f, sVal);
-                            oCombo.setValueState(sErr ? "Error" : "None");
-                            oCombo.setValueStateText(sErr || "");
+                            this._applyValidation(oCombo, f, sVal, true);
                         }.bind(this));
                     }
                     return oCombo;
@@ -2265,12 +2413,10 @@ sap.ui.define([
                 // regardless of whether a value list is configured, so
                 // clearing a required field, or typing/pasting past Field
                 // Master's Length, shows an error immediately.
-                if (f.length || f.status === "REQUIRED") {
+                if (f.length || f.minLength || f.status === "REQUIRED") {
                     oVhInput.attachLiveChange(function (oEv) {
                         var sVal = oEv.getParameter("value");
-                        var sErr = this._runValidation(f, sVal);
-                        oEv.getSource().setValueState(sErr ? "Error" : "None");
-                        oEv.getSource().setValueStateText(sErr || "");
+                        this._applyValidation(oEv.getSource(), f, sVal, true);
                     }.bind(this));
                 }
 
@@ -2286,7 +2432,7 @@ sap.ui.define([
                         // Required/Length violations take priority over the
                         // entity-list check — don't let "not found in list"
                         // overwrite a more fundamental error.
-                        var sPreErr = this._runValidation(f, sTyped);
+                        var sPreErr = this._runValidation(f, sTyped, true);
                         if (sPreErr) {
                             oSrc.setValueState("Error");
                             oSrc.setValueStateText(sPreErr);
@@ -2299,26 +2445,13 @@ sap.ui.define([
                             setTimeout(this._checkAndGateTabs.bind(this), 0);
                             return;
                         }
-                        // Check against cached value list
-                        var aCached = this._mValueListCache && this._mValueListCache[sEntitySet];
-                        if (aCached) {
-                            var bValid = aCached.some(function (v) {
-                                return v.code === sTyped ||
-                                       v.text.toLowerCase() === sTyped.toLowerCase();
-                            });
-                            oSrc.setValueState(bValid ? "None" : "Error");
-                            oSrc.setValueStateText(bValid ? "" : "Value not found in " + f.description + " list. Use the search icon to pick a valid value.");
-                        } else {
-                            // List not loaded yet — accept the value, server will validate
-                            oSrc.setValueState("None");
-                        }
-                        // Re-evaluate tab gating after validation state changes
-                        setTimeout(this._checkAndGateTabs.bind(this), 0);
+                        // Must be maintained in the reference data (value table entries)
+                        this._checkTypedListValue(oSrc, f, sEntitySet, sTyped);
                     }.bind(this));
                 }
 
                 oVhInput.attachValueHelpRequest(function () {
-                    this._openFieldVHDialog(f, sEntitySet);
+                    this._openFieldVHDialog(f, sEntitySet, null, oVhInput);
                 }.bind(this));
                 return oVhInput;
             }
@@ -2333,12 +2466,10 @@ sap.ui.define([
             // this only fired when a Validation Rule was assigned, so most
             // fields (just Required, or just a Length) never got any live
             // feedback at all, only a wall of errors at Save/Submit.
-            if (f.status === "REQUIRED" || f.length || (f.valFn && f.valTrigger === "FIELD")) {
+            if (f.status === "REQUIRED" || f.length || f.minLength || (f.valFn && f.valTrigger !== "SAVE")) {
                 oInput.attachLiveChange(function (oEv) {
                     var sVal = oEv.getParameter("value");
-                    var sErr = this._runValidation(f, sVal);
-                    oEv.getSource().setValueState(sErr ? "Error" : "None");
-                    oEv.getSource().setValueStateText(sErr || "");
+                    this._applyValidation(oEv.getSource(), f, sVal, true);
                 }.bind(this));
             }
             return oInput;
@@ -2666,7 +2797,7 @@ sap.ui.define([
                         ])
                     })
                 }
-            });
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
             var oAddBtn = new Button({
                 text: "Add Row",
@@ -2784,6 +2915,8 @@ sap.ui.define([
         // manually-typed Source Table override still wins when both are
         // set, same as a normal field's own resolution in _fieldControl.
         _resolveGridColumnEntitySet: function (gc) {
+            // a Search Help column checks against its Search Help's Value Table
+            if (gc.display_type === "SEARCH_HELP" && gc.search_help_code) { return "SH:" + gc.search_help_code; }
             var sKey = gc.source_table || gc.value_table_source;
             return (sKey && (SOURCE_TO_LOOKUP[sKey + "_" + gc.column_name] || SOURCE_TO_LOOKUP[sKey]))
                 || (gc.search_help_code ? "SH:" + gc.search_help_code : null);
@@ -2824,20 +2957,29 @@ sap.ui.define([
                     maxLength: gc.length || 0,
                     placeholder: sEntitySet ? "Type or search\u2026" : "Enter value\u2026"
                 });
-                if (sEntitySet) { this._loadValueList(sEntitySet); }
+                if (sEntitySet) {
+                    this._loadValueList(sEntitySet);
+                    oVhInput.attachChange(function (oEv) {
+                        var sTyped = (oEv.getParameter("value") || "").trim();
+                        var oSrc = oEv.getSource();
+                        var sLenErr = this._runValidation(gc, sTyped, true);
+                        if (sLenErr) { oSrc.setValueState("Error"); oSrc.setValueStateText(sLenErr); return; }
+                        if (!sTyped) { oSrc.setValueState("None"); return; }
+                        this._checkTypedListValue(oSrc, gc, sEntitySet, sTyped);
+                    }.bind(this));
+                }
                 if (gc.length) {
                     oVhInput.attachLiveChange(function (oEv) {
                         var sVal = oEv.getParameter("value");
-                        var sErr = this._runValidation(gc, sVal);
-                        oEv.getSource().setValueState(sErr ? "Error" : "None");
-                        oEv.getSource().setValueStateText(sErr || "");
+                        this._applyValidation(oEv.getSource(), gc, sVal, true);
                     }.bind(this));
                 }
                 oVhInput.attachValueHelpRequest(function () {
                     this._openFieldVHDialog(
                         { field_id: gc.column_name, description: gc.description },
                         sEntitySet,
-                        function (sCode) { oVhInput.setValue(sCode); }
+                        function (sCode) { oVhInput.setValue(sCode); },
+                        oVhInput
                     );
                 }.bind(this));
                 return oVhInput;
@@ -2847,12 +2989,10 @@ sap.ui.define([
                 type: gc.data_type === "INTEGER" || gc.data_type === "DECIMAL" ? "Number" : "Text",
                 maxLength: gc.length || 0
             });
-            if (gc.length || (gc.valFn && gc.valTrigger === "FIELD")) {
+            if (gc.length || (gc.valFn && gc.valTrigger !== "SAVE")) {
                 oCtrl.attachLiveChange(function (oEv) {
                     var sVal = oEv.getParameter("value");
-                    var sErr = this._runValidation(gc, sVal);
-                    oEv.getSource().setValueState(sErr ? "Error" : "None");
-                    oEv.getSource().setValueStateText(sErr || "");
+                    this._applyValidation(oEv.getSource(), gc, sVal, true);
                 }.bind(this));
             }
             return oCtrl;
@@ -2940,9 +3080,7 @@ sap.ui.define([
                 if (gc.length) {
                     oVhInput.attachLiveChange(function (oEv) {
                         var sVal = oEv.getParameter("value");
-                        var sErr = this._runValidation(gc, sVal);
-                        oEv.getSource().setValueState(sErr ? "Error" : "None");
-                        oEv.getSource().setValueStateText(sErr || "");
+                        this._applyValidation(oEv.getSource(), gc, sVal, true);
                     }.bind(this));
                 }
                 if (sEntitySet) {
@@ -2952,7 +3090,7 @@ sap.ui.define([
                         var oSrc = oEv.getSource();
 
                         // Length violation takes priority over the entity-list check.
-                        var sLenErr = this._runValidation(gc, sTyped);
+                        var sLenErr = this._runValidation(gc, sTyped, true);
                         if (sLenErr) {
                             oSrc.setValueState("Error");
                             oSrc.setValueStateText(sLenErr);
@@ -2960,14 +3098,7 @@ sap.ui.define([
                         }
 
                         if (!sTyped) { oSrc.setValueState("None"); return; }
-                        var aCached = this._mValueListCache && this._mValueListCache[sEntitySet];
-                        if (aCached) {
-                            var bValid = aCached.some(function (v) {
-                                return v.code === sTyped || v.text.toLowerCase() === sTyped.toLowerCase();
-                            });
-                            oSrc.setValueState(bValid ? "None" : "Error");
-                            oSrc.setValueStateText(bValid ? "" : "Value not found in " + gc.description + " list. Use the search icon to pick a valid value.");
-                        }
+                        this._checkTypedListValue(oSrc, gc, sEntitySet, sTyped);
                     }.bind(this));
                 }
                 oVhInput.attachValueHelpRequest(function (oVhEv) {
@@ -2988,7 +3119,8 @@ sap.ui.define([
                                     oFormModel.setProperty(oRowCtx.getPath() + "/" + gc.column_name, sCode);
                                 }
                             }
-                        }.bind(this)
+                        }.bind(this),
+                        oVhCell
                     );
                 }.bind(this));
                 return oVhInput;
@@ -2999,12 +3131,10 @@ sap.ui.define([
                 type: gc.data_type === "INTEGER" || gc.data_type === "DECIMAL" ? "Number" : "Text",
                 maxLength: gc.length || 0
             });
-            if (gc.length || (gc.valFn && gc.valTrigger === "FIELD")) {
+            if (gc.length || (gc.valFn && gc.valTrigger !== "SAVE")) {
                 oCellInput.attachLiveChange(function (oEv) {
                     var sVal = oEv.getParameter("value");
-                    var sErr = this._runValidation(gc, sVal);
-                    oEv.getSource().setValueState(sErr ? "Error" : "None");
-                    oEv.getSource().setValueStateText(sErr || "");
+                    this._applyValidation(oEv.getSource(), gc, sVal, true);
                 }.bind(this));
             }
             return oCellInput;
@@ -3018,7 +3148,8 @@ sap.ui.define([
         // which need to write into a specific row's path (or, in the popup
         // dialog's case, a standalone unbound control) rather than a
         // top-level field's flat value.
-        _openFieldVHDialog: function (f, sEntitySet, fnOnSelect) {
+        _openFieldVHDialog: function (f, sEntitySet, fnOnSelect, oSrcInput) {
+            this._oFieldVHSrc = oSrcInput || null;   // its error state is cleared when a value is picked
             var oView = this.getView();
             this._oFieldVHMeta = f;
             this._fnFieldVHOnSelect = fnOnSelect || null;
@@ -3074,7 +3205,7 @@ sap.ui.define([
                                  imp: !!c.getProperty("is_import"), exp: !!c.getProperty("is_export"), ref: c.getProperty("ref_field_field_id") || "" };
                     }).filter(function (f) { return f.tech; });
                     var oKey = aF.filter(function (f) { return f.exp; })[0] || aF[0];
-                    return {
+                    var oData = {
                         fields: aF,
                         keyPos: oKey ? oKey.pos : 1,
                         max: oSh.max_results || 500,
@@ -3083,10 +3214,76 @@ sap.ui.define([
                                      text: c.getProperty("text") || "" };
                         })
                     };
-                });
-            });
+                    // resolved copy, for synchronous typed-value checks (_matchListValue)
+                    this._mShDataSync = this._mShDataSync || {};
+                    this._mShDataSync[sShId] = oData;
+                    return oData;
+                }.bind(this));
+            }.bind(this));
             this._mShData[sShId] = p;
             return p;
+        },
+
+        // ── Typed value of a Search Help / value-list field ───────────────
+        // A Search Help field can be typed into as well as picked. The typed
+        // value must be maintained in the reference data:
+        //   "SH:<id>" — an active entry of the Search Help's Value Table, in the key
+        //               (export) column, or matching an entry's text; the Search Help's
+        //               import fields narrow the entries by the values already on
+        //               the screen (e.g. Distribution Channel within the Sales Org).
+        //   others    — a code (or its description) of the field's lookup list.
+        // Case-insensitive. Returns null while the list is not loaded yet, otherwise
+        // { ok, code (the maintained spelling), text (error message when !ok) }.
+        _matchListValue: function (sEntitySet, sTyped, f) {
+            var s = String(sTyped === undefined || sTyped === null ? "" : sTyped).trim();
+            if (!s || !sEntitySet) { return null; }
+            var sLow = s.toLowerCase();
+            var sName = (f && f.description) || "this field";
+            var fnEq = function (a) { return String(a || "").toLowerCase() === sLow; };
+
+            if (String(sEntitySet).indexOf("SH:") === 0) {
+                var d = (this._mShDataSync || {})[sEntitySet.slice(3)];
+                if (!d) { return null; }
+                var aFil = (f && f.role) ? this._shImportFilters(d, f) : [];
+                var aRows = d.rows.filter(function (r) {
+                    return aFil.every(function (x) { return String(r.f[x.pos - 1]).toLowerCase() === x.value.toLowerCase(); });
+                });
+                var oRow = aRows.filter(function (r) { return fnEq(r.f[d.keyPos - 1]); })[0]
+                        || aRows.filter(function (r) { return r.text && fnEq(r.text); })[0];
+                if (oRow) { return { ok: true, code: String(oRow.f[d.keyPos - 1]) }; }
+                return { ok: false, text: "\"" + s + "\" is not maintained in the reference data of " + sName +
+                    (aFil.length ? " for " + aFil.map(function (x) { return x.label + " " + x.value; }).join(", ") : "") +
+                    ". Use the search icon to pick a valid value." };
+            }
+
+            var aList = (this._mValueListCache || {})[sEntitySet];
+            if (!aList) { return null; }
+            var oHit = aList.filter(function (v) { return fnEq(v.code); })[0]
+                    || aList.filter(function (v) { return fnEq(v.text) || (v.desc && fnEq(v.desc)); })[0];
+            if (oHit) { return { ok: true, code: String(oHit.code) }; }
+            return { ok: false, text: "\"" + s + "\" is not in the " + sName + " list. Use the search icon to pick a valid value." };
+        },
+
+        // Checks the typed value of a Search Help input (loading the list first when
+        // needed), shows the result on the control and replaces the typed text with
+        // the maintained spelling of the code (e.g. "de" -> "DE").
+        _checkTypedListValue: function (oSrc, f, sEntitySet, sTyped) {
+            var fnApply = function () {
+                if (oSrc.getValue().trim() !== sTyped) { return; }   // user typed on meanwhile
+                var r = this._matchListValue(sEntitySet, sTyped, f);
+                if (!r) { oSrc.setValueState("None"); return; }
+                if (r.ok) {
+                    if (r.code !== sTyped) { oSrc.setValue(r.code); }
+                    oSrc.setValueState("None");
+                    oSrc.setValueStateText("");
+                } else {
+                    oSrc.setValueState("Error");
+                    oSrc.setValueStateText(r.text);
+                }
+                setTimeout(this._checkAndGateTabs.bind(this), 0);
+            }.bind(this);
+            if (this._matchListValue(sEntitySet, sTyped, f)) { fnApply(); return; }
+            this._loadValueList(sEntitySet).then(fnApply).catch(function () { /* list unavailable */ });
         },
 
         // Import fields narrow the list: the current screen value of each import field's
@@ -3187,15 +3384,26 @@ sap.ui.define([
                 var oForm = this.getView().getModel("form");
                 var d = this._oFieldVHShData;
                 var aExp = d && oItem.row ? d.fields.filter(function (x) { return x.exp && x.ref; }) : [];
-                if (aExp.length) {
-                    // Search Help export: every export field writes its value to its reference screen field
+                if (aExp.length && aExp.some(function (x) { return x.ref === f.field_id; })) {
+                    // Search Help export: every export field writes its value to its reference
+                    // screen field (the field the help was opened from is one of them)
                     aExp.forEach(function (x) {
                         oForm.setProperty("/values/" + f.role + "/" + x.ref, oItem.row.f[x.pos - 1]);
                     });
+                } else if (aExp.length) {
+                    // The Search Help belongs to other fields (none of its exports points to the
+                    // field it was opened from, e.g. a help shared by two fields): only this
+                    // field gets the picked key; the other fields are left as they are.
+                    oForm.setProperty("/values/" + f.role + "/" + f.field_id, oItem.code);
                 } else {
                     // Write selected key into form model, namespaced by the field's role
                     oForm.setProperty("/values/" + f.role + "/" + f.field_id, oItem.code);
                 }
+            }
+            // a picked value comes from the reference data: clear any earlier "not maintained" error
+            if (this._oFieldVHSrc) {
+                this._oFieldVHSrc.setValueState("None");
+                this._oFieldVHSrc.setValueStateText("");
             }
             this._oFieldVHDialog.close();
             setTimeout(this._checkAndGateTabs.bind(this), 0);
@@ -3303,12 +3511,87 @@ sap.ui.define([
                 MessageBox.warning("Please fix the following before submitting:\n\n" + aMissing.join("\n"));
                 return;
             }
+            // SAP Level Validation: one POST with every mapped check before submitting.
+            // E / T block and are shown on the field; W joins the "Please note" list.
+            this._oRt.setProperty("/busy", true);
+            this._runSapChecks().then(function (aSapNotes) {
+                this._oRt.setProperty("/busy", false);
+                if (aSapNotes === null) { return; }   // blocked: errors already shown
+                this._confirmSaveCreate(aSapNotes);
+            }.bind(this));
+        },
+
+        // Calls RunSapChecks with the values on screen (grid cells are not checked).
+        // Resolves to the W messages, or to null when an E / T result blocks the save.
+        _runSapChecks: function () {
+            var bAny = this._aAllAssignments.some(function (a) { return a.sapCheckId && a.status !== "SUPPRESS"; });
+            if (!bAny) { return Promise.resolve([]); }
+            var oAllValues = this.getView().getModel("form").getProperty("/values") || {};
+            var aFv = [], mSeen = {}, mDesc = {};
+            this._aAllAssignments.forEach(function (a) {
+                mDesc[a.field_id] = a.description;
+                if (a.grid || a.status === "SUPPRESS" || mSeen[a.role + "|" + a.field_id]) { return; }
+                mSeen[a.role + "|" + a.field_id] = true;
+                var v = (oAllValues[a.role] || {})[a.field_id];
+                if (v === undefined || v === null || !String(v).trim()) { return; }
+                aFv.push({ role_id: a.role, instance_no: 1, field_id: a.field_id, column_name: "", new_value: String(v) });
+            });
+            var sUrl = this.getOwnerComponent().getModel().getServiceUrl().replace(/\/$/, "") + "/RunSapChecks";
+            return fetch(sUrl, {
+                method : "POST",
+                headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                body   : JSON.stringify({ cr_id: this._oRt.getProperty("/crId") || null, field_values: aFv })
+            }).then(function (oResp) {
+                return oResp.json().then(function (o) {
+                    if (!oResp.ok) { throw new Error((o && o.error && o.error.message) || ("HTTP " + oResp.status)); }
+                    return (o && o.value) || [];
+                });
+            }).then(function (aRes) {
+                var aErr = [], aWarn = [];
+                aRes.forEach(function (r) {
+                    if (r.status === "OK") { return; }
+                    var sLine = "• " + (mDesc[r.field_id] || r.field_id) + ": " + (r.message || r.status);
+                    if (r.status === "W") { aWarn.push(sLine); }
+                    else if (r.status === "T") { aErr.push(sLine + " (technical error — contact the SAP team)"); }
+                    else { aErr.push(sLine); }
+                    this._showSapMessageOnField(r);
+                }.bind(this));
+                if (aErr.length) {
+                    MessageBox.error("SAP validation failed. Please fix the following before submitting:\n\n" + aErr.join("\n"));
+                    return null;
+                }
+                return aWarn;
+            }.bind(this)).catch(function (oErr) {
+                MessageBox.error("SAP validation could not be run:\n" + ((oErr && oErr.message) || String(oErr)));
+                return null;
+            });
+        },
+
+        // Shows an SAP check result (W / E / T) on the control of its FieldRef (role + field).
+        _showSapMessageOnField: function (r) {
+            var oCtl = null;
+            var sPath = "/values/" + r.role_id + "/" + r.field_id;
+            this.getView().findAggregatedObjects(true, function (o) {
+                if (oCtl || !o.getBinding || !o.setValueState) { return false; }
+                var oB = o.getBinding("value") || o.getBinding("selectedKey");
+                if (oB && oB.getModel && oB.getModel() === this.getView().getModel("form") && oB.getPath() === sPath) { oCtl = o; }
+                return false;
+            }.bind(this));
+            if (!oCtl) { return; }
+            oCtl.setValueState(r.status === "W" ? "Warning" : "Error");
+            oCtl.setValueStateText("SAP: " + (r.message || r.status));
+        },
+
+        _confirmSaveCreate: function (aSapNotes) {
             var bResubmit = this._oRt.getProperty("/resubmit");
+            // Warning / Information messages of validation rules and SAP checks do not block — show them here
+            var aNotes = (this._aValNotes || []).concat(aSapNotes || []);
+            var sNotes = aNotes.length ? "\n\nPlease note:\n" + aNotes.join("\n") : "";
             MessageBox.confirm(
-                bResubmit
+                (bResubmit
                     ? "Resubmit the corrected request?\n\nIt will go through the full approval process " +
                       "again and is posted to S/4HANA once the last approval is given."
-                    : "Submit this change request for approval?",
+                    : "Submit this change request for approval?") + sNotes,
                 {
                     title  : bResubmit ? "Save & Resubmit" : "Save & Create",
                     actions: [MessageBox.Action.YES, MessageBox.Action.NO],
@@ -3553,6 +3836,8 @@ sap.ui.define([
         // checks always run regardless of this flag).
         _validateRequired: function (bCheckRequired) {
             var aErrors = [];
+            this._aValNotes = [];   // non-blocking Warning / Information messages
+            this._mSapChecks = this._mSapChecks || {};
             var oAllValues = this.getView().getModel("form").getProperty("/values") || {};
 
             // Validate every (role, field) assignment independently — a field
@@ -3578,7 +3863,7 @@ sap.ui.define([
                 // Length safety net — grid fields excluded here since their
                 // value is an array of row-objects, not a single string;
                 // each grid cell already enforces its own Length live.
-                if (!a.grid && sStr.trim() && a.length && sStr.length > a.length) {
+                if (!a.grid && a.valFn !== "checkMaxLength" && sStr.trim() && a.length && sStr.length > a.length) {
                     aErrors.push("\u2022 " + a.description + " exceeds the maximum length of " + a.length + " characters.");
                     return;
                 }
@@ -3593,20 +3878,44 @@ sap.ui.define([
                 // entry.
                 if (!a.grid && sStr.trim()) {
                     var sEntitySet = this._mFieldEntitySet && this._mFieldEntitySet[a.field_id];
-                    if (sEntitySet && this._mValueListCache && this._mValueListCache[sEntitySet]) {
-                        var sTrimmed = sStr.trim();
-                        var bListValid = this._mValueListCache[sEntitySet].some(function (v) {
-                            return v.code === sTrimmed || (v.text && v.text.toLowerCase() === sTrimmed.toLowerCase());
-                        });
-                        if (!bListValid) {
-                            aErrors.push("\u2022 " + a.description + ": \"" + sTrimmed + "\" was not found in the " + a.description + " list. Use the search icon to pick a valid value.");
-                            return;
-                        }
+                    var oMatch = this._matchListValue(sEntitySet, sStr, a);
+                    if (oMatch && !oMatch.ok) {
+                        aErrors.push("\u2022 " + a.description + ": " + oMatch.text);
+                        return;
                     }
                 }
-                if (a.valFn && a.valTrigger === "SAVE" && sStr.trim()) {
-                    var sErr = this._runValidation(a, sVal);
-                    if (sErr) { aErrors.push("\u2022 " + a.description + ": " + sErr); }
+                if (!a.grid && a.valFn !== "checkMaxLength" && sStr.trim() && a.minLength && sStr.length < a.minLength) {
+                    aErrors.push("\u2022 " + a.description + " needs at least " + a.minLength + " characters.");
+                    return;
+                }
+                // Validation rule \u2014 on Save it runs whatever its Trigger (a rule set to
+                // "On Field Change" already showed live, but must still stop the Save).
+                // The field's Message Type decides: Error blocks, Warning / Information
+                // is listed for the user to confirm (see onSaveCreate).
+                if (!a.grid && a.valFn && sStr.trim()) {
+                    var oRes = this._validate(a, sVal, false);
+                    if (oRes && oRes.state === "Error") {
+                        aErrors.push("\u2022 " + a.description + ": " + oRes.text);
+                    } else if (oRes) {
+                        this._aValNotes.push("\u2022 " + a.description + ": " + oRes.text);
+                    }
+                }
+                // SAP Level Validation: SAP runs the Check ID with the values of the screen
+                // fields mapped to its input slots, so each of those that is on this request
+                // must be filled (SAP would answer E 001 "Input ... is missing").
+                if (a.sapCheckId && sStr.trim()) {
+                    (this._mSapChecks[a.sapCheckId] || []).forEach(function (p) {
+                        var oRef = null;
+                        var bOnScreen = this._aAllAssignments.some(function (b) {
+                            if (b.role === a.role && b.field_id === p.fieldId && b.status !== "SUPPRESS") { oRef = b; return true; }
+                            return false;
+                        });
+                        var vRef = mRoleVals[p.fieldId];
+                        if (bOnScreen && (vRef === undefined || vRef === null || !String(vRef).trim())) {
+                            aErrors.push("\u2022 " + a.description + ": " + (oRef.description || p.fieldId) +
+                                " (Param" + p.slot + ") is needed for SAP check " + a.sapCheckId + ".");
+                        }
+                    }.bind(this));
                 }
             }.bind(this));
 
@@ -3619,6 +3928,14 @@ sap.ui.define([
             return [sCat, sRoles, sAg].filter(function (v) {
                 return v && v !== "\u2014";
             }).join("  \u00B7  ");
+        },
+
+        // Read by util/LeaveGuard before the page is left: a request that was started but not
+        // submitted is lost when the user goes elsewhere.
+        getLeaveWarning: function () {
+            var oRt = this._oRt;
+            if (!oRt || !oRt.getProperty("/started") || oRt.getProperty("/status") === "Submitted") { return ""; }
+            return "This request has not been submitted yet.\n\nIf you leave now, everything you entered is lost.";
         },
 
         onCancel: function () {

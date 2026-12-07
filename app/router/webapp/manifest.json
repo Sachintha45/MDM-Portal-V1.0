@@ -39,6 +39,12 @@
                 },
                 {
                     "uri": "css/IntellectTheme.css"
+                },
+                {
+                    "uri": "css/SidebarAutoHide.css"
+                },
+                {
+                    "uri": "css/Consistency.css"
                 }
             ]
         },
@@ -100,22 +106,22 @@
                 },
                 {
                     "name": "fieldMaster",
-                    "pattern": "fieldmaster",
+                    "pattern": "fields",
                     "target": "fieldMaster"
                 },
                 {
                     "name": "fieldMasterDetail",
-                    "pattern": "fieldmaster/{fieldId}",
+                    "pattern": "fields/{fieldId}",
                     "target": "fieldMasterDetail"
                 },
                 {
                     "name": "fieldGroups",
-                    "pattern": "fieldgroups",
+                    "pattern": "sections",
                     "target": "fieldGroups"
                 },
                 {
                     "name": "fieldGroupDetail",
-                    "pattern": "fieldgroups/{groupId}",
+                    "pattern": "sections/{groupId}",
                     "target": "fieldGroupDetail"
                 },
                 {
@@ -137,16 +143,6 @@
                     "name": "searchHelpDetail",
                     "pattern": "searchhelps/{searchHelpId}:?query:",
                     "target": "searchHelpDetail"
-                },
-                {
-                    "name": "validationRules",
-                    "pattern": "validationrules",
-                    "target": "validationRules"
-                },
-                {
-                    "name": "validationRuleDetail",
-                    "pattern": "validationrules/{validationId}",
-                    "target": "validationRuleDetail"
                 },
                 {
                     "name": "bpRoles",
@@ -278,10 +274,6 @@
                     "viewName": "ValueTables",
                     "viewLevel": 1
                 },
-                "validationRules": {
-                    "viewName": "ValidationRules",
-                    "viewLevel": 1
-                },
                 "bpCategories": {
                     "viewName": "BPCategories",
                     "viewLevel": 1
@@ -324,10 +316,6 @@
                 },
                 "searchHelpDetail": {
                     "viewName": "SearchHelpDetail",
-                    "viewLevel": 2
-                },
-                "validationRuleDetail": {
-                    "viewName": "ValidationRuleDetail",
                     "viewLevel": 2
                 },
                 "bpRoleDetail": {

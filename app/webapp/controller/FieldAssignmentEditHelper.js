@@ -81,6 +81,7 @@ sap.ui.define([
             var oFieldEdit = this.getView().getModel("fieldEdit");
             oFieldEdit.setData({
                 field_id       : oRow.field_id,
+                technical_name : oRow.technical_name || oRow.field_id,
                 description    : oRow.description || "",
                 data_type      : oRow.data_type    || "—",
                 display_type   : oRow.display_type || "—",
@@ -139,6 +140,7 @@ sap.ui.define([
                 var sSub    = oField.sub_group_group_id  || "";
                 oFieldEdit.setData({
                     field_id        : oCfg.fieldId,
+                    technical_name  : (bFieldFound && oField.technical_name) || oCfg.fieldId,
                     description     : bFieldFound ? (oField.description  || "") : "",
                     data_type       : bFieldFound ? (oField.data_type    || "\u2014") : "\u2014",
                     display_type    : bFieldFound ? (oField.display_type || "\u2014") : "\u2014",

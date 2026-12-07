@@ -24,6 +24,7 @@
 
         <content>
             <Table id="agVHTable"
+                   class="sapMDMFormalTable mdmCompactRows"
                    width="100%"
                    mode="SingleSelectMaster"
                    selectionChange=".onAgVHSelect"

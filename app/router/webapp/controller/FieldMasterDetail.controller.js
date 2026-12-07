@@ -30,6 +30,7 @@ sap.ui.define(
     "sap/ui/layout/Grid",
     "sap/ui/layout/GridData",
     "sap/m/FlexItemData",
+    "mdm/portal/util/ChangeHistory",
   ],
   function (
     Controller,
@@ -61,12 +62,28 @@ sap.ui.define(
     Grid,
     GridData,
     FlexItemData,
+    ChangeHistory,
   ) {
     "use strict";
 
     var oDateFmt = DateFormat.getDateTimeInstance({ style: "medium" });
 
     return Controller.extend("mdm.portal.controller.FieldMasterDetail", {
+      // ── Formatters ───────────────────────────────────────────────
+
+      // Usage tab field status: same text and colour as the BP Role / Account Group / BP Category screens
+      formatStatusText: function (sStatus) {
+        if (sStatus === "REQUIRED") { return "Required"; }
+        if (sStatus === "OPTIONAL") { return "Optional"; }
+        if (sStatus === "SUPPRESS") { return "Suppress"; }
+        return sStatus || "—";
+      },
+      formatStatusState: function (sStatus) {
+        if (sStatus === "REQUIRED") { return "Warning"; }
+        if (sStatus === "SUPPRESS") { return "Error"; }
+        return "Information";
+      },
+
       // ── Lifecycle ────────────────────────────────────────────────
 
       onInit: function () {
@@ -77,7 +94,10 @@ sap.ui.define(
         this.getView().setModel(new JSONModel({ items: [] }), "pendCols");
         // Dropdown values and Search Help wiring being edited on the detail page
         this.getView().setModel(new JSONModel({ options: [] }), "dd");
-        this.getView().setModel(new JSONModel({ fields: [], valueTable: "", backendTable: "", maxResults: "" }), "shInfo");
+        this.getView().setModel(new JSONModel({ fields: [], valueTable: "", backendTable: "", maxResults: "", inputFields: "" }), "shInfo");
+        // Rows of the Check ID chosen for SAP Level Validation (Validation tab)
+        this.getView().setModel(new JSONModel({ items: [] }), "sapChk");
+        this._aSapChecks = [];
         this._oViewModel = new JSONModel({
           busy: false,
           isNew: false,
@@ -160,27 +180,26 @@ sap.ui.define(
             );
           });
 
-        // Same source as the Maintain Search Helps list
+        // Search helps: loaded by _onRouteMatched (each time a field is opened)
+
+        // SAP Level Validation
+        //  - checks and their parameters: live from SAP (CheckRegistrySet, one row per
+        //    check per parameter) — the dropdown offers each Check ID once
+        //  - mapping SAP parameter -> screen field: the portal's own SapChecks table
+        //  - all fields, to pick a parameter's Ref screen field from
+        this._loadSapCheckRegistry();
+        this._loadSapCheckMapping();
         oModel
-          .bindList("/SearchHelps", null, [new Sorter("search_help_id")], [],
-            { $select: "search_help_id,description" })
+          .bindList("/FieldMasters", null, [new Sorter("field_id")], [], { $select: "field_id,technical_name,description" })
           .requestContexts(0, 5000)
           .then(function (aCtx) {
-            var aItems = [{ key: "", text: "\u2014 None \u2014" }];
-            aCtx.forEach(function (c) {
-              aItems.push({
-                key: c.getProperty("search_help_id"),
-                text:
-                  c.getProperty("search_help_id") +
-                  " \u2014 " + c.getProperty("description"),
-              });
-            });
-            oLookupsModel.setProperty("/searchHelps", aItems);
-            oLookupsModel.setProperty("/searchHelpsList", aItems.slice(1));   // without "None" (Add Grid Column dialog)
-          })
-          .catch(function (oErr) {
-            MessageToast.show("Could not load Search Helps: " + oErr.message);
-          });
+            oLookupsModel.setProperty("/allFields", [{ key: "", text: "— Not mapped —" }].concat(aCtx.map(function (c) {
+              return { key: c.getProperty("field_id"),
+                       text: (c.getProperty("description") || c.getProperty("technical_name")) + " (" + c.getProperty("field_id") + ")" };
+            })));
+            this._refreshSapCheckDetail();
+          }.bind(this))
+          .catch(function () { /* the Ref screen field list stays empty */ });
 
         oModel
           .bindList("/ValidationRules", null, [new Sorter("validation_id")])
@@ -236,6 +255,9 @@ sap.ui.define(
         // no duplicate message left over from the field that was open before
         this._sTechNameCheckToken = null;
         this.byId("inTechnicalName").setValueState("None");
+        this.byId("inLength").setValueState("None");
+        this.byId("inMinLength").setValueState("None");
+        this._loadSearchHelps();   // pick up search helps created since the page was first opened
         if (bBack && sFieldId !== "NEW" && this.getView().getBindingContext()) {
           return;
         }
@@ -299,10 +321,12 @@ sap.ui.define(
           path: sPath,
           parameters: {
             $select: [
-              "field_id", "technical_name", "description", "data_type", "length", "decimals",
+              "field_id", "technical_name", "description", "data_type", "length", "min_length", "decimals",
+              "sap_validation", "sap_check_id",
               "master_data_type_master_data_type_id", "display_type", "active", "grid", "source_table", "source_field",
               "main_group_group_id", "sub_group_group_id",
-              "search_help_search_help_id", "validation_validation_id"
+              "search_help_search_help_id", "validation_validation_id",
+              "validation_mode", "validation_trigger", "message_type", "message_text"
             ].join(","),
             $expand: [
               "main_group($select=group_id,description)",
@@ -321,6 +345,7 @@ sap.ui.define(
               if (!oCtx) { return; }
               oCtx.requestObject().then(function (oData) {
                 if (oData) {
+                  this._updateSapCheckDetail(oData.sap_check_id);
                   this._showFieldValueTable(oData);
                   this._loadDataEntry(oData.field_id);
                   // the Usage tab may already be the open tab, so it is not selected
@@ -388,8 +413,14 @@ sap.ui.define(
                 description: "",
                 data_type: sDefaultDataType,
                 length: 10,
+                min_length: null,
+                sap_validation: false,
+                sap_check_id: null,
                 decimals: null,
                 display_type: sDefaultDisplayType,
+                validation_mode: "RULE",
+                validation_trigger: "FIELD",
+                message_type: "ERROR",
                 active: true,
                 grid: false,
                 source_table: "",
@@ -419,8 +450,14 @@ sap.ui.define(
                 description: "",
                 data_type: "",
                 length: 10,
+                min_length: null,
+                sap_validation: false,
+                sap_check_id: null,
                 decimals: null,
                 display_type: "",
+                validation_mode: "RULE",
+                validation_trigger: "FIELD",
+                message_type: "ERROR",
                 active: true,
                 grid: false,
                 source_table: "",
@@ -500,8 +537,8 @@ sap.ui.define(
         var iDec = Number(sDec);
         var sLen = (this.byId("inLength").getValue() || "").trim();
         if (!Number.isInteger(iDec) || iDec < 0) { return "Decimals must be a whole number of 0 or more."; }
-        if (sLen === "") { return "Enter a Length when Decimals are set."; }
-        if (iDec >= Number(sLen)) { return "Decimals must be smaller than the Length (" + sLen + ")."; }
+        if (sLen === "") { return "Enter a Max Length when Decimals are set."; }
+        if (iDec >= Number(sLen)) { return "Decimals must be smaller than the Max Length (" + sLen + ")."; }
         return "";
       },
       onDecimalsChange: function (oEvent) {
@@ -517,6 +554,248 @@ sap.ui.define(
         var oIn = this.byId("inDecimals");
         oIn.setValueState(sErr ? "Error" : "None");
         oIn.setValueStateText(sErr);
+        this._showLengthState();
+      },
+      onMinLengthChange: function (oEvent) {
+        this.onDigitsChange(oEvent);
+        this._showLengthState();
+      },
+
+      // Max Length is required (a whole number above 0); Min Length is optional
+      // but may not exceed the Max Length. Returns { max: "...", min: "..." } errors.
+      _lengthErrors: function () {
+        var sMax = (this.byId("inLength").getValue() || "").trim();
+        var sMin = (this.byId("inMinLength").getValue() || "").trim();
+        var o = { max: "", min: "" };
+        if (sMax === "") { o.max = "Max Length is required."; }
+        else if (!(Number(sMax) > 0)) { o.max = "Max Length must be greater than 0."; }
+        if (sMin !== "" && sMax !== "" && !o.max && Number(sMin) > Number(sMax)) {
+          o.min = "Min Length cannot be greater than the Max Length (" + sMax + ").";
+        }
+        return o;
+      },
+      _showLengthState: function () {
+        var o = this._lengthErrors();
+        var oMax = this.byId("inLength"), oMin = this.byId("inMinLength");
+        oMax.setValueState(o.max ? "Error" : "None");
+        oMax.setValueStateText(o.max);
+        oMin.setValueState(o.min ? "Error" : "None");
+        oMin.setValueStateText(o.min);
+        this._showLengthRuleParams();
+      },
+
+      // ── SAP Level Validation ─────────────────────────────────────
+
+      onSapValidationChange: function (oEvent) {
+        var oCtx = this.getView().getBindingContext();
+        if (!oEvent.getParameter("selected") && oCtx && oCtx.getProperty("sap_check_id")) {
+          // unticked: the field validates as before, no Check ID kept
+          oCtx.setProperty("sap_check_id", null);
+        }
+        // the Validation tab exists only while SAP Level Validation is ticked
+        if (!oEvent.getParameter("selected") && this._oViewModel.getProperty("/selectedTab") === "validation") {
+          this._oViewModel.setProperty("/selectedTab", "general");
+          this.byId("detailTabs").setSelectedKey("general");
+        }
+        this._updateSapCheckDetail(oCtx && oCtx.getProperty("sap_check_id"));
+        this.onFieldChange();
+      },
+
+      onSapCheckChange: function (oEvent) {
+        this._updateSapCheckDetail(oEvent.getSource().getSelectedKey());
+        this.onFieldChange();
+      },
+
+      // Same source as the Maintain Search Helps list. Read again each time a field
+      // is opened, so a search help created meanwhile is offered without a page reload.
+      _loadSearchHelps: function () {
+        var oLookupsModel = this.getView().getModel("lookups");
+        return this.getOwnerComponent().getModel()
+          .bindList("/SearchHelps", null, [new Sorter("search_help_id")], [],
+            { $select: "search_help_id,description", $$groupId: "$direct" })
+          .requestContexts(0, 5000)
+          .then(function (aCtx) {
+            var aItems = [{ key: "", text: "— None —" }];
+            aCtx.forEach(function (c) {
+              aItems.push({
+                key: c.getProperty("search_help_id"),
+                text:
+                  c.getProperty("search_help_id") +
+                  " — " + c.getProperty("description"),
+              });
+            });
+            oLookupsModel.setProperty("/searchHelps", aItems);
+            oLookupsModel.setProperty("/searchHelpsList", aItems.slice(1));   // without "None" (Add Grid Column dialog)
+            // the open field's own search help stays in the list (added if missing)
+            var oCtx = this.getView().getBindingContext();
+            var oData = oCtx && oCtx.getObject();
+            if (oData) { this._showFieldValueTable(oData); }
+          }.bind(this))
+          .catch(function (oErr) {
+            MessageToast.show("Could not load Search Helps: " + oErr.message);
+          });
+      },
+
+      // Checks and the names of their input slots, read live from SAP
+      // (ZMDM_VALIDATION_SRV/CheckRegistrySet via the service entity SapCheckRegistry):
+      // one row per check, inputs in Param1–Param5. Sorted here: the registry is a
+      // pass-through to SAP, so ordering is not left to the remote service.
+      _loadSapCheckRegistry: function () {
+        var oLookups = this.getView().getModel("lookups");
+        this.getOwnerComponent().getModel()
+          .bindList("/SapCheckRegistry", null, null, null, { $$groupId: "$direct" })
+          .requestContexts(0, 5000)
+          .then(function (aCtx) {
+            this._aSapChecks = aCtx.map(function (c) { return c.getObject(); })
+              .filter(function (o) { return !o.Active || o.Active === "X"; })
+              .sort(function (a, b) { return a.CheckId.localeCompare(b.CheckId); });
+            oLookups.setProperty("/sapCheckIds", this._aSapChecks.map(function (o) {
+              return { key: o.CheckId, text: o.CheckId + (o.CheckDesc ? " — " + o.CheckDesc : "") };
+            }));
+            this._oViewModel.setProperty("/sapRegError", "");
+            this._refreshSapCheckDetail();
+          }.bind(this))
+          .catch(function (oErr) {
+            this._aSapChecks = [];
+            oLookups.setProperty("/sapCheckIds", []);
+            this._oViewModel.setProperty("/sapRegError",
+              "The SAP check list could not be read from SAP (ZMDM_VALIDATION_SRV): " + (oErr && oErr.message || "error"));
+            this._refreshSapCheckDetail();
+          }.bind(this));
+      },
+
+      // The portal's mapping: one row per Check ID with the screen field of each
+      // input slot (param1_field … param5_field). Kept in a binding of its own
+      // update group so a changed mapping is written by _saveSapCheckMapping
+      // when the field is saved.
+      _loadSapCheckMapping: function () {
+        this._oSapMapBinding = this.getOwnerComponent().getModel()
+          .bindList("/SapChecks", null, null, null, { $$updateGroupId: "sapCheckMap" });
+        this._mSapMapEdits = {};
+        return this._oSapMapBinding.requestContexts(0, 5000).then(function (aCtx) {
+          this._mSapMap = {};
+          aCtx.forEach(function (c) { this._mSapMap[c.getProperty("check_id")] = c; }.bind(this));
+          this._refreshSapCheckDetail();
+        }.bind(this)).catch(function () { this._mSapMap = {}; }.bind(this));
+      },
+
+      _refreshSapCheckDetail: function () {
+        var oCtx = this.getView().getBindingContext();
+        this._updateSapCheckDetail(oCtx && oCtx.getProperty("sap_check_id"));
+      },
+
+      // Rows of the chosen Check ID: its input slots (Param1–Param5) that SAP names,
+      // each with the screen field mapped to it, plus slots still mapped but no
+      // longer named in SAP. Drift warnings of the guide:
+      //   a named slot without a screen field          -> "parameter not mapped"
+      //   a mapped slot that is empty in SAP, or a check
+      //   that is missing / inactive in SAP            -> "obsolete mapping"
+      _updateSapCheckDetail: function (sCheckId) {
+        var oM = this.getView().getModel("sapChk");
+        if (!oM) { return; }
+        var oMapCtx = sCheckId ? (this._mSapMap || {})[sCheckId] : null;
+        var mEdits = this._mSapMapEdits || {};
+        var oReg = sCheckId ? (this._aSapChecks || []).filter(function (o) { return o.CheckId === sCheckId; })[0] : null;
+        var aRows = [];
+        if (sCheckId) {
+          for (var i = 1; i <= 5; i++) {
+            var sKey = sCheckId + "|" + i;
+            var sSaved = oMapCtx ? (oMapCtx.getProperty("param" + i + "_field_field_id") || "") : "";
+            var sRef = Object.prototype.hasOwnProperty.call(mEdits, sKey) ? mEdits[sKey] : sSaved;
+            var sName = oReg ? (oReg["Param" + i] || "") : "";
+            if (!sName && !sRef) { continue; }   // slot not used
+            var sState = "None", sStateText = "";
+            if (sName && !sRef) {
+              sState = "Warning"; sStateText = "Parameter not mapped: pick the screen field that supplies " + sName;
+            } else if (!sName && oReg) {
+              sState = "Warning"; sStateText = "Obsolete mapping: SAP no longer uses slot Param" + i + ". Clear it.";
+            }
+            aRows.push({
+              key: sKey, slot: i, slotText: "Param" + i,
+              check_id: sCheckId,
+              sap_parameter: sName || "—",
+              refId: sRef, refText: this._fieldText(sRef),
+              state: sState, stateText: sStateText
+            });
+          }
+        }
+        oM.setProperty("/items", aRows);
+
+        var aWarn = [];
+        var bRegLoaded = !!(this._aSapChecks && this._aSapChecks.length);
+        if (sCheckId && bRegLoaded && !oReg) {
+          aWarn.push("Obsolete mapping: Check ID " + sCheckId + " is missing or not active in SAP. Choose another check.");
+        }
+        var nUnmapped = aRows.filter(function (r) { return r.sap_parameter !== "—" && !r.refId; }).length;
+        if (nUnmapped) {
+          aWarn.push(nUnmapped + " parameter" + (nUnmapped === 1 ? " is" : "s are") + " not mapped to a screen field.");
+        }
+        var nObsolete = oReg ? aRows.filter(function (r) { return r.sap_parameter === "—"; }).length : 0;
+        if (nObsolete) {
+          aWarn.push(nObsolete + " mapped slot" + (nObsolete === 1 ? " is" : "s are") + " no longer used by SAP (obsolete mapping).");
+        }
+        oM.setProperty("/warning", aWarn.join(" "));
+      },
+
+      _fieldText: function (sFieldId) {
+        if (!sFieldId) { return "—"; }
+        var a = this.getView().getModel("lookups").getProperty("/allFields") || [];
+        var o = a.filter(function (x) { return x.key === sFieldId; })[0];
+        return o ? o.text : sFieldId;
+      },
+
+      onSapRefFieldChange: function (oEvent) {
+        var oSrc = oEvent.getSource();
+        var oRow = oSrc.getBindingContext("sapChk").getObject();
+        var sKey = oSrc.getSelectedKey();
+        if (!oSrc.getSelectedItem() && oSrc.getValue()) {   // typed text that is not a field
+          oSrc.setValueState("Error");
+          oSrc.setValueStateText("Pick a field from the list.");
+          return;
+        }
+        oSrc.setValueState("None");
+        this._mSapMapEdits = this._mSapMapEdits || {};
+        this._mSapMapEdits[oRow.key] = sKey;
+        this._refreshSapCheckDetail();
+        this.onFieldChange();
+      },
+
+      // Writes the changed slot mappings (shared by every field that uses the same
+      // Check ID): one SapCheck row per check. Returns a promise; nothing to do
+      // when nothing changed.
+      _saveSapCheckMapping: function () {
+        var mEdits = this._mSapMapEdits || {};
+        var aKeys = Object.keys(mEdits);
+        if (!aKeys.length || !this._oSapMapBinding) { return Promise.resolve(); }
+        var mByCheck = {};
+        aKeys.forEach(function (sKey) {
+          var a = sKey.split("|");
+          (mByCheck[a[0]] = mByCheck[a[0]] || {})["param" + a[1] + "_field_field_id"] = mEdits[sKey] || null;
+        });
+        var aCreated = [];
+        Object.keys(mByCheck).forEach(function (sCheckId) {
+          var mSet = mByCheck[sCheckId];
+          var oCtx = (this._mSapMap || {})[sCheckId];
+          if (oCtx) {
+            Object.keys(mSet).forEach(function (sProp) {
+              if ((oCtx.getProperty(sProp) || null) !== mSet[sProp]) { oCtx.setProperty(sProp, mSet[sProp]); }
+            });
+          } else if (Object.keys(mSet).some(function (p) { return !!mSet[p]; })) {
+            var oNew = this._oSapMapBinding.create(Object.assign({ check_id: sCheckId }, mSet));
+            aCreated.push(oNew.created());
+          }
+        }.bind(this));
+        return Promise.all([this.getView().getModel().submitBatch("sapCheckMap")].concat(aCreated))
+          .then(function () {
+            if (this.getView().getModel().hasPendingChanges("sapCheckMap")) {
+              throw new Error("the SAP check mapping could not be saved");
+            }
+            return this._loadSapCheckMapping();
+          }.bind(this))
+          .catch(function (oErr) {
+            this.getView().getModel().resetChanges("sapCheckMap");
+            throw oErr;
+          }.bind(this));
       },
 
       // Decimals only make sense for DECIMAL: the input is enabled by an
@@ -615,9 +894,18 @@ sap.ui.define(
         var oVal = this.byId("selValidation");
         if (oVal) { oVal.setSelectedKey(""); }
         var oTrg = this.byId("selTrigger");
-        if (oTrg) { oTrg.setSelectedKey("CHANGE"); }
+        if (oTrg) { oTrg.setSelectedKey("FIELD"); }
         this._clearValidationPreview();
         this._syncValidationRules();
+        // nor the Check ID details / length errors
+        var oChk = this.byId("selSapCheck");
+        if (oChk) { oChk.setSelectedKey(""); }
+        this._mSapMapEdits = {};
+        this._updateSapCheckDetail(null);
+        ["inLength", "inMinLength"].forEach(function (sId) {
+          var o = this.byId(sId);
+          if (o) { o.setValueState("None"); }
+        }.bind(this));
       },
 
       _isGrid: function () {
@@ -1025,7 +1313,7 @@ sap.ui.define(
       _updateValueTablePreview: function (sShId) {
         var oInfo = this.getView().getModel("shInfo");
         if (!sShId) {
-          oInfo.setData({ fields: [], valueTable: "\u2014", backendTable: "\u2014", maxResults: "\u2014" });
+          oInfo.setData({ fields: [], valueTable: "\u2014", backendTable: "\u2014", maxResults: "\u2014", inputFields: "\u2014" });
           return;
         }
         this._sShShown = sShId;
@@ -1035,7 +1323,7 @@ sap.ui.define(
           oModel.bindList("/SearchHelpFields", null, [new Sorter("position")],
             [new Filter("search_help_search_help_id", FilterOperator.EQ, sShId)], { $$groupId: "$direct", $expand: "ref_field($select=field_id,technical_name,description)" }).requestContexts(0, 10)
         ]).then(function (r) {
-          if (this._sShShown !== sShId) { return; }
+          if (this._sShShown !== sShId) { return Promise.resolve(); }
           var o = r[0] || {}, vt = o.value_table || {};
           oInfo.setData({
             valueTable: vt.value_table_id ? vt.value_table_id + (vt.description ? " \u2014 " + vt.description : "") : "\u2014",
@@ -1046,10 +1334,29 @@ sap.ui.define(
               return {
                 position: f.position, technical_name: f.technical_name, description: f.description || "",
                 imp: !!f.is_import, exp: !!f.is_export,
-                ref: rf ? (rf.technical_name || rf.field_id) + (rf.description ? " \u2014 " + rf.description : "") : "\u2014"
+                ref: rf ? (rf.technical_name || rf.field_id) : "\u2014"   // technical name, as on the Search Help page
               };
             })
           });
+          // fields whose value narrows the list = the Input Fields shown on the Validation tab
+          var aIn = (oInfo.getProperty("/fields") || []).filter(function (f) { return f.imp; })
+            .map(function (f) { return f.technical_name; });
+          oInfo.setProperty("/inputFields", aIn.length ? aIn.join(", ") : "\u2014");
+
+          // Search helps saved before the reference screen field became mandatory have none stored:
+          // show the screen field of the same technical name from the field list instead.
+          var aMiss = (oInfo.getProperty("/fields") || []).filter(function (f) { return f.ref === "\u2014"; });
+          if (!aMiss.length) { return; }
+          var aFlt = aMiss.map(function (f) { return new Filter("technical_name", FilterOperator.EQ, f.technical_name); });
+          return oModel.bindList("/FieldMasters", null, [], [new Filter({ filters: aFlt, and: false })],
+            { $$groupId: "$direct", $select: "field_id,technical_name" }).requestContexts(0, 200).then(function (aC) {
+            if (this._sShShown !== sShId) { return; }
+            var mHave = {};
+            aC.forEach(function (c) { mHave[(c.getProperty("technical_name") || "").toUpperCase()] = true; });
+            var aAll = oInfo.getProperty("/fields") || [];
+            aAll.forEach(function (f) { if (f.ref === "\u2014" && mHave[(f.technical_name || "").toUpperCase()]) { f.ref = f.technical_name; } });
+            oInfo.setProperty("/fields", aAll);
+          }.bind(this));
         }.bind(this)).catch(function () {});
       },
 
@@ -1084,9 +1391,22 @@ sap.ui.define(
         this.byId("valParam2").setText(oRule.input_param_2 || "—");
         this.byId("valParam3").setText(oRule.input_param_3 || "—");
         this.byId("valErrMsg").setText(oRule.error_message || "—");
+        this._sValFn = oRule.function_name || "";
+        this._showLengthRuleParams();
+      },
+
+      // The length rule (checkMaxLength) checks against this field's own Max / Min
+      // Length (General tab), not a fixed parameter: show those as its parameters.
+      _showLengthRuleParams: function () {
+        if (this._sValFn !== "checkMaxLength") { return; }
+        var sMax = (this.byId("inLength").getValue() || "").trim();
+        var sMin = (this.byId("inMinLength").getValue() || "").trim();
+        this.byId("valParam1").setText("Max Length: " + (sMax || "—") + " (General tab)");
+        this.byId("valParam2").setText("Min Length: " + (sMin || "—") + " (General tab)");
       },
 
       _clearValidationPreview: function () {
+        this._sValFn = "";
         [
           "valFnName",
           "valDesc",
@@ -1336,6 +1656,34 @@ sap.ui.define(
           return;
         }
 
+        // Max Length is required; Min Length is optional but not above the Max Length
+        var oLenErr = this._lengthErrors();
+        if (oLenErr.max || oLenErr.min) {
+          this._showLengthState();
+          MessageBox.error(oLenErr.max || oLenErr.min);
+          this._oViewModel.setProperty("/selectedTab", "general");
+          this.byId("detailTabs").setSelectedKey("general");
+          return;
+        }
+        var oCtxL = this.getView().getBindingContext();
+        if (oCtxL) {
+          // stored as numbers; an emptied Min Length is saved as no value
+          var sMaxL = String(this.byId("inLength").getValue()).trim();
+          var sMinL = String(this.byId("inMinLength").getValue()).trim();
+          if (oCtxL.getProperty("length") !== Number(sMaxL)) { oCtxL.setProperty("length", Number(sMaxL)); }
+          var vMinL = sMinL === "" ? null : Number(sMinL);
+          if (oCtxL.getProperty("min_length") !== vMinL) { oCtxL.setProperty("min_length", vMinL); }
+        }
+
+        // SAP Level Validation needs a Check ID; without it the field validates as before
+        var oCtxS = this.getView().getBindingContext();
+        if (oCtxS && oCtxS.getProperty("sap_validation") === true && !oCtxS.getProperty("sap_check_id")) {
+          MessageBox.error("SAP Level Validation is ticked: select a Check ID on the Validation tab.");
+          this._oViewModel.setProperty("/selectedTab", "validation");
+          this.byId("detailTabs").setSelectedKey("validation");
+          return;
+        }
+
         // Decimals must be a sensible number for the Length
         if (this._currentDataType() === "DECIMAL") {
           var sDecErr = this._decimalsError();
@@ -1363,6 +1711,25 @@ sap.ui.define(
           }
         }
 
+        // Validation tab: keep only what applies to the Display Type —
+        // a Search Help field has no Validation Rule (it is checked against its reference
+        // table), and an Input field set to "Validate via SAP" has none either.
+        if (oCtxV) {
+          var sDispV = this._isGrid() ? "GRID" : (this.byId("selDisplayType").getSelectedKey() || oCtxV.getProperty("display_type"));
+          var sModeV = oCtxV.getProperty("validation_mode") || "RULE";
+          if (sDispV === "SEARCH_HELP" && oCtxV.getProperty("validation_validation_id")) {
+            oCtxV.setProperty("validation_validation_id", null);
+          }
+          // The Validation Type choice was removed (SAP checks use SAP Level Validation now):
+          // every field validates by rule, also ones saved earlier as "Validate via SAP".
+          if (sModeV !== "RULE") { oCtxV.setProperty("validation_mode", "RULE"); }
+          // SAP Level Validation replaces the validation rule (the rule is hidden while it is ticked)
+          if (oCtxV.getProperty("sap_validation") === true && oCtxV.getProperty("validation_validation_id")) {
+            oCtxV.setProperty("validation_validation_id", null);
+          }
+          if (!oCtxV.getProperty("message_type")) { oCtxV.setProperty("message_type", "ERROR"); }
+        }
+
         // A Search Help display type renders a value list — without a
         // Value Table mapped, it would show with nothing to select. Require one
         // before saving so the field is actually usable once created.
@@ -1387,6 +1754,22 @@ sap.ui.define(
             this.byId("detailTabs").setSelectedKey("dropdown");
             return;
           }
+        }
+
+        // A Grid field needs at least one column definition. Counting the saved columns of an
+        // existing field needs a request, so Save runs again once the count is known.
+        if (bGrid && !this._bGridColsOk) {
+          this._countGridColumns().then(function (iCols) {
+            if (!iCols) {
+              MessageBox.error("Add at least one grid column on the Grid Columns tab before saving.");
+              this._oViewModel.setProperty("/selectedTab", "gridcolumns");
+              this.byId("detailTabs").setSelectedKey("gridcolumns");
+              return;
+            }
+            this._bGridColsOk = true;
+            try { this.onSave(); } finally { this._bGridColsOk = false; }
+          }.bind(this));
+          return;
         }
 
         if (!bGrid && !sDisplayType) {
@@ -1442,6 +1825,7 @@ sap.ui.define(
                   return this._savePendingAssignments(sFieldId)
                     .then(function () { return this._savePendingGridColumns(sFieldId); }.bind(this))
                     .then(function () { return this._saveDataEntry(sFieldId); }.bind(this))
+                    .then(function () { return this._saveSapCheckMapping(); }.bind(this))
                     .then(function () { return bWasCreated; });
                 }.bind(this)
               )
@@ -1460,6 +1844,7 @@ sap.ui.define(
                     // painted, so it never becomes visible. A short delay lets it
                     // render first; the toast itself still floats above the list
                     // once we're there.
+                    this._oViewModel.setProperty("/leaveOk", true);   // saved: leave without asking
                     setTimeout(this.onNavBack.bind(this), 300);
                   } else {
                     this._oViewModel.setProperty("/editMode", false);
@@ -1516,8 +1901,11 @@ sap.ui.define(
       onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
 
       onCancel: function () {
+        // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+        if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
         var fnGoBack = function () {
           this.getView().getModel().resetChanges("fieldMasterUpdate");
+          this._mSapMapEdits = {};   // unsaved Ref screen field changes
           this._oViewModel.setProperty("/isDirty", false);
           if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
           // existing field: discard the changes and go back to the read-only view
@@ -1566,6 +1954,9 @@ sap.ui.define(
               description: oData.description + " (Copy)",
               data_type: oData.data_type,
               length: oData.length,
+              min_length: oData.min_length,
+              sap_validation: !!oData.sap_validation,
+              sap_check_id: oData.sap_check_id || null,
               decimals: oData.decimals,
               display_type: oData.display_type,
               active: false, // new copy starts inactive
@@ -1576,6 +1967,10 @@ sap.ui.define(
               sub_group_group_id: oData.sub_group_group_id,
               search_help_search_help_id: oData.search_help_search_help_id,
               validation_validation_id: oData.validation_validation_id,
+              validation_mode: oData.validation_mode,
+              validation_trigger: oData.validation_trigger,
+              message_type: oData.message_type,
+              message_text: oData.message_text,
             });
             // Keep a reference so the transient list binding is not garbage-collected.
             this._oCreateListBinding = oListBinding;
@@ -1668,20 +2063,11 @@ sap.ui.define(
         }.bind(this)).catch(function () {});
       },
 
-      // Change History tab: created / last changed, taken from the record itself
+      // Change History tab: every change with the parameter, old and new value (server AuditLog)
       _loadChangeLog: function () {
         var oCtx = this.getView().getBindingContext();
-        if (!oCtx) { return; }
-        var oHist = this.getView().getModel("history");
-        var fmt = function (v) { return v ? oDateFmt.format(new Date(v)) : "—"; };
-        var oB = oCtx.getModel().bindContext(oCtx.getPath(), null, { $select: "createdAt,createdBy,modifiedAt,modifiedBy" });
-        oB.requestObject().then(function (o) {
-          o = o || {};
-          var aHist = [];
-          if (o.createdAt) { aHist.push({ event: "Created", by: o.createdBy || "—", on: fmt(o.createdAt) }); }
-          if (o.modifiedAt && o.modifiedAt !== o.createdAt) { aHist.push({ event: "Last changed", by: o.modifiedBy || "—", on: fmt(o.modifiedAt) }); }
-          oHist.setProperty("/items", aHist);
-        });
+        if (!oCtx || this._oViewModel.getProperty("/isNew")) { this.getView().getModel("history").setProperty("/items", []); return; }
+        ChangeHistory.loadLog(this.getView(), "FieldMaster", oCtx.getProperty("field_id"));
       },
 
       // ── Change Log cell text: show only what actually changed ──────
@@ -1779,6 +2165,21 @@ sap.ui.define(
         }.bind(this)).catch(function () {
           // New/unsaved record has no nav path yet — leave empty, no error.
         });
+      },
+
+      // Number of grid columns the field has: the staged ones of a new field, else the saved ones
+      // (or the rows on the Grid Columns tab, when more are shown there).
+      _countGridColumns: function () {
+        var iShown = this._getLoadedGridColumnRows().length;
+        if (this._oViewModel.getProperty("/isNew")) { return Promise.resolve(iShown); }
+        var oCtx = this.getView().getBindingContext();
+        var sFieldId = oCtx && oCtx.getProperty("field_id");
+        if (!sFieldId) { return Promise.resolve(iShown); }
+        return this.getView().getModel().bindList("/GridColumns", null, [],
+          [new Filter("field_field_id", FilterOperator.EQ, sFieldId)], { $select: "column_name", $$groupId: "$direct" })
+          .requestContexts(0, 1)
+          .then(function (aCtx) { return Math.max(aCtx.length, iShown); })
+          .catch(function () { return iShown; });
       },
 
       _getLoadedGridColumnRows: function () {
@@ -1967,7 +2368,7 @@ sap.ui.define(
                   } })
               ] })
             }
-          });
+          }).addStyleClass("sapMDMFormalTable mdmCompactRows");
           var oOptBox = new VBox({
             visible: false, width: "100%",
             items: [
