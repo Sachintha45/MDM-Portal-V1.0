@@ -8,10 +8,11 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "sap/ui/core/format/DateFormat",
-    "mdm/portal/util/ValueTableIO"
+    "mdm/portal/util/ValueTableIO",
+    "mdm/portal/util/ChangeHistory"
 ], function (
     Controller, Fragment, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, DateFormat, ValueTableIO
+    MessageToast, MessageBox, DateFormat, ValueTableIO, ChangeHistory
 ) {
     "use strict";
 
@@ -161,12 +162,8 @@ sap.ui.define([
             this._oViewModel.setProperty("/isSap", oData.source === "SAP" && !this._oViewModel.getProperty("/isNew"));
             this._applyNames([oData.field1_tech_name, oData.field2_tech_name, oData.field3_tech_name, oData.field4_tech_name, oData.field5_tech_name], [oData.field1_desc, oData.field2_desc, oData.field3_desc, oData.field4_desc, oData.field5_desc]);
 
-            var fmt = function (v) { return v ? oDateFmt.format(new Date(v)) : "—"; };
-            var aHist = [];
-            if (oData.createdAt) { aHist.push({ event: "Created", by: oData.createdBy || "—", on: fmt(oData.createdAt) }); }
-            if (oData.modifiedAt && oData.modifiedAt !== oData.createdAt) { aHist.push({ event: "Last changed", by: oData.modifiedBy || "—", on: fmt(oData.modifiedAt) }); }
-            if (oData.last_loaded_at) { aHist.push({ event: "Last SAP load / upload", by: "—", on: fmt(oData.last_loaded_at) }); }
-            this.getView().getModel("history").setProperty("/items", aHist);
+            // Change History tab: every change with the parameter, old and new value (server AuditLog)
+            ChangeHistory.loadLog(this.getView(), "ValueTable", this._oViewModel.getProperty("/isNew") ? "" : sId);
         },
 
         // Column heading: the description only ("Company Code"); the technical name when there is
@@ -627,7 +624,21 @@ sap.ui.define([
                 .then(function () { if (oUploader && oUploader.clear) { oUploader.clear(); } });
         },
 
+        // Download: first Template or Data is chosen
         onDownloadValues: function () {
+            ValueTableIO.askDownloadType("Download Values",
+                "The values of this reference data table, in the upload layout.",
+                function (bFormat) {
+                    if (bFormat) {
+                        var oInfo = this._oViewModel.getProperty("/isNew") ? { id: "NEW", names: this._aNames || [] } : this._vtInfo();
+                        ValueTableIO.downloadValuesFormat(oInfo).catch(function (e) { MessageBox.error(e.message || "Download failed."); });
+                        return;
+                    }
+                    this._downloadValueData();
+                }.bind(this));
+        },
+
+        _downloadValueData: function () {
             if (this._oViewModel.getProperty("/isNew")) {
                 var aS = this._stagedItems();
                 if (!aS.length) { MessageToast.show("There are no values to download yet."); return; }
@@ -701,6 +712,8 @@ sap.ui.define([
 
         // Cancel: a new record goes back to the list; an existing one returns to display mode
         onCancel: function () {
+            // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+            if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
             var bNew = this._oViewModel.getProperty("/isNew");
             var fnBack = function () {
                 this.getOwnerComponent().getModel().resetChanges(GROUP);

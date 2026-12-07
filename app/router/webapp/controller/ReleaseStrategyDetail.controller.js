@@ -1039,6 +1039,8 @@ sap.ui.define([
 
                     if (bWasCreated) {
                         this._oCreateListBinding = null;
+                        this._oViewModel.setProperty("/leaveOk", true);   // saved: leave without asking
+
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
                         oCtx.requestObject().then(function (oData) {
@@ -1062,6 +1064,8 @@ sap.ui.define([
 
         // ── Cancel ───────────────────────────────────────────────────
         onCancel: function () {
+            // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+            if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
             var fnGoBack = function () {
                 var oModel = this.getOwnerComponent().getModel();
                 oModel.resetChanges("releaseStrategyUpdate");

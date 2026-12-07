@@ -160,22 +160,17 @@
                                     <Column width="5rem" hAlign="Center">
                                         <Label text="{i18n>lbl.status}" design="Bold"/>
                                     </Column>
-                                    <Column width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onSubGroupRowPress">
+                                    <ColumnListItem>
                                         <cells>
-                                            <Link text="{subGroups>group_id}"
-                                                  press=".onSubGroupLinkPress" wrapping="false"/>
+                                            <Text text="{subGroups>group_id}" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{subGroups>technical_name}" wrapping="false"/>
                                             <Text text="{subGroups>description}" wrapping="false"/>
                                             <Text text="{subGroups>sequence}" wrapping="false"/>
                                             <ObjectStatus
                                                 text="{= ${subGroups>active} ? 'Active' : 'Inactive'}"
                                                 state="{= ${subGroups>active} ? 'Success' : 'Error'}"/>
-                                            <Button icon="sap-icon://slim-arrow-right"
-                                                    type="Transparent"
-                                                    press=".onSubGroupRowPress"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
@@ -233,10 +228,9 @@
                                     <Column visible="{view>/editMode}" width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onFieldRowPress">
+                                    <ColumnListItem>
                                         <cells>
-                                            <Link text="{assignedFields>field_id}"
-                                                  press=".onFieldLinkPress" wrapping="false"/>
+                                            <Text text="{assignedFields>field_id}" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{assignedFields>technical_name}" wrapping="false"/>
                                             <Text text="{assignedFields>description}" wrapping="false"/>
                                             <Text text="{assignedFields>data_type}"   wrapping="false"/>
@@ -259,29 +253,25 @@
                     <!-- ── TAB 4 · Change Log ── -->
                     <IconTabFilter text="Change History" key="changelog">
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change History" level="H4"/></Toolbar></headerToolbar><content>
-                        <Table class="sapMDMFormalTable" id="logTable" fixedLayout="true"
-                               noDataText="No changes recorded yet."
-                               alternateRowColors="true"
-                               items="{path: '/AuditLogs', suspended: true}">
+                        <Table id="logTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No changes recorded yet." fixedLayout="true"
+                               alternateRowColors="true" items="{history>/items}">
                             <columns>
-                                <Column width="11rem"><Label text="{i18n>col.timestamp}" design="Bold"/></Column>
-                                <Column width="9rem"><Label text="{i18n>col.user}" design="Bold"/></Column>
-                                <Column width="7rem"><Label text="{i18n>col.action}" design="Bold"/></Column>
-                                <Column><Label text="{i18n>lbl.triggerBefore}" design="Bold"/></Column>
-                                <Column><Label text="{i18n>lbl.triggerAfter}" design="Bold"/></Column>
+                                <Column width="11rem"><Label text="Date / Time" design="Bold"/></Column>
+                                <Column width="9rem"><Label text="User" design="Bold"/></Column>
+                                <Column width="6rem"><Label text="Action" design="Bold"/></Column>
+                                <Column width="14rem"><Label text="Changed Field" design="Bold"/></Column>
+                                <Column><Label text="Old Value" design="Bold"/></Column>
+                                <Column><Label text="New Value" design="Bold"/></Column>
                             </columns>
                             <items>
                                 <ColumnListItem>
                                     <cells>
-                                        <Text text="{acted_at}" wrapping="false"/>
-                                        <Text text="{actor}"    wrapping="false"/>
-                                        <ObjectStatus
-                                            text="{action}"
-                                            state="{= ${action} === 'CREATE' ? 'Success' :
-                                                   ${action} === 'DELETE' ? 'Error'   :
-                                                   ${action} === 'UPDATE' ? 'Warning' : 'None'}"/>
-                                        <Text text="{before_value}" maxLines="3"/>
-                                        <Text text="{after_value}"  maxLines="3"/>
+                                        <Text text="{= ${history>first} ? ${history>on} : '' }" wrapping="false"/>
+                                        <Text text="{= ${history>first} ? ${history>by} : '' }" wrapping="false"/>
+                                        <ObjectStatus text="{= ${history>first} ? ${history>action} : '' }" state="{history>state}"/>
+                                        <Text text="{history>param}" class="mdmBoldText"/>
+                                        <Text text="{history>oldv}" maxLines="3"/>
+                                        <Text text="{history>newv}" maxLines="3"/>
                                     </cells>
                                 </ColumnListItem>
                             </items>

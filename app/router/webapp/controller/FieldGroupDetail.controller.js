@@ -9,10 +9,11 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/GroupHeaderListItem",
     "sap/ui/core/format/DateFormat",
-    "mdm/portal/util/TechnicalName"
+    "mdm/portal/util/TechnicalName",
+    "mdm/portal/util/ChangeHistory"
 ], function (
     Controller, Fragment, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, GroupHeaderListItem, DateFormat, TechnicalName
+    MessageToast, MessageBox, GroupHeaderListItem, DateFormat, TechnicalName, ChangeHistory
 ) {
     "use strict";
 
@@ -38,6 +39,7 @@ sap.ui.define([
         },
 
         onInit: function () {
+            ChangeHistory.setupModel(this.getView());
             this._oViewModel = new JSONModel({
                 busy            : false,
                 isNew           : false,
@@ -381,20 +383,6 @@ sap.ui.define([
                 this._oViewModel.setProperty("/subGroupCount", String(aItems.length));
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Could not load sub groups: " + e.message);
-            });
-        },
-
-        onSubGroupRowPress: function (oEvent) {
-            var sGroupId = oEvent.getSource().getBindingContext("subGroups").getProperty("group_id");
-            this.getOwnerComponent().getRouter().navTo("fieldGroupDetail", {
-                groupId: encodeURIComponent(sGroupId.toLowerCase())
-            });
-        },
-
-        onSubGroupLinkPress: function (oEvent) {
-            var sGroupId = oEvent.getSource().getBindingContext("subGroups").getProperty("group_id");
-            this.getOwnerComponent().getRouter().navTo("fieldGroupDetail", {
-                groupId: encodeURIComponent(sGroupId.toLowerCase())
             });
         },
 
@@ -756,20 +744,6 @@ sap.ui.define([
             this.getView().getModel("assignFgPicker").setProperty("/selectedCount", iCount);
         },
 
-        onFieldRowPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assignedFields").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", {
-                fieldId: encodeURIComponent(sFieldId.toLowerCase())
-            });
-        },
-
-        onFieldLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assignedFields").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", {
-                fieldId: encodeURIComponent(sFieldId.toLowerCase())
-            });
-        },
-
         // Unassign a field from the group shown on this page — mirrors
         // onAssignFgConfirm, but clears the FK instead of setting it.
         // A field can appear in a MAIN group's list either because its own
@@ -828,31 +802,12 @@ sap.ui.define([
         },
 
         // ── Change log tab ───────────────────────────────────────────
+        // Change History tab: every change with the parameter, old and new value (server AuditLog)
         _loadChangeLog: function () {
             var oCtx = this.getView().getBindingContext();
-            if (!oCtx) { return; }
-            var sGroupId = oCtx.getProperty("group_id");
-            if (!sGroupId) { return; }
-
-            // Populate managed-field strip
-            var oVm = this._oViewModel;
-            oVm.setProperty("/clCreatedAt",  this._fmtDate(oCtx.getProperty("createdAt")));
-            oVm.setProperty("/clCreatedBy",  oCtx.getProperty("createdBy")  || "\u2014");
-            oVm.setProperty("/clModifiedAt", this._fmtDate(oCtx.getProperty("modifiedAt")));
-            oVm.setProperty("/clModifiedBy", oCtx.getProperty("modifiedBy") || "\u2014");
-
-            var oTable   = this.byId("logTable");
-            var oBinding = oTable && oTable.getBinding("items");
-            if (!oBinding) { return; }
-            // newest first, and re-read every time (an unchanged filter would
-            // otherwise keep serving the rows loaded the first time)
-            oBinding.sort(new Sorter("acted_at", true));
-            oBinding.filter([
-                new Filter("entity_name", FilterOperator.EQ, "FieldGroup"),
-                new Filter("entity_key",  FilterOperator.EQ, sGroupId)
-            ]);
-            if (oBinding.isSuspended && oBinding.isSuspended()) { oBinding.resume(); }
-            else { oBinding.refresh(); }
+            var sGroupId = oCtx && oCtx.getProperty("group_id");
+            if (!sGroupId || this._oViewModel.getProperty("/isNew")) { this.getView().getModel("history").setProperty("/items", []); return; }
+            ChangeHistory.loadLog(this.getView(), "FieldGroup", sGroupId);
         },
 
         _fmtDate: function (sVal) {
@@ -953,6 +908,7 @@ sap.ui.define([
                         // Delay slightly so the toast actually paints before the
                         // route change tears the page down.
                         this._oCreateListBinding = null;
+                        this._oViewModel.setProperty("/leaveOk", true);   // saved: leave without asking
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
                         this._oViewModel.setProperty("/editMode", false);
@@ -973,6 +929,8 @@ sap.ui.define([
 
         // ── Cancel ───────────────────────────────────────────────────
         onCancel: function () {
+            // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+            if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
             var fnGoBack = function () {
                 this.getOwnerComponent().getModel().resetChanges("fieldGroupUpdate");
                 this._oViewModel.setProperty("/isDirty", false);

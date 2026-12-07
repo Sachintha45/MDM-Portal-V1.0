@@ -30,6 +30,7 @@ sap.ui.define(
     "sap/ui/layout/Grid",
     "sap/ui/layout/GridData",
     "sap/m/FlexItemData",
+    "mdm/portal/util/ChangeHistory",
   ],
   function (
     Controller,
@@ -61,6 +62,7 @@ sap.ui.define(
     Grid,
     GridData,
     FlexItemData,
+    ChangeHistory,
   ) {
     "use strict";
 
@@ -1754,6 +1756,22 @@ sap.ui.define(
           }
         }
 
+        // A Grid field needs at least one column definition. Counting the saved columns of an
+        // existing field needs a request, so Save runs again once the count is known.
+        if (bGrid && !this._bGridColsOk) {
+          this._countGridColumns().then(function (iCols) {
+            if (!iCols) {
+              MessageBox.error("Add at least one grid column on the Grid Columns tab before saving.");
+              this._oViewModel.setProperty("/selectedTab", "gridcolumns");
+              this.byId("detailTabs").setSelectedKey("gridcolumns");
+              return;
+            }
+            this._bGridColsOk = true;
+            try { this.onSave(); } finally { this._bGridColsOk = false; }
+          }.bind(this));
+          return;
+        }
+
         if (!bGrid && !sDisplayType) {
           MessageBox.error("Display Type is required.");
           this.byId("detailTabs").setSelectedKey("general");
@@ -1826,6 +1844,7 @@ sap.ui.define(
                     // painted, so it never becomes visible. A short delay lets it
                     // render first; the toast itself still floats above the list
                     // once we're there.
+                    this._oViewModel.setProperty("/leaveOk", true);   // saved: leave without asking
                     setTimeout(this.onNavBack.bind(this), 300);
                   } else {
                     this._oViewModel.setProperty("/editMode", false);
@@ -1882,6 +1901,8 @@ sap.ui.define(
       onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
 
       onCancel: function () {
+        // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+        if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
         var fnGoBack = function () {
           this.getView().getModel().resetChanges("fieldMasterUpdate");
           this._mSapMapEdits = {};   // unsaved Ref screen field changes
@@ -2042,20 +2063,11 @@ sap.ui.define(
         }.bind(this)).catch(function () {});
       },
 
-      // Change History tab: created / last changed, taken from the record itself
+      // Change History tab: every change with the parameter, old and new value (server AuditLog)
       _loadChangeLog: function () {
         var oCtx = this.getView().getBindingContext();
-        if (!oCtx) { return; }
-        var oHist = this.getView().getModel("history");
-        var fmt = function (v) { return v ? oDateFmt.format(new Date(v)) : "—"; };
-        var oB = oCtx.getModel().bindContext(oCtx.getPath(), null, { $select: "createdAt,createdBy,modifiedAt,modifiedBy" });
-        oB.requestObject().then(function (o) {
-          o = o || {};
-          var aHist = [];
-          if (o.createdAt) { aHist.push({ event: "Created", by: o.createdBy || "—", on: fmt(o.createdAt) }); }
-          if (o.modifiedAt && o.modifiedAt !== o.createdAt) { aHist.push({ event: "Last changed", by: o.modifiedBy || "—", on: fmt(o.modifiedAt) }); }
-          oHist.setProperty("/items", aHist);
-        });
+        if (!oCtx || this._oViewModel.getProperty("/isNew")) { this.getView().getModel("history").setProperty("/items", []); return; }
+        ChangeHistory.loadLog(this.getView(), "FieldMaster", oCtx.getProperty("field_id"));
       },
 
       // ── Change Log cell text: show only what actually changed ──────
@@ -2153,6 +2165,21 @@ sap.ui.define(
         }.bind(this)).catch(function () {
           // New/unsaved record has no nav path yet — leave empty, no error.
         });
+      },
+
+      // Number of grid columns the field has: the staged ones of a new field, else the saved ones
+      // (or the rows on the Grid Columns tab, when more are shown there).
+      _countGridColumns: function () {
+        var iShown = this._getLoadedGridColumnRows().length;
+        if (this._oViewModel.getProperty("/isNew")) { return Promise.resolve(iShown); }
+        var oCtx = this.getView().getBindingContext();
+        var sFieldId = oCtx && oCtx.getProperty("field_id");
+        if (!sFieldId) { return Promise.resolve(iShown); }
+        return this.getView().getModel().bindList("/GridColumns", null, [],
+          [new Filter("field_field_id", FilterOperator.EQ, sFieldId)], { $select: "column_name", $$groupId: "$direct" })
+          .requestContexts(0, 1)
+          .then(function (aCtx) { return Math.max(aCtx.length, iShown); })
+          .catch(function () { return iShown; });
       },
 
       _getLoadedGridColumnRows: function () {

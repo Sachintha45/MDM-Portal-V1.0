@@ -108,7 +108,7 @@
                             <Label text="Icon" design="Bold"/></Column>
                         <Column id="colApplic"    width="10rem" vAlign="Middle" importance="Medium">
                             <Label text="Applicable To" design="Bold"/></Column>
-                        <Column id="colFields"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Medium">
+                        <Column id="colFields"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Medium" visible="false">
                             <Label text="Additional Fields" design="Bold"/></Column>
                         <Column id="colStatus"    width="5rem"  vAlign="Middle" hAlign="Center" importance="High">
                             <Label text="Status" design="Bold"/></Column>

@@ -132,7 +132,7 @@
                                    }">
                                 <columns>
                                     <!-- Main ▸ Sub Group is shown once in each group header row, not on every field row -->
-                                    <Column width="20%"><Label text="Field Name"   design="Bold"/></Column>
+                                    <Column width="20%"><Label text="Technical Name" design="Bold"/></Column>
                                     <Column width="57%"><Label text="Description"  design="Bold"/></Column>
                                     <Column width="15%" hAlign="Center"><Label text="Field Status"  design="Bold"/></Column>
                                     <Column visible="{view>/editMode}" width="8%" hAlign="End"/>
@@ -140,7 +140,7 @@
                                 <items>
                                     <ColumnListItem type="Active" press=".onFieldRowPress">
                                         <cells>
-                                            <Link text="{= ${assigned>technical_name} || ${assigned>field_id} }" press=".onFieldLinkPress" wrapping="false"/>
+                                            <Text text="{= ${assigned>technical_name} || ${assigned>field_id} }" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{assigned>description}" wrapping="false"/>
                                             <ObjectStatus
                                                 text="{path: 'assigned>field_status', formatter: '.formatStatusText'}"
@@ -176,7 +176,7 @@
                                     <Column width="4rem" hAlign="Center"><Label text="Order" design="Bold"/></Column>
                                     <Column width="7rem"><Label text="Field Name" design="Bold"/></Column>
                                     <Column><Label text="Description" design="Bold"/></Column>
-                                    <Column width="7rem"><Label text="Source Group" design="Bold"/></Column>
+                                    <Column width="12rem"><Label text="Source Section" design="Bold"/></Column>
                                     <Column width="6rem"><Label text="Data Type" design="Bold"/></Column>
                                     <Column visible="{view>/editMode}" width="3rem" hAlign="End"/>
                                 </columns>
@@ -184,7 +184,7 @@
                                     <ColumnListItem>
                                         <cells>
                                             <Text text="{prereq>sequence}" wrapping="false"/>
-                                            <Link text="{= ${prereq>technical_name} || ${prereq>field_id} }" press=".onPrereqLinkPress" wrapping="false"/>
+                                            <Text text="{= ${prereq>technical_name} || ${prereq>field_id} }" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{prereq>description}" wrapping="false"/>
                                             <Text text="{prereq>group_path}" wrapping="false"/>
                                             <Text text="{prereq>data_type}" wrapping="false"/>
@@ -224,9 +224,9 @@
                                     <Column visible="{view>/editMode}" width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onPrereqRolePress">
+                                    <ColumnListItem>
                                         <cells>
-                                            <Link text="{prereqroles>role_id}" press=".onPrereqRoleLinkPress" wrapping="false"/>
+                                            <Text text="{prereqroles>role_id}" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{prereqroles>technical_name}" wrapping="false"/>
                                             <Text text="{prereqroles>description}" wrapping="false"/>
                                             <Text text="{prereqroles>mdt}" wrapping="false"/>

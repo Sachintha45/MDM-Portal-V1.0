@@ -122,3 +122,50 @@ html body .sapMDMFieldMasterPage .sapFDynamicPageHeader .sapUiRespGrid.sapUiSmal
     width: calc(100% - 2rem) !important; max-width: calc(100% - 2rem) !important; box-sizing: border-box !important;
 }
 html body .sapMDMFieldMasterPage .sapFDynamicPageHeader { overflow-x: hidden !important; }
+/* ── Dropdown lists (ComboBox / search help pickers): two left-aligned columns ──────────────
+   Value in a fixed first column, description left-aligned next to it (UI5 puts the description
+   on the right edge). The title row of util/DropdownHeader.js uses the same column widths. */
+.sapMComboBoxBasePicker .sapMSLITitleOnly {
+    display: flex !important;
+    align-items: baseline;
+}
+.sapMComboBoxBasePicker .sapMSLITitleOnly > span:first-child {
+    flex: 0 0 11rem;
+    max-width: 11rem;
+    padding-right: 1rem;
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sapMComboBoxBasePicker .sapMSLIInfo {
+    float: none !important;
+    flex: 1 1 auto;
+    min-width: 0 !important;
+    margin-left: 0 !important;
+    text-align: left !important;
+    justify-content: flex-start !important;
+}
+.sapMComboBoxBasePicker .sapMSLIInfo > span {
+    display: block;
+    text-align: left !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;   /* one line per entry: a long description ends in "…" */
+}
+.sapMComboBoxBasePicker .sapMSLIInfo {
+    overflow: hidden;
+}
+/* title row: same columns as the list */
+.mdmDropdownHead .sapMBarLeft {
+    padding-left: 1rem;
+    width: 100%;
+}
+.mdmDropdownHead .sapMBarChild {
+    margin-left: 0 !important;
+}
+.mdmDropdownHead .mdmDdHeadKey {
+    width: 11rem;
+    padding-right: 1rem;
+    box-sizing: border-box;
+}

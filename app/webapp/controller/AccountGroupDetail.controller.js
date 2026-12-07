@@ -37,6 +37,7 @@ sap.ui.define([
         },
 
         _onRouteMatched: function (oEvent) {
+            this._pGroupDesc = null; this._loadGroupDesc();   // section names for the Source Section column
             var sRaw = decodeURIComponent(oEvent.getParameter("arguments").accountGroupId);
             var sId = (sRaw === "NEW") ? sRaw : sRaw.toUpperCase();
             this._oRouteArgs = oEvent.getParameter("arguments");
@@ -197,6 +198,28 @@ sap.ui.define([
         },
 
         // ── Additional Fields tab ────────────────────────────────────
+        // Section (field group) descriptions, read once, for the Source Section column.
+        _loadGroupDesc: function () {
+            if (!this._pGroupDesc) {
+                this._mGroupDesc = {};
+                this._pGroupDesc = this.getOwnerComponent().getModel()
+                    .bindList("/FieldGroups", null, null, null, { $select: "group_id,description" })
+                    .requestContexts(0, Infinity).then(function (aCtx) {
+                        aCtx.forEach(function (c) {
+                            this._mGroupDesc[c.getProperty("group_id")] = c.getProperty("description") || "";
+                        }.bind(this));
+                    }.bind(this)).catch(function () { /* fall back to the section IDs */ });
+            }
+            return this._pGroupDesc;
+        },
+        // "Main ▸ Sub" with section descriptions (ID when a section has none); "—" when no section.
+        _groupPath: function (sMain, sSub) {
+            var m = this._mGroupDesc || {};
+            var fnText = function (s) { return m[s] || s; };
+            return ((sMain ? fnText(sMain) : "") +
+                (sSub && sSub !== sMain ? " ▸ " + fnText(sSub) : "")) || "—";
+        },
+
         _loadFields: function () {
             if (this._oViewModel.getProperty("/isNew")) { return; }
             var sId = this._groupId();
@@ -213,11 +236,12 @@ sap.ui.define([
                 return oSet;
             }).catch(function () { return {}; });
 
-            pRoleFields.then(function (oRoleFieldSet) {
+            Promise.all([pRoleFields, this._loadGroupDesc()]).then(function (aRes) {
+                var oRoleFieldSet = aRes[0];
                 return oModel.bindList("/AccountGroupFields", null, [new Sorter("sequence")], [
                     new Filter("account_group_account_group_id", FilterOperator.EQ, sId)
                 ], {
-                    $expand: "field($select=field_id,description,data_type,main_group_group_id,sub_group_group_id)",
+                    $expand: "field($select=field_id,technical_name,description,data_type,main_group_group_id,sub_group_group_id)",
                     $select: "account_group_account_group_id,field_field_id,field_status,sequence"
                 }).requestContexts(0, Infinity).then(function (aCtx) {
                     var aItems = aCtx.map(function (c) {
@@ -226,13 +250,14 @@ sap.ui.define([
                         var sFid  = c.getProperty("field_field_id");
                         return {
                             field_id    : sFid,
+                            technical_name: c.getProperty("field/technical_name") || "",
                             description : c.getProperty("field/description") || "",
-                            group_path  : (sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "")) || "\u2014",
+                            group_path  : this._groupPath(sMain, sSub),
                             field_status: c.getProperty("field_status"),
                             sequence    : c.getProperty("sequence"),
                             overrides   : !!oRoleFieldSet[sFid]
                         };
-                    });
+                    }.bind(this));
                     this.getView().getModel("assigned").setProperty("/items", aItems);
                     this._oViewModel.setProperty("/fieldCount", String(aItems.length));
                 }.bind(this));
@@ -266,10 +291,6 @@ sap.ui.define([
                 showReadOnly : false,
                 onDone       : this._loadFields.bind(this)
             });
-        },
-        onFieldLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assigned").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId.toLowerCase()) });
         },
 
         onRemoveField: function (oEvent) {
@@ -353,13 +374,14 @@ sap.ui.define([
                 var sMain = o.main_group || "";
                 return {
                     field_id    : o.field_id,
+                    technical_name: o.technical_name || "",
                     description : o.description || "",
-                    group_path  : (sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "")) || "\u2014",
+                    group_path  : this._groupPath(sMain, sSub),
                     field_status: o.field_status,
                     sequence    : o.sequence,
                     overrides   : false
                 };
-            });
+            }.bind(this));
             this._aPendingFields = (this._aPendingFields || []).concat(aMapped);
             this._refreshAssignedFromPending();
             this._oViewModel.setProperty("/isDirty", true);
@@ -480,6 +502,7 @@ sap.ui.define([
                                                    : "Account group saved successfully.");
                     if (oRes.created) {
                         this._oCreateListBinding = null;
+                        this._oViewModel.setProperty("/leaveOk", true);   // saved: leave without asking
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
                         this._oViewModel.setProperty("/editMode", false);
@@ -495,6 +518,8 @@ sap.ui.define([
         },
 
         onCancel: function () {
+            // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+            if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
             var fnGoBack = function () {
                 this.getOwnerComponent().getModel().resetChanges("accountGroupUpdate");
                 this._oViewModel.setProperty("/isDirty", false);

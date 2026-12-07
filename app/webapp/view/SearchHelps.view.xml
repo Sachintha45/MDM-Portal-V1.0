@@ -30,7 +30,7 @@
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
                         <Button id="downloadBtn" text="Download Search Helps" icon="sap-icon://download"
-                                tooltip="Download the selected search helps with their fields (all if none is selected)"
+                                tooltip="Download the upload template, or the data of the selected search helps with their fields (all if none is selected)"
                                 press=".onDownload">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
@@ -61,6 +61,7 @@
                             <ComboBox id="filterVt" width="100%" showClearIcon="true" showSecondaryValues="true" filterSecondaryValues="true"
                                       selectionChange=".onFilterChange" change=".onFilterChange"
                                       items="{path: '/ValueTables', sorter: {path: 'value_table_id'}, parameters: {$select: 'value_table_id,description'}}">
+                                <customData><core:CustomData key="mdmHeads" value="Reference Data Table|Description"/></customData>
                                 <core:ListItem key="{value_table_id}" text="{value_table_id}" additionalText="{description}"/>
                             </ComboBox>
                         </VBox>

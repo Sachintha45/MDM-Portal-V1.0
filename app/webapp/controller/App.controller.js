@@ -9,9 +9,10 @@ sap.ui.define([
     "sap/m/Popover",
     "sap/m/VBox",
     "sap/m/Title",
-    "sap/m/Text"
+    "sap/m/Text",
+    "mdm/portal/util/LeaveGuard"
 ], function (Controller, JSONModel, Filter, FilterOperator, MessageToast, Fragment, ApprovalHelper,
-    Popover, VBox, Title, Text) {
+    Popover, VBox, Title, Text, LeaveGuard) {
     "use strict";
  
     // Maps route key → breadcrumb text shown in ShellBar secondTitle
@@ -72,6 +73,16 @@ sap.ui.define([
             // routeMatched event covers every navigation path uniformly.
             this.getOwnerComponent().getRouter()
                 .attachRouteMatched(this._onAnyRouteMatched, this);
+
+            // The user chose to stay on a page with unsaved work after clicking a menu entry:
+            // highlight the page that is still open again.
+            LeaveGuard.attachKeep(function () {
+                if (this._sNavKeyBefore === undefined) { return; }
+                this._sNavKey = this._sNavKeyBefore;
+                this._sNavKeyBefore = undefined;
+                var oSideNav = this.byId("sideNavigation"), sKeep = this._sNavKey || "home";
+                setTimeout(function () { oSideNav.setSelectedKey(sKeep); }, 0);
+            }.bind(this));
  
             setTimeout(this._initAutoHide.bind(this), 700);
 
@@ -167,6 +178,7 @@ sap.ui.define([
         _onAnyRouteMatched: function (oEvent) {
             // Keep the ShellBar badge current: any navigation (e.g. after
             // submitting a request or recording a decision) re-counts.
+            this._sNavKeyBefore = undefined;
             this._loadPendingApprovalCount();
             this._setShellBreadcrumb(oEvent.getParameter("name"));
         },
@@ -218,6 +230,7 @@ sap.ui.define([
                 setTimeout(function () { oSN.setSelectedKey(sCur); }, 0);
                 return;
             }
+            this._sNavKeyBefore = this._sNavKey;
             this._sNavKey = sKey || this._sNavKey;
             if (sKey) {
                 var oRouter = this.getOwnerComponent().getRouter();

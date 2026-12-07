@@ -131,9 +131,9 @@
                             <Label text="Master Data Type" design="Bold"/></Column>
                         <Column id="colInitBP"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Medium">
                             <Label text="Initial BP Required" design="Bold"/></Column>
-                        <Column id="colPrereq"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Low">
+                        <Column id="colPrereq"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Low" visible="false">
                             <Label text="Prerequisite Fields" design="Bold"/></Column>
-                        <Column id="colAssigned"  width="6rem"  vAlign="Middle" hAlign="Center" importance="Medium">
+                        <Column id="colAssigned"  width="6rem"  vAlign="Middle" hAlign="Center" importance="Medium" visible="false">
                             <Label text="Assigned Fields" design="Bold"/></Column>
                         <Column id="colStatus"    width="5rem"  vAlign="Middle" hAlign="Center" importance="High">
                             <Label text="Status" design="Bold"/></Column>

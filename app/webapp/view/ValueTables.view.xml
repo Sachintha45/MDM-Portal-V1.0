@@ -31,7 +31,7 @@
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
                         <Button id="downloadBtn" text="Download Reference Data" icon="sap-icon://download"
-                                tooltip="Download the selected reference data tables with their entries (all if none is selected)"
+                                tooltip="Download the upload template, or the data of the selected reference data tables with their entries (all if none is selected)"
                                 press=".onDownload">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>

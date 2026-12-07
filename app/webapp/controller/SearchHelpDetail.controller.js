@@ -115,6 +115,7 @@ sap.ui.define([
             this._oView.setProperty("/title", "New Search Help");
             this.byId("pageBreadcrumb").setCurrentLocationText("New Search Help");
             this._oSh.setData(this._blank());
+            this._oSaved = null;
             this._sFieldsFor = "";
             if (!sCopyFrom) { return; }
             this._read(sCopyFrom).then(function (o) {
@@ -156,6 +157,7 @@ sap.ui.define([
                 if (o) { o.fields = this._rowsFor(this._vtInfo(o.value_table), o.fields); }   // fields follow the value table
                 if (!o) { MessageToast.show("Search help not found"); this.onNavBack(); return; }
                 this._oSh.setData(o);
+                this._oSaved = { value_table: o.value_table, fields: JSON.parse(JSON.stringify(o.fields || [])) };   // ticks to restore when this table is picked again
                 this._sFieldsFor = o.value_table;
                 this._oView.setProperty("/title", o.search_help_id + " — " + o.description);
                 this.byId("pageBreadcrumb").setCurrentLocationText(o.search_help_id);
@@ -266,11 +268,15 @@ sap.ui.define([
         },
         _loadHistory: function () {
             var sId = this._oSh.getProperty("/search_help_id");
-            ChangeHistory.load(this.getView(), sId ? "/SearchHelps('" + sId + "')" : "");
+            ChangeHistory.loadLog(this.getView(), "SearchHelp", sId || "", sId ? "/SearchHelps('" + sId + "')" : "");
         },
 
         // ── Edits ────────────────────────────────────────────────────
-        onChanged: function () { this._oView.setProperty("/isDirty", true); },
+        onChanged: function (oEvent) {
+            this._oView.setProperty("/isDirty", true);
+            var oSrc = oEvent && oEvent.getSource && oEvent.getSource();
+            if (oSrc && oSrc === this.byId("inDescription") && String(oSrc.getValue()).trim()) { oSrc.setValueState("None"); }
+        },
 
         onValueTableChange: function (oEvent) {
             var oCb = oEvent.getSource();
@@ -288,7 +294,43 @@ sap.ui.define([
             this._sFieldsFor = sId;
             this._oSh.setProperty("/value_table", sId);
             this._oSh.setProperty("/fields", this._rowsFor(this._vtInfo(sId), []));      // technical names and descriptions of the value table (read only)
+            this._applyFlagsFor(sId);
             this._oView.setProperty("/isDirty", true);
+        },
+
+        // Import / Export ticks for the reference data table just picked:
+        //  1. the ticks this search help is saved with, when it is its own table again;
+        //  2. else the ticks of another search help that reads the same table;
+        //  3. else a default from the table: every field is Export (returned to the screen); with
+        //     more than one field, all but the last are also Import (they narrow down the last one).
+        _applyFlagsFor: function (sId) {
+            if (!sId) { return; }
+            var oSaved = this._oSaved;
+            if (oSaved && oSaved.value_table === sId) {
+                this._oSh.setProperty("/fields", this._rowsFor(this._vtInfo(sId), oSaved.fields));
+                return;
+            }
+            var aRows = this._oSh.getProperty("/fields") || [];
+            var n = aRows.length;
+            aRows.forEach(function (r, i) { r.is_export = true; r.is_import = n > 1 && i < n - 1; });
+            this._oSh.setProperty("/fields", aRows);
+            var sOwn = this._oSh.getProperty("/search_help_id") || "";
+            this._model().bindList("/SearchHelps", null, [new Sorter("search_help_id")],
+                [new Filter("value_table_value_table_id", FilterOperator.EQ, sId)],
+                { $$groupId: "$direct", $select: "search_help_id", $expand: "fields($select=position,technical_name,is_import,is_export)" })
+                .requestContexts(0, 50).then(function (aCtx) {
+                    if (this._sFieldsFor !== sId) { return; }            // another table was picked meanwhile
+                    var oOther = aCtx.map(function (c) { return c.getObject(); }).filter(function (h) {
+                        return h.search_help_id !== sOwn && (h.fields || []).some(function (f) { return f.is_import || f.is_export; });
+                    })[0];
+                    if (!oOther) { return; }
+                    var aCur = this._oSh.getProperty("/fields") || [];
+                    aCur.forEach(function (r) {
+                        var f = oOther.fields.filter(function (x) { return x.technical_name === r.technical_name; })[0];
+                        if (f) { r.is_import = !!f.is_import; r.is_export = !!f.is_export; }
+                    });
+                    this._oSh.setProperty("/fields", aCur);
+                }.bind(this)).catch(function () { /* keep the default ticks */ });
         },
 
         vtText: function (sId) {
@@ -310,6 +352,15 @@ sap.ui.define([
         onSave: function () {
             var o = this._oSh.getData();
             var bNew = this._oView.getProperty("/isNew");
+            var oDescIn = this.byId("inDescription");
+            if (!String(o.description || "").trim()) {
+                oDescIn.setValueState("Error");
+                oDescIn.setValueStateText("Description is required.");
+                this._oView.setProperty("/selectedTab", "general");
+                MessageBox.error("Description is required.");
+                return;
+            }
+            oDescIn.setValueState("None");
             var aNoRef = (o.fields || []).filter(function (f) { return !f.ref_field; }).map(function (f) { return f.technical_name; });
             if (aNoRef.length) {
                 MessageBox.error("Select the reference screen field for: " + aNoRef.join(", ") + ".");
@@ -355,6 +406,8 @@ sap.ui.define([
 
         // new: back to the list; existing: back to the read-only view with the saved values
         onCancel: function () {
+            // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+            if (this._oView.getProperty("/isNew")) { this.onNavBack(); return; }
             var bNew = this._oView.getProperty("/isNew");
             var fnLeave = function () {
                 this._oView.setProperty("/isDirty", false);

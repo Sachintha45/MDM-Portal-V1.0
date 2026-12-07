@@ -1375,6 +1375,7 @@ class MDMPortalService extends cds.ApplicationService {
             { entity: 'BPCategories', name: 'BPCategory', key: 'category_id' },
             { entity: 'BPRoles', name: 'BPRole', key: 'role_id' },
             { entity: 'ReleaseCodes', name: 'ReleaseCode', key: 'release_code_id' },
+            { entity: 'ValueTables', name: 'ValueTable', key: 'value_table_id' },
             {
                 entity: 'StrategyCharacteristics', name: 'StrategyCharacteristic',
                 key: ['characteristic_id', 'master_data_type_master_data_type_id']

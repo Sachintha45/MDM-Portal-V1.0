@@ -728,22 +728,8 @@ sap.ui.define([
                 onDone       : this._loadAssignedFields.bind(this)
             });
         },
-        onFieldLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assigned").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId.toLowerCase()) });
-        },
-        onPrereqLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("prereq").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId.toLowerCase()) });
-        },
-        onPrereqRolePress: function (oEvent) {
-            var sId = oEvent.getSource().getBindingContext("prereqroles").getProperty("role_id");
-            this.getOwnerComponent().getRouter().navTo("bpRoleDetail", { roleId: encodeURIComponent(sId.toLowerCase()) });
-        },
-        onPrereqRoleLinkPress: function (oEvent) {
-            var sId = oEvent.getSource().getBindingContext("prereqroles").getProperty("role_id");
-            this.getOwnerComponent().getRouter().navTo("bpRoleDetail", { roleId: encodeURIComponent(sId.toLowerCase()) });
-        },
+        // No navigation from the role's tables to other records (field / prerequisite role):
+        // the user is in the middle of maintaining this role.
 
         // ── Add actions (stubs that point to where dialogs would go) ─
         onAssignFields: function () {
@@ -1010,6 +996,7 @@ sap.ui.define([
                         // route change tears the page down.
                         this._aPendingFields = [];
                         this._oCreateListBinding = null;
+                        this._oViewModel.setProperty("/leaveOk", true);   // saved: leave without asking
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
                         this._oViewModel.setProperty("/editMode", false);
@@ -1025,6 +1012,8 @@ sap.ui.define([
         },
 
         onCancel: function () {
+            // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+            if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
             var fnGoBack = function () {
                 this.getOwnerComponent().getModel().resetChanges("bpRoleUpdate");
                 this._oViewModel.setProperty("/isDirty", false);

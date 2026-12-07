@@ -124,7 +124,7 @@
                             <Label text="Type" design="Bold"/></Column>
                         <Column id="colNumRange" width="9rem"  vAlign="Middle" importance="Medium">
                             <Label text="Number Range" design="Bold"/></Column>
-                        <Column id="colFields"   width="7rem"  vAlign="Middle" hAlign="Center" importance="Low">
+                        <Column id="colFields"   width="7rem"  vAlign="Middle" hAlign="Center" importance="Low" visible="false">
                             <Label text="Additional Fields" design="Bold"/></Column>
                         <Column id="colStatus"   width="6rem"  vAlign="Middle" hAlign="Center" importance="High">
                             <Label text="Status" design="Bold"/></Column>

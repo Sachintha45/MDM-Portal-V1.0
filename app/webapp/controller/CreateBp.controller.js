@@ -3930,6 +3930,14 @@ sap.ui.define([
             }).join("  \u00B7  ");
         },
 
+        // Read by util/LeaveGuard before the page is left: a request that was started but not
+        // submitted is lost when the user goes elsewhere.
+        getLeaveWarning: function () {
+            var oRt = this._oRt;
+            if (!oRt || !oRt.getProperty("/started") || oRt.getProperty("/status") === "Submitted") { return ""; }
+            return "This request has not been submitted yet.\n\nIf you leave now, everything you entered is lost.";
+        },
+
         onCancel: function () {
             var bDirty = this._oRt.getProperty("/started");
             var fnGo = function () {

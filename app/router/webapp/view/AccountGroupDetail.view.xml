@@ -87,12 +87,6 @@
                                                 customTextOn="Yes" customTextOff="No"
                                                 change=".onFieldChange" enabled="{view>/editMode}"/>
                                     </VBox>
-                                    <VBox>
-                                        <Label text="One-Time Account" labelFor="swOneTime"/>
-                                        <Switch id="swOneTime" state="{one_time}"
-                                                customTextOn="Yes" customTextOff="No"
-                                                change=".onFieldChange" enabled="{view>/editMode}"/>
-                                    </VBox>
                                 </l:content>
                             </l:Grid>
 
@@ -117,20 +111,20 @@
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{assigned>/items}">
                                 <columns>
-                                    <Column width="7rem"><Label text="Field Name" design="Bold"/></Column>
+                                    <Column width="11rem"><Label text="Technical Name" design="Bold"/></Column>
                                     <Column><Label text="Description" design="Bold"/></Column>
-                                    <Column width="8rem"><Label text="Source Group" design="Bold"/></Column>
+                                    <Column width="16rem"><Label text="Source Section" design="Bold"/></Column>
                                     <Column width="6rem" hAlign="Center"><Label text="Field Status" design="Bold"/></Column>
-                                    <Column width="6rem" hAlign="Center"><Label text="Overrides BP Role?" design="Bold"/></Column>
+                                    <Column width="6rem" hAlign="Center" visible="false"><Label text="Overrides BP Role?" design="Bold"/></Column>
                                     <Column width="4rem" hAlign="End"><Label text="Seq" design="Bold"/></Column>
                                     <Column visible="{view>/editMode}" width="3rem" hAlign="Center"/>
                                 </columns>
                                 <items>
                                     <ColumnListItem type="Active" press=".onFieldRowPress">
                                         <cells>
-                                            <Link text="{assigned>field_id}" press=".onFieldLinkPress" wrapping="false"/>
+                                            <Text text="{= ${assigned>technical_name} || ${assigned>field_id} }" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{assigned>description}" wrapping="false"/>
-                                            <Text text="{assigned>group_path}" wrapping="false"/>
+                                            <Text text="{assigned>group_path}" tooltip="{assigned>group_path}" wrapping="false"/>
                                             <ObjectStatus
                                                 text="{path: 'assigned>field_status', formatter: '.formatStatusText'}"
                                                 state="{path: 'assigned>field_status', formatter: '.formatStatusState'}"/>

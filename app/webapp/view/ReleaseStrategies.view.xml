@@ -116,9 +116,9 @@
                             <Label text="Applies To" design="Bold"/></Column>
                         <Column id="colCombo"    width="16rem" vAlign="Middle" importance="Medium">
                             <Label text="Criteria Combination" design="Bold"/></Column>
-                        <Column id="colCodes"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Medium">
+                        <Column id="colCodes"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Medium" visible="false">
                             <Label text="Release Codes" design="Bold"/></Column>
-                        <Column id="colStatus"   width="6rem"  vAlign="Middle" hAlign="Center" importance="High">
+                        <Column id="colStatus"   width="6rem"  vAlign="Middle" hAlign="Center" importance="High" visible="false">
                             <Label text="Status" design="Bold"/></Column>
                     </columns>
 
