@@ -1652,7 +1652,7 @@ sap.ui.define(
           return;
         }
         if (!sDesc) {
-          MessageBox.error("Description is required.");
+          MessageBox.error("Label is required.");
           return;
         }
 

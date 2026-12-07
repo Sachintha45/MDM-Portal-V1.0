@@ -69,7 +69,7 @@
                                                change=".onTechnicalNameBlur" editable="{view>/editMode}"/>
                                     </VBox>
                                     <VBox>
-                                        <Label text="{i18n>lbl.description}" required="true"/>
+                                        <Label text="{i18n>lbl.label}" required="true"/>
                                         <Input id="inDescription"
                                                value="{description}"
                                                liveChange=".onFieldChange" editable="{view>/editMode}"/>

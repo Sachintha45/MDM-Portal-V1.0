@@ -79,9 +79,12 @@ service MDMPortalService {
     // ── Value Tables and Search Helps ───────────────────────────────────────
     @cds.redirection.target
     entity ValueTables       as projection on portal.ValueTable;
+    // No server-side row cap (CAP's default is 1000 per request): value-help
+    // popups, typed-value checks and value-table downloads need every entry.
+    @cds.query.limit: { max: 0, default: 0 }
     entity ValueTableEntries as projection on portal.ValueTableEntry;
     @cds.redirection.target
-    entity SearchHelps       as projection on portal.SearchHelp;
+    entity SearchHelps      as projection on portal.SearchHelp;
     entity SearchHelpFields  as projection on portal.SearchHelpField;
 
     // List pages: one row per value table / search help with its counters.
@@ -248,6 +251,33 @@ service MDMPortalService {
         helpsUpdated   : Integer;
         helpsSkipped   : Integer;
         errors         : array of { row : Integer; message : String; };
+    };
+
+    // Maintain Fields upload: one row per field. Fields are matched by Technical
+    // name — a new name creates a field (Field ID generated, BF…/MF… by the chosen
+    // Master Data Type), a known one is updated. Display / data type accept the
+    // code or the name. The file is checked first: with any error nothing is saved.
+    action UploadFieldMasters(
+        rows : array of {
+            technical_name : String(100);
+            description    : String(200);
+            display_type   : String(60);
+            data_type      : String(60);
+            length         : String(20);
+            min_length     : String(20);
+        },
+        // used for the new fields of the file (and as the scope of a Full upload)
+        master_data_type : String(40),
+        // Full: active fields of that Master Data Type that are not in the file are set inactive
+        fullRefresh      : Boolean
+    ) returns {
+        success     : Boolean;
+        message     : String;
+        created     : Integer;
+        updated     : Integer;
+        unchanged   : Integer;
+        deactivated : Integer;
+        errors      : array of { row : Integer; message : String; };
     };
 
     entity ValidationRules as projection on portal.ValidationRule;

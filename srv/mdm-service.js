@@ -121,6 +121,9 @@ class MDMPortalService extends cds.ApplicationService {
         // Value Tables and Search Helps (validations, upload, save search help)
         require('./value-tables')(this);
 
+        // Maintain Fields: Excel upload (Delta / Full)
+        require('./field-upload')(this);
+
         this.on('DeleteChangeRequest', async (req) => {
             const { cr_id, reason } = req.data;
             const db = cds.db;
@@ -2043,13 +2046,26 @@ class MDMPortalService extends cds.ApplicationService {
 
         // =====================================================================
         //  GENERATED IDS — FieldMaster, FieldGroup, BPRole, AccountGroup
-        //  ID = prefix + running number of at least 3 digits (BPF001, BPG001,
-        //  ACG001), The next number is the highest stored one + 1, per prefix.
-        //  The prefix of a field / field group / role comes from its master data
-        //  type (Business Partner → BPF / BPG / BPR, Material → MTF / MTG / MTR,
-        //  other → first 2 letters + F / G / R). Without one it is FLD / FLG / ROL.
+        //  ID = prefix + running number of at least 3 digits (BPG001, ACG001),
+        //  The next number is the highest stored one + 1, per prefix.
+        //  The prefix of a field group / role comes from its master data type
+        //  (Business Partner → BPG / BPR, Material → MTG / MTR, other → first
+        //  2 letters + G / R). Without one it is FLG / ROL.
+        //
+        //  Fields: BF0001, BF0002 … for Business Partner, MF0001 … for Material
+        //  (other types: first letter + F, none: FL). The Field ID is ALWAYS
+        //  generated — an ID sent by the caller (manual create, copy or any
+        //  upload) is ignored — so the sequence never has gaps or jumps.
+        //  Fields created before this rule (BPF…, MTF…) keep their IDs.
         //  technical_name holds the S/4HANA reference and is unique.
         // =====================================================================
+        const fieldPrefixFor = (sObjClass) => {
+            const c = String(sObjClass || '').toUpperCase().replace(/[^A-Z]/g, '');
+            if (!c) { return 'FL'; }
+            if (/^(BP|BUSINESSPARTNER)/.test(c)) { return 'BF'; }
+            if (/^MATERIAL/.test(c))             { return 'MF'; }
+            return c.charAt(0) + 'F';
+        };
         const prefixFor = (sObjClass, sSuffix, sFallback) => {
             const c = String(sObjClass || '').toUpperCase().replace(/[^A-Z]/g, '');
             if (!c) { return sFallback; }
@@ -2068,13 +2084,14 @@ class MDMPortalService extends cds.ApplicationService {
         const GENERATED_IDS = [
             {
                 entity: 'FieldMasters', table: 'mdm.portal.FieldMaster', key: 'field_id', label: 'Field ID', genDigits: 4,
+                alwaysGenerate: true,
                 prefixes: async () => {
                     const objectClass = await loadObjectClasses();
                     const aGrp = await SELECT.from('mdm.portal.FieldGroup')
                         .columns('group_id', 'master_data_type_master_data_type_id');
                     const mGrp = {};
                     aGrp.forEach(g => { mGrp[g.group_id] = g.master_data_type_master_data_type_id; });
-                    return (o) => prefixFor(objectClass(o.master_data_type_master_data_type_id || mGrp[o.main_group_group_id]), 'F', 'FLD');
+                    return (o) => fieldPrefixFor(objectClass(o.master_data_type_master_data_type_id || mGrp[o.main_group_group_id]));
                 }
             },
             {
@@ -2097,10 +2114,12 @@ class MDMPortalService extends cds.ApplicationService {
             }
         ];
 
-        GENERATED_IDS.forEach(({ entity, table, key, label, prefixes, digits = 3, genDigits = digits }) => {
+        GENERATED_IDS.forEach(({ entity, table, key, label, prefixes, digits = 3, genDigits = digits, alwaysGenerate = false }) => {
             const oIdFormat = new RegExp(`^[A-Z]+\\d{${digits},}$`);
             this.before('CREATE', entity, async (req) => {
                 const aData = Array.isArray(req.data) ? req.data : [req.data];
+                // IDs of this entity are never taken from the caller
+                if (alwaysGenerate) { aData.forEach(o => { delete o[key]; }); }
                 for (const o of aData) {
                     if (typeof o.technical_name === 'string') { o.technical_name = o.technical_name.trim(); }
                     if (o.technical_name) {

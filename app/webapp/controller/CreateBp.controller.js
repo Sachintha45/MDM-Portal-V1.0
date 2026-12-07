@@ -3185,20 +3185,21 @@ sap.ui.define([
         },
 
         // Search Help definition + its value table rows, cached per search help id.
-        // Returns Promise<{ fields:[{pos,tech,desc,imp,exp,ref}], rows:[{f:[f1..f4], text}], keyPos, max }>.
+        // Returns Promise<{ fields:[{pos,tech,desc,imp,exp,ref}], rows:[{f:[f1..f4], text}], keyPos }>.
+        // All active entries are loaded and listed; there is no max-results cap.
         _loadShData: function (sShId, bFresh) {
             this._mShData = this._mShData || {};
             if (this._mShData[sShId] && !bFresh) { return this._mShData[sShId]; }
             var oModel = this.getOwnerComponent().getModel();
             var p = oModel.bindContext("/SearchHelps('" + sShId + "')", null, { $$groupId: "$direct" }).requestObject().then(function (oSh) {
-                if (!oSh) { return { fields: [], rows: [], keyPos: 1, max: 500 }; }
+                if (!oSh) { return { fields: [], rows: [], keyPos: 1 }; }
                 var sVt = oSh.value_table_value_table_id;
                 return Promise.all([
                     oModel.bindList("/SearchHelpFields", null, [new Sorter("position")],
                         [new Filter("search_help_search_help_id", FilterOperator.EQ, sShId)], { $$groupId: "$direct" }).requestContexts(0, 10),
                     oModel.bindList("/ValueTableEntries", null, [new Sorter("field1")],
                         [new Filter("value_table_value_table_id", FilterOperator.EQ, sVt), new Filter("is_active", FilterOperator.EQ, true)],
-                        { $$groupId: "$direct" }).requestContexts(0, 5000)
+                        { $$groupId: "$direct" }).requestContexts(0, Infinity)
                 ]).then(function (r) {
                     var aF = r[0].map(function (c) {
                         return { pos: c.getProperty("position"), tech: c.getProperty("technical_name") || "", desc: c.getProperty("description") || "",
@@ -3208,7 +3209,6 @@ sap.ui.define([
                     var oData = {
                         fields: aF,
                         keyPos: oKey ? oKey.pos : 1,
-                        max: oSh.max_results || 500,
                         rows: r[1].map(function (c) {
                             return { f: [c.getProperty("field1") || "", c.getProperty("field2") || "", c.getProperty("field3") || "", c.getProperty("field4") || "", c.getProperty("field5") || ""],
                                      text: c.getProperty("text") || "" };
@@ -3330,7 +3330,6 @@ sap.ui.define([
                     this._oFieldVHModel.setProperty("/title", sTitle + (aFil.length ? "  (" + aFil.map(function (x) { return x.label + " = " + x.value; }).join(", ") + ")" : ""));
                     var aOut = [], mSeen = {};
                     d.rows.forEach(function (r) {
-                        if (aOut.length >= d.max) { return; }
                         if (!aFil.every(function (x) { return String(r.f[x.pos - 1]).toLowerCase() === x.value.toLowerCase(); })) { return; }
                         var sCode = r.f[d.keyPos - 1];
                         if (!sCode) { return; }
