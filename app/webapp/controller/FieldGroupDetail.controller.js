@@ -620,13 +620,25 @@ sap.ui.define([
             var oModel   = this.getOwnerComponent().getModel();
             var oPickerModel = this.getView().getModel("assignFgPicker");
 
-            // Build the exclusion filter — skip fields already pointing at this group
+            // Build the exclusion filter — skip fields already pointing at this group.
+            // The null branch is essential: `<> 'G1'` never matches NULL in SQL, so
+            // without it every field that has no group yet (all newly created or
+            // uploaded fields) would be invisible in the very dialog that assigns
+            // them to a group.
             var sExcludeField = bIsMain ? "main_group_group_id" : "sub_group_group_id";
-            var oFilter = new Filter(sExcludeField, FilterOperator.NE, sGroupId);
+            var oFilter = new Filter({
+                filters: [
+                    new Filter(sExcludeField, FilterOperator.NE, sGroupId),
+                    new Filter(sExcludeField, FilterOperator.EQ, null)
+                ],
+                and: false
+            });
 
+            // No fixed cap: FieldMaster grows with every upload, and a 500-row
+            // limit silently hid the tail of the list (BF507 onwards).
             oModel.bindList("/FieldMasters", null, [new Sorter("field_id")], [oFilter], {
                 $select: "field_id,technical_name,description,data_type,display_type,active"
-            }).requestContexts(0, 500).then(function (aCtx) {
+            }).requestContexts(0, Infinity).then(function (aCtx) {
                 var aItems = aCtx
                     .filter(function (c) { return c.getProperty("active"); })
                     .map(function (c) {
