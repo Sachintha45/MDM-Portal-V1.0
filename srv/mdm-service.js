@@ -271,8 +271,11 @@ class MDMPortalService extends cds.ApplicationService {
 
                 return {
                     success: true,
-                    message: `Change Request ${cr_id} submitted for approval`,
+                    message: `Change Request ${cr_id} submitted for approval.` +
+                        this._approverNote(strategyResult),
                     strategy_id: strategyResult.strategy_id,
+                    first_release_code: strategyResult.first_release_code || null,
+                    fallback: !!strategyResult.fallback,
                 };
             } catch (error) {
                 console.error('submitChangeRequest error:', error);
@@ -694,7 +697,7 @@ class MDMPortalService extends cds.ApplicationService {
                     // through and keep evaluating remaining strategies
                     // instead of silently matching to something that can
                     // never notify an approver.
-                    const oResult = await this._finalizeStrategyMatch(oStrategy);
+                    const oResult = await this._finalizeStrategyMatch(Object.assign({}, oStrategy, { _fallback: true }));
                     if (oResult) { return oResult; }
                     continue;
                 }
@@ -785,11 +788,37 @@ class MDMPortalService extends cds.ApplicationService {
                 return null;
             }
 
+            // The first approver, so the caller can tell the user where the
+            // request actually went ("Sent to Master Data Steward for approval").
+            // Falls back to the code itself when the release code has no description.
+            const sFirstCode = steps[0].release_code_release_code_id;
+            const oFirstCode = sFirstCode
+                ? await SELECT.one.from('mdm.portal.ReleaseCode')
+                    .columns('release_code_id', 'description')
+                    .where({ release_code_id: sFirstCode })
+                : null;
+
             return {
                 strategy_id: oStrategy.strategy_id,
                 steps_count: steps.length,
+                first_release_code: sFirstCode || null,
+                first_release_code_name: (oFirstCode && oFirstCode.description) || sFirstCode || null,
+                // True when this match came from the fallback path (no
+                // conditions on the strategy, or no strategy matched at all),
+                // i.e. MDS picked it up because nothing else applied.
+                fallback: !!oStrategy._fallback,
                 estimated_duration_hours: null // not computed yet — would need to sum each step's release code SLA
             };
+        };
+
+        // One sentence for the confirmation dialog / toast: where the request
+        // went. "Sent to Master Data Steward (MDS) for approval." When the
+        // strategy matched as the fallback, say so, so it is obvious why an
+        // approver was picked even though nothing in the data matched.
+        this._approverNote = function (oResult) {
+            if (!oResult || !oResult.first_release_code_name) { return ''; }
+            const sCode = oResult.first_release_code ? ` (${oResult.first_release_code})` : '';
+            return ` Sent to ${oResult.first_release_code_name}${sCode} for approval.`;
         };
 
         this.createReleaseStrategySnapshot = async function (crId, strategyId) {
@@ -1945,8 +1974,8 @@ class MDMPortalService extends cds.ApplicationService {
                 // even when the data perfectly matched one (confirmed with
                 // a real test CR — 0000000013 — before this fix).
                 let sMatchedStrategyId = null;
+                let strategyResult = null;
                 if (submit) {
-                    let strategyResult;
                     try {
                         strategyResult = await this.determineReleaseStrategy(
                             'BUSINESS PARTNER', // this action always creates BP requests — see the INSERT above
@@ -2007,13 +2036,19 @@ class MDMPortalService extends cds.ApplicationService {
                     oResubmitOf ? { status: sStatus, resubmitted_after_posting_failure: true } : null
                 );
 
+                // Only a submitted CR has an approver to name; a draft has none.
+                const sApprover = submit ? this._approverNote(strategyResult) : '';
+
                 return {
                     cr_id  : sCrId,
                     status : sStatus,
+                    strategy_id: submit ? sMatchedStrategyId : null,
+                    first_release_code: submit && strategyResult ? (strategyResult.first_release_code || null) : null,
+                    fallback: !!(submit && strategyResult && strategyResult.fallback),
                     message: oResubmitOf
-                        ? `Change request ${sCrId} corrected and resubmitted for approval.`
+                        ? `Change request ${sCrId} corrected and resubmitted for approval.` + sApprover
                         : submit
-                            ? `Change request ${sCrId} submitted for approval.`
+                            ? `Change request ${sCrId} submitted for approval.` + sApprover
                             : `Change request ${sCrId} saved as draft.`
                 };
 
