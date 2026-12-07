@@ -5,27 +5,82 @@ sap.ui.define([
     "sap/ui/model/FilterOperator",
     "sap/ui/model/Sorter",
     "sap/m/MessageToast",
-    "sap/m/MessageBox"
-], function (Controller, JSONModel, Filter, FilterOperator, Sorter, MessageToast, MessageBox) {
+    "sap/m/MessageBox",
+    "mdm/portal/util/ApprovalHelper",
+    "mdm/portal/util/ListPaging"
+], function (Controller, JSONModel, Filter, FilterOperator, Sorter, MessageToast, MessageBox, ApprovalHelper, ListPaging) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.MyRequests", {
 
         onInit: function () {
+            ListPaging.attach(this, "crTable");
+
             var oViewModel = new JSONModel({ busy: false });
             this.getView().setModel(oViewModel, "view");
+
+            // "My Requests" must only ever show the logged-in user's own
+            // change requests — resolve who that is once, up front, and
+            // scope every filter/refresh to it from then on. Without this,
+            // the table (bound straight to /ChangeRequests, which has no
+            // server-side requester restriction — other screens like My
+            // Approvals deliberately need to see everyone's CRs) shows
+            // every user's requests, not just the current user's.
+            this._sMyUserId = null;
+            this._pMyUserId = ApprovalHelper.getCurrentUserId(this.getOwnerComponent().getModel())
+                .then(function (sUserId) {
+                    this._sMyUserId = sUserId;
+                    this._applyFilters();
+                }.bind(this));
 
             var oRouter = this.getOwnerComponent().getRouter();
             oRouter.getRoute("myRequests").attachPatternMatched(this._onRouteMatched, this);
         },
 
+        // The OData v4 model doesn't hand DateTimeOffset properties to a
+        // composite-binding "type:" declaration the way it expects (that
+        // throws "Illegal ... value" here); a plain formatter over the
+        // ISO string sidesteps the mismatch entirely — same approach
+        // already used in ReleaseCodeDetail.controller.js's _fmtDate.
+        formatDateTime: function (sVal) {
+            if (!sVal) { return ""; }
+            try {
+                return new Date(sVal).toLocaleString(undefined, {
+                    year: "numeric", month: "short", day: "numeric",
+                    hour: "2-digit", minute: "2-digit"
+                });
+            } catch (e) { return sVal; }
+        },
+
+        // "View error" link is shown only for POSTING_FAILED requests that carry an error text.
+        formatPostingErrorVisible: function (sStatus, sError) {
+            return String(sStatus || "").trim().toUpperCase() === "POSTING_FAILED" && !!sError;
+        },
+
+        // Shows why S/4HANA rejected the posting of a POSTING_FAILED request.
+        onPostingErrorPress: function (oEvent) {
+            var oCtx = oEvent.getSource().getBindingContext();
+            MessageBox.error(
+                "S/4HANA rejected the Business Partner posting:\n\n" + (oCtx.getProperty("posting_error") || ""),
+                { title: "Posting Failed — " + oCtx.getProperty("cr_id") }
+            );
+        },
+
         _onRouteMatched: function () {
-            // Refresh the table binding each time the route is hit
-            var oTable = this.byId("crTable");
-            if (oTable) {
-                var oBinding = oTable.getBinding("items");
+            // Re-apply filters (requester scope + whatever status/type/search
+            // is currently set) each time the route is hit, rather than a
+            // bare refresh — this guarantees the requester scope is in place
+            // even on the very first navigation, where onInit's user-id
+            // lookup may still be in flight.
+            // The OData V4 list binding keeps its cached data when the same
+            // filters are applied again, so a request created since the last
+            // visit (e.g. just submitted from Create BP) would not appear
+            // until a browser refresh. Force a reload from the server too.
+            this._pMyUserId.then(function () {
+                this._applyFilters();
+                var oBinding = this.byId("crTable").getBinding("items");
                 if (oBinding) { oBinding.refresh(); }
-            }
+            }.bind(this));
         },
 
         onFilterChange: function () {
@@ -42,6 +97,10 @@ sap.ui.define([
             var sQuery  = this.byId("sfSearch").getValue().toLowerCase();
 
             var aFilters = [];
+            // Always scope the list to the current user's own requests.
+            if (this._sMyUserId) {
+                aFilters.push(new Filter("requester", FilterOperator.EQ, this._sMyUserId));
+            }
             if (sStatus) { aFilters.push(new Filter("status",       FilterOperator.EQ, sStatus)); }
             if (sType)   { aFilters.push(new Filter("request_type", FilterOperator.EQ, sType)); }
             if (sQuery)  {

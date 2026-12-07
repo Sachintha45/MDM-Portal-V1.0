@@ -1,0 +1,145 @@
+<mvc:View
+    controllerName="mdm.portal.controller.MyRequests"
+    xmlns:mvc="sap.ui.core.mvc"
+    xmlns="sap.m"
+    xmlns:f="sap.f"
+    xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
+    displayBlock="true">
+
+    <f:DynamicPage id="myRequestsPage" fitContent="true"
+        toggleHeaderOnTitleClick="false" headerExpanded="true" preserveHeaderStateOnScroll="false"
+        class="sapUiSizeCondensed sapMDMFieldMasterPage">
+        <f:title>
+            <f:DynamicPageTitle>
+                <f:heading>
+                    <Title text="My Change Requests" level="H2" wrapping="false"/>
+                </f:heading>
+                <f:snappedHeading>
+                    <Title text="My Change Requests" level="H3" wrapping="false"/>
+                </f:snappedHeading>
+                <f:actions>
+                    <Button text="Create BP" icon="sap-icon://add" type="Emphasized"
+                            press=".onCreateBP"/>
+                    <Button icon="sap-icon://refresh" tooltip="Refresh" press=".onRefresh"/>
+                </f:actions>
+            </f:DynamicPageTitle>
+        </f:title>
+
+        <f:header>
+            <f:DynamicPageHeader pinnable="false" backgroundDesign="Translucent">
+                <HBox alignItems="End" class="sapUiSmallMarginBeginEnd sapUiTinyMarginTopBottom" wrap="Wrap">
+                    <VBox class="sapUiTinyMarginEnd">
+                        <Label text="Status" labelFor="selStatus"/>
+                        <mdm:SearchComboBox id="selStatus" width="12rem" selectionChange=".onFilterChange">
+                            <core:Item key="" text="All Statuses"/>
+                            <core:Item key="DRAFT"       text="Draft"/>
+                            <core:Item key="IN_APPROVAL" text="In Approval"/>
+                            <core:Item key="APPROVED"    text="Approved"/>
+                            <core:Item key="REJECTED"    text="Rejected"/>
+                            <core:Item key="POSTED"      text="Posted"/>
+                            <core:Item key="POSTING_FAILED" text="Posting Failed"/>
+                            <core:Item key="CANCELLED"   text="Cancelled"/>
+                        </mdm:SearchComboBox>
+                    </VBox>
+                    <VBox class="sapUiTinyMarginEnd">
+                        <Label text="Type" labelFor="selType"/>
+                        <Select id="selType" width="10rem"
+                                forceSelection="false" change=".onFilterChange">
+                            <core:Item key="" text="All Types"/>
+                            <core:Item key="CREATE" text="Create"/>
+                            <core:Item key="EXTEND" text="Extend"/>
+                            <core:Item key="CHANGE" text="Change"/>
+                        </Select>
+                    </VBox>
+                    <VBox>
+                        <Label text="Search"/>
+                        <SearchField id="sfSearch" width="18rem" search=".onSearch"
+                                     placeholder="Search by CR number or requester..."/>
+                    </VBox>
+                </HBox>
+            </f:DynamicPageHeader>
+        </f:header>
+
+        <f:content>
+            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
+
+                <!-- Request table -->
+                <Table id="crTable"
+                       noDataText="No change requests found. Click 'Create BP' to start one."
+                       alternateRowColors="true"
+                       sticky="ColumnHeaders"
+                       class="sapMDMFormalTable"
+                       fixedLayout="true"
+                       busy="{view>/busy}"
+                       items="{
+                           path: '/ChangeRequests',
+                           startIndex: 0,
+                           length: 10,
+                           sorter: { path: 'createdAt', descending: true },
+                           parameters: {
+                               $select: 'cr_id,request_type,scenario_code,bp_category_category_id,account_group_account_group_id,status,requester,priority,createdAt,submitted_at,posted_object_no,posting_error'
+                           }
+                       }">
+                    <columns>
+                        <Column width="10rem"><Label text="CR Number"  design="Bold"/></Column>
+                        <Column width="6rem" ><Label text="Type"       design="Bold"/></Column>
+                        <Column width="9rem" ><Label text="Category"   design="Bold"/></Column>
+                        <Column width="7rem" ><Label text="Acct Group" design="Bold"/></Column>
+                        <Column width="8rem" ><Label text="Status"     design="Bold"/></Column>
+                        <Column width="8rem"
+                                minScreenWidth="Tablet"
+                                demandPopin="true"><Label text="Priority"   design="Bold"/></Column>
+                        <Column><Label text="Requester"  design="Bold"/></Column>
+                        <Column width="9rem"
+                                minScreenWidth="Tablet"
+                                demandPopin="true"><Label text="Created On" design="Bold"/></Column>
+                        <Column width="7rem"
+                                minScreenWidth="Desktop"
+                                demandPopin="true"><Label text="BP Number"  design="Bold"/></Column>
+                        <Column width="3rem" hAlign="End"/>
+                    </columns>
+                    <items>
+                        <ColumnListItem type="Active" press=".onRowPress">
+                            <cells>
+                                <Link text="{cr_id}" press=".onCrLinkPress" wrapping="false"/>
+                                <ObjectStatus
+                                    text="{request_type}"
+                                    state="{= ${request_type} === 'CREATE' ? 'Success' :
+                                           ${request_type} === 'EXTEND' ? 'Warning' : 'None'}"/>
+                                <Text text="{bp_category_category_id}" wrapping="false"/>
+                                <Text text="{account_group_account_group_id}" wrapping="false"/>
+                                <VBox>
+                                    <ObjectStatus
+                                        text="{status}"
+                                        state="{= ${status} === 'DRAFT'       ? 'None'    :
+                                               ${status} === 'IN_APPROVAL' ? 'Warning' :
+                                               ${status} === 'APPROVED'    ? 'Success' :
+                                               ${status} === 'POSTED'      ? 'Success' :
+                                               ${status} === 'REJECTED'    ? 'Error'   :
+                                               ${status} === 'POSTING_FAILED' ? 'Error' : 'None'}"/>
+                                    <!-- Why S/4HANA rejected the posting — full text in a dialog -->
+                                    <Link text="View error"
+                                          visible="{parts: [{path: 'status', targetType: 'any'}, {path: 'posting_error', targetType: 'any'}], formatter: '.formatPostingErrorVisible'}"
+                                          tooltip="{posting_error}"
+                                          press=".onPostingErrorPress"/>
+                                </VBox>
+                                <Text text="{priority}" wrapping="false"/>
+                                <Text text="{requester}" wrapping="false"/>
+                                <Text text="{path: 'createdAt', formatter: '.formatDateTime'}" wrapping="false"/>
+                                <Text text="{posted_object_no}" wrapping="false"/>
+                                <!-- Delete/Cancel button — only for removable statuses -->
+                                <Button icon="{= ${status} === 'DRAFT' ? 'sap-icon://delete' : 'sap-icon://cancel'}"
+                                        type="Transparent"
+                                        tooltip="{= ${status} === 'DRAFT' ? 'Delete Draft' : 'Cancel Request'}"
+                                        visible="{= ${path:'status', targetType:'any'} === 'DRAFT' || ${path:'status', targetType:'any'} === 'IN_APPROVAL' || ${path:'status', targetType:'any'} === 'SENT_BACK'}"
+                                        press=".onDeleteRow"/>
+                            </cells>
+                        </ColumnListItem>
+                    </items>
+                </Table>
+            </ScrollContainer>
+        </f:content>
+    </f:DynamicPage>
+
+</mvc:View>

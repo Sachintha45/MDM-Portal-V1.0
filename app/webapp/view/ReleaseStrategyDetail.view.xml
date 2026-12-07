@@ -3,11 +3,12 @@
     xmlns:mvc="sap.ui.core.mvc"
     xmlns="sap.m"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.ReleaseStrategyDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
 
         <content>
             <!-- Top bar with breadcrumb -->
@@ -24,9 +25,9 @@
             </VBox>
 
             <!-- Page heading -->
-            <VBox class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop">
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
                 <HBox alignItems="Center">
-                    <core:Icon src="sap-icon://workflow-tasks" size="2rem" color="Accent8"
+                    <core:Icon src="sap-icon://workflow-tasks" size="2rem" visible="false" color="Accent8"
                                class="sapUiSmallMarginEnd"/>
                     <VBox>
                         <Title id="pageTitle" text="" level="H2" wrapping="false"/>
@@ -35,20 +36,16 @@
                
             </VBox>
 
-            <HBox class="sapUiTinyMarginTop sapUiMediumMarginBeginEnd">
-                <core:HTML content="&lt;hr style='border:none;border-top:1px solid var(--sapGroup_TitleBorderColor);margin:0 0 0.5rem 0;width:100%'/&gt;"/>
-            </HBox>
-
             <!-- Icon Tab Bar -->
-            <IconTabBar id="detailTabs" select=".onTabSelect" expanded="true"
-                        class="sapUiResponsiveContentPadding">
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true"
+                        class="sapUiResponsiveContentPadding mdmDetailTabs">
                 <items>
 
                     <!-- TAB 1 - General -->
-                    <IconTabFilter text="General" key="general" icon="sap-icon://hint">
+                    <IconTabFilter text="General" key="general">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Title text="General Properties" level="H4"
-                                   class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="General Properties" level="H4"/></Toolbar></headerToolbar><content>
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
@@ -63,10 +60,10 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Applies To" required="true" labelFor="selAppliesTo"/>
-                                        <Select id="selAppliesTo" width="100%" change=".onFieldChange" forceSelection="false"
+                                        <mdm:SearchComboBox id="selAppliesTo" width="100%" selectionChange=".onFieldChange"
                                                 items="{path: '/MasterDataTypes', sorter: {path: 'sequence'}}">
                                             <core:Item key="{master_data_type_id}" text="{description}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                                     </VBox>
                                     <VBox>
                                         <Label text="Priority" required="true" labelFor="inPriority"/>
@@ -91,20 +88,22 @@
                                 </l:content>
                             </l:Grid>
                             
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 2 - Criteria Values -->
                     <IconTabFilter id="tabValues" text="Criteria Values" key="values"
-                                   count="{view>/valueCount}" icon="sap-icon://filter-fields">
+                                   count="{view>/valueCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Criteria Values" level="H4"/>
                                 <ToolbarSpacer/>
                                 <Button text="Add Criteria" icon="sap-icon://add" type="Transparent" press=".onAddCriteriaValue"/>
-                            </Toolbar>
+                            </Toolbar></headerToolbar><content>
 
-                            <Table id="criteriaValuesTable" noDataText="No criteria values defined yet."
+                            <Table id="criteriaValuesTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No criteria values defined yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{path: 'values', sorter: {path: 'counter'}, parameters: {$count: true, $$updateGroupId: 'releaseStrategyValuesUpdate', $expand: 'characteristic'}}">
                                 <columns>
@@ -128,20 +127,22 @@
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 3 - Release Codes (Steps) -->
                     <IconTabFilter id="tabSteps" text="Release Codes" key="steps"
-                                   count="{view>/stepCount}" icon="sap-icon://org-chart">
+                                   count="{view>/stepCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Release Codes" level="H4"/>
                                 <ToolbarSpacer/>
                                 <Button text="Add Code" icon="sap-icon://add" type="Transparent" press=".onAddStep"/>
-                            </Toolbar>
+                            </Toolbar></headerToolbar><content>
                           
-                            <Table id="stepsTable" noDataText="No release codes assigned yet."
+                            <Table id="stepsTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No release codes assigned yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{path: 'steps', sorter: {path: 'step_number'}, parameters: {$count: true, $$updateGroupId: 'releaseStrategyStepsUpdate', $expand: 'release_code'}}">
                                 <columns>
@@ -171,21 +172,24 @@
                                 </items>
                             </Table>
 
-                            <Title text="Resulting Approval Flow" level="H4" class="sapUiMediumMarginTop"/>
-                            <MessageStrip type="Information" showIcon="true" class="sapUiTinyMarginTop sapUiSmallMarginBottom"
-                                          text="Based on the Flow setting of each code above. Codes marked Parallel run alongside the previous code; Sequential codes wait for everything before them to finish."/>
+                            </content></Panel>
+
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Resulting Approval Flow" level="H4"/></Toolbar></headerToolbar><content>
+                            
                             <HBox id="approvalFlowContainer" alignItems="Center" wrap="Wrap"
                                   class="sapUiSmallMarginBottom"/>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- TAB 4 - Change Log -->
-                    <IconTabFilter text="Change Log" key="changelog" icon="sap-icon://history">
+                    <IconTabFilter text="Change History" key="changelog">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change Log" level="H4"/></Toolbar></headerToolbar><content>
                         <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
                             <Title text="Record Info" level="H5" class="sapUiTinyMarginBottom"/>
                             
                         </VBox>
-                        <Table id="logTable"
+                        <Table class="sapMDMFormalTable" id="logTable"
                                noDataText="No changes recorded yet."
                                alternateRowColors="true"
                                items="{path: '/AuditLogs', suspended: true}">
@@ -212,7 +216,8 @@
                                 </ColumnListItem>
                             </items>
                         </Table>
-                    </IconTabFilter>
+                    </content></Panel>
+</IconTabFilter>
 
                 </items>
             </IconTabBar>
@@ -221,8 +226,8 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
-                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel"/>
-                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave"/>
+                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{= ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{= ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
             </OverflowToolbar>
         </footer>
 

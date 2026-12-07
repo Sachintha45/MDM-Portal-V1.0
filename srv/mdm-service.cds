@@ -1,7 +1,10 @@
 using { mdm.portal } from '../db/data-model';
+using { ZMDM_VALIDATION_SRV as s4val } from './external/ZMDM_VALIDATION_SRV';
 
-@path: '/odata/v4/mdmportal'
-//@requires: 'authenticated-user'
+// Every request needs a signed-in user (XSUAA on BTP). Locally, the dummy auth
+// in package.json (cds.[development].requires.auth) lets requests through
+// without a login; it does not apply in production.
+@(requires: 'authenticated-user')
 service MDMPortalService {
 
     // =========================================================================
@@ -25,10 +28,228 @@ service MDMPortalService {
     entity FieldGroups       as projection on portal.FieldGroup;
     entity FieldMasters as projection on portal.FieldMaster {
         *,
-        value_table.value_table_id as value_table_code : String,
+        search_help.search_help_id as search_help_code   : String,
+        search_help.value_table.value_table_id as value_table_code   : String,
+        search_help.value_table.backend_table  as value_table_source : String,
+        validation.validation_id   as validation_code  : String,
+        grid_columns : redirected to GridColumns
+    };
+    entity GridColumns as projection on portal.GridColumn {
+        *,
+        search_help.search_help_id as search_help_code   : String,
+        search_help.value_table.value_table_id as value_table_code   : String,
+        search_help.value_table.backend_table  as value_table_source : String,
         validation.validation_id   as validation_code  : String
     };
-    entity ValueTables as projection on portal.ValueTable;
+    // SAP Level Validation:
+    //   SapCheckRegistry = the checks and their parameters, read live from SAP
+    //                      (ZMDM_VALIDATION_SRV/CheckRegistrySet) — SAP owns them
+    //   SapChecks        = the portal's mapping: Check ID -> screen field per input slot
+    //   SapCheckResults  = every response SAP gave, kept against the request number
+    @readonly
+    entity SapCheckRegistry as projection on s4val.CheckRegistrySet;
+    entity SapChecks as projection on portal.SapCheck;
+    @readonly
+    entity SapCheckResults as projection on portal.SapCheckResult;
+
+    // Runs the mapped SAP checks of a request in one POST to
+    // ZMDM_VALIDATION_SRV/ValidationRequestSet (Save & Create). Same field_values
+    // shape as SaveBPChangeRequest. One result per check sent; the caller blocks on
+    // E / T and lets the user confirm W.
+    action RunSapChecks(
+        cr_id        : String(20),
+        field_values : array of {
+            role_id     : String(10);
+            instance_no : Integer;
+            field_id    : String(40);
+            column_name : String(20);
+            new_value   : String(2000);
+        }
+    ) returns array of {
+        check_id    : String(30);
+        field_ref   : String(60);
+        role_id     : String(10);
+        instance_no : Integer;
+        field_id    : String(40);
+        status      : String(2);
+        message     : String(500);
+    };
+    entity FieldOptions as projection on portal.FieldOption;
+    entity GridColumnOptions as projection on portal.GridColumnOption;
+    // ── Value Tables and Search Helps ───────────────────────────────────────
+    @cds.redirection.target
+    entity ValueTables       as projection on portal.ValueTable;
+    entity ValueTableEntries as projection on portal.ValueTableEntry;
+    @cds.redirection.target
+    entity SearchHelps       as projection on portal.SearchHelp;
+    entity SearchHelpFields  as projection on portal.SearchHelpField;
+
+    // List pages: one row per value table / search help with its counters.
+    @readonly
+    entity ValueTableOverview as select from portal.ValueTable as v {
+        key v.value_table_id,
+        v.description, v.backend_table, v.source, v.is_active, v.last_loaded_at,
+        v.field1_tech_name, v.field2_tech_name, v.field3_tech_name, v.field4_tech_name, v.field5_tech_name,
+        (select count(*) from portal.ValueTableEntry as e where e.value_table.value_table_id = v.value_table_id) as entry_count : Integer,
+        (select count(*) from portal.SearchHelp as s where s.value_table.value_table_id = v.value_table_id) as search_help_count : Integer
+    };
+
+    @readonly
+    entity SearchHelpOverview as select from portal.SearchHelp as h {
+        key h.search_help_id,
+        h.description, h.max_results, h.is_active,
+        h.value_table.value_table_id as value_table_id : String,
+        h.value_table.description    as value_table_description : String,
+        (select count(*) from portal.FieldMaster as f where f.search_help.search_help_id = h.search_help_id) as field_count : Integer
+    };
+
+    // Adds (ID empty) or changes one value of a value table; the key and length rules are checked.
+    action SaveValueTableEntry(
+        ID          : UUID,
+        value_table : String(30),
+        field1      : String(100),
+        field2      : String(100),
+        field3      : String(100),
+        field4      : String(100),
+        field5      : String(100),
+        text        : String(300),
+        is_active   : Boolean
+    ) returns { ID: UUID; };
+
+    // Excel upload of value table headers: ID, Description, Backend table, Field1-5 (technical names), Source.
+    // A new ID creates a value table (active), an existing ID updates it. Last load time is set to the upload time.
+    // Every row is checked first; if one is wrong nothing is saved and the row-level errors are returned.
+    action UploadValueTableHeaders(
+        rows : array of {
+            value_table_id : String(30);
+            description    : String(100);
+            backend_table  : String(100);
+            field1         : String(30);
+            field2         : String(30);
+            field3         : String(30);
+            field4         : String(30);
+            field5         : String(30);
+            source         : String(10);
+        }
+    ) returns {
+        success : Boolean;
+        message : String;
+        created : Integer;
+        updated : Integer;
+        errors  : array of { row : Integer; message : String; };
+    };
+
+    // One file holds header and values together: Backend table, Description, Field1-5 technical names,
+    // Field1-5 values, Text, Active. The rows are grouped by Backend table + Description:
+    // the group becomes (or updates) a value table, its rows become the entries.
+    // A group with any error is skipped as a whole; the other groups are saved.
+    action UploadValueTableCombined(
+        rows : array of {
+            backend_table : String(100);
+            description   : String(100);
+            name1         : String(30);
+            name2         : String(30);
+            name3         : String(30);
+            name4         : String(30);
+            name5         : String(30);
+            desc1         : String(40);
+            desc2         : String(40);
+            desc3         : String(40);
+            desc4         : String(40);
+            desc5         : String(40);
+            field1        : String(100);
+            field2        : String(100);
+            field3        : String(100);
+            field4        : String(100);
+            field5        : String(100);
+            text          : String(300);
+            is_active     : Boolean;
+        },
+        // Full refresh: keys ("backend|description", lower case) of tables whose existing entries are deleted first
+        refreshTables : array of String(200)
+    ) returns {
+        success         : Boolean;
+        message         : String;
+        tablesCreated   : Integer;
+        tablesUpdated   : Integer;
+        tablesSkipped   : Integer;
+        entriesCreated  : Integer;
+        entriesUpdated  : Integer;
+        errors          : array of { row : Integer; message : String; };
+    };
+
+    // Excel / file upload of values. Rows carry `value_table` (the ID) plus Field1..4, Text, Active.
+    //   UPDATE : a row with an existing key updates that entry, a new key creates one
+    //   FULL   : like UPDATE, and entries of the touched tables that are not in the file are deactivated
+    // Every row is checked first; if any row breaks the key or length rules nothing is saved and the
+    // row-level errors are returned.
+    action UploadValueTableEntries(
+        mode : String(10),
+        field_names : array of String(30),
+        rows : array of {
+            value_table : String(30);
+            field1      : String(100);
+            field2      : String(100);
+            field3      : String(100);
+            field4      : String(100);
+            field5      : String(100);
+            text        : String(300);
+            is_active   : Boolean;
+        }
+    ) returns {
+        success  : Boolean;
+        message  : String;
+        created  : Integer;
+        updated  : Integer;
+        deactivated : Integer;
+        errors   : array of { row: Integer; message: String; };
+    };
+
+    // Saves a search help with its four field rows in one transaction.
+    // An empty search_help_id creates a new one (SH001...). Every rule of the design (at least one export,
+    // reference field for import / export, description for used fields) is checked together.
+    action SaveSearchHelp(
+        search_help_id : String(30),
+        description    : String(100),
+        value_table    : String(30),
+        max_results    : Integer,
+        is_active      : Boolean,
+        fields         : array of {
+            position    : Integer;
+            description : String(40);
+            is_import   : Boolean;
+            is_export   : Boolean;
+            ref_field   : String(40);
+        }
+    ) returns { search_help_id: String; };
+
+    // One file holds the search help and its fields together: Value table (backend table), Description,
+    // Field, Technical name, Field description, Import, Export, Ref screen field, Active.
+    // Rows are grouped by Value table + Description; the group becomes (or updates) a search help.
+    // A group with any error is skipped as a whole; the other groups are saved.
+    action UploadSearchHelps(
+        rows : array of {
+            value_table       : String(100);
+            description       : String(100);
+            position          : Integer;
+            technical_name    : String(30);
+            field_description : String(40);
+            is_import         : Boolean;
+            is_export         : Boolean;
+            ref_field         : String(100);
+            is_active         : Boolean;
+        },
+        // Full: search helps of the touched reference data tables that are not in the file are deleted
+        fullRefresh : Boolean
+    ) returns {
+        success        : Boolean;
+        message        : String;
+        helpsCreated   : Integer;
+        helpsUpdated   : Integer;
+        helpsSkipped   : Integer;
+        errors         : array of { row : Integer; message : String; };
+    };
+
     entity ValidationRules as projection on portal.ValidationRule;
 
     // =========================================================================
@@ -171,8 +392,8 @@ service MDMPortalService {
     type BPRoleInstanceResult {
         instance_no  : Integer;
         key_label    : String(200);      // human-readable: "1000 — Intellect LK"
-        key_values   : String(1000);     // JSON: {"BUKRS":"1000"}
-        field_values : LargeString;      // JSON: all field values for this instance
+        key_values   : String(1000);     // JSON by field_id: {"BPF100":"1000"}
+        field_values : LargeString;      // JSON by field_id: all field values for this instance
     }
 
     // Search for existing BPs by number/name/country.
@@ -205,6 +426,9 @@ service MDMPortalService {
         telephone    : String(30);
         email        : String(100);
         existing_roles : array of String;   // role_ids already assigned to this BP
+        // JSON { values: {field_id: value}, grids: {field_id: [{column: value}]} }
+        // — every general-data field of the BP, to pre-fill the form
+        field_values   : LargeString;
     };
 
     // =========================================================================
@@ -230,6 +454,12 @@ service MDMPortalService {
             role_id        : String(10);
             instance_no    : Integer;
             field_id       : String(40);
+            // Grid-type fields only (FieldMaster.grid = true): which
+            // GridColumn a value belongs to, and which row (1-based) —
+            // mirrors CRFieldValue's own column_name/counter. Left unset
+            // ('' / 0) for ordinary single-value fields.
+            column_name    : String(20);
+            counter        : Integer;
             new_value      : String(2000);
             source_level   : String(20);
             prereq_indicator : Boolean;
@@ -278,7 +508,9 @@ service MDMPortalService {
         strategy_id: String;
     };
 
-    // Release/Approve a step in the workflow
+    // Release/Approve a step in the workflow — human decision made inside
+    // the app's own UI, so this is gated by the normal Approver scope.
+    @(requires: 'Approver')
     action approveReleaseStep(
         cr_id: String,
         step_number: Integer,
@@ -288,6 +520,45 @@ service MDMPortalService {
         success: Boolean;
         message: String;
         next_step: Integer;
+        // Set when this decision was the last approval: the S/4HANA posting
+        // is attempted straight away and its outcome is reported here.
+        fullyApproved: Boolean;
+        postingAttempted: Boolean;
+        postingSuccess: Boolean;
+        postingMessage: String;
+        postedObjectNo: String;
+    };
+
+    // Callback for SAP Build Process Automation — called from a Connector
+    // step added to the CR_Approval process's Approve/Reject branches, so
+    // an approver's decision in BPA's Inbox actually updates this app's
+    // own state and (on approval) automatically notifies the next stage's
+    // approver(s). Shares its core logic with approveReleaseStep.
+    //
+    // Deliberately left PUBLIC at the XSUAA layer (`requires: 'any'`)
+    // rather than gated by an app scope. BPA's Connector step is a
+    // technical caller, not a logged-in user — getting a client-credentials
+    // token to reliably carry a custom scope is its own can of worms (see
+    // the handler below for the actual protection: a shared secret header,
+    // checked in code, independent of XSUAA). If a proper OAuth2 scope-based
+    // setup is set up instead, swap this back to a dedicated scope and
+    // remove the header check in the handler.
+    @(requires: 'any')
+    action recordApprovalDecision(
+        cr_id: String,
+        step_number: Integer,
+        decision: String, // APPROVE | REJECT | SEND_BACK
+        comment: String,
+        actor: String
+    ) returns {
+        success: Boolean;
+        message: String;
+        nextStageTriggered: Boolean;
+        fullyApproved: Boolean;
+        postingAttempted: Boolean;
+        postingSuccess: Boolean;
+        postingMessage: String;
+        postedObjectNo: String;
     };
 
     // Post a change request to SAP
@@ -308,6 +579,13 @@ service MDMPortalService {
             available: Boolean;
             reason: String;
         };
+    };
+
+    // Current logged-in user's ID — used by the frontend (My Approvals inbox)
+    // to resolve "my" pending approvals via ReleaseCodeUser without hardcoding
+    // a user. Read-only, no side effects.
+    function getCurrentUser() returns {
+        user_id: String;
     };
 
     // Get release strategy for a CR
@@ -391,7 +669,6 @@ service MDMPortalService {
 //  REPORTING SERVICE (Optional - for dashboards)
 // =============================================================================
 
-//@requires: 'authenticated-user'
 service ReportingService {
     
     // Change Request Dashboard

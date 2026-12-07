@@ -1,0 +1,171 @@
+/* ================================================================
+   Consistency layer — loaded LAST (see manifest.json), so it settles
+   every place where the older rules disagree. One look everywhere:
+
+   1. PAGER      one bar, one position: directly under the table, at the
+                 bottom of the card. It is never pinned over the rows
+                 (list screens and detail screens behave the same).
+   2. TABLE TEXT headings 14px bold, record text 12px, links / status /
+                 inputs inside a table follow the record text.
+   3. PAGER TEXT 13px.
+   ================================================================ */
+
+/* ---------- 1. Pager: same box on every screen ---------- */
+html body .mdmPagerBar,
+html body .sapMDMFieldMasterPage .mdmListScroll .sapMTB.mdmPagerBar,
+html body .sapMDMFieldMasterPage .mdmListScroll > .sapMScrollContScroll > .sapMIBar.mdmPagerBar,
+html body .mdmEntriesPanel .mdmPagerBar,
+html body .mdmPagedPanel .mdmPagerBar {
+    position: relative !important;      /* in the flow, under the last row - not stuck over the rows */
+    bottom: auto !important; top: auto !important; z-index: auto !important;
+    margin: auto 0 0 0 !important;      /* short tables: the bar drops to the bottom of the card */
+    width: 100% !important; box-sizing: border-box !important; flex: 0 0 auto;
+    background: #fff !important;
+    border: 0 !important; border-top: 1px solid #e5e5e5 !important;
+    border-radius: 0 !important; box-shadow: none !important;
+    height: 3rem !important; min-height: 3rem !important;
+    padding: 0 1rem !important;
+}
+/* the card the bar belongs to is a column, so margin-top:auto can push the bar down */
+html body .sapMDMFieldMasterPage .mdmListScroll > .sapMScrollContScroll { display: flex !important; flex-direction: column; min-height: 100%; }
+html body .mdmPagedPanel > .sapMPanelContent,
+html body .mdmEntriesPanel > .sapMPanelContent { display: flex !important; flex-direction: column; }
+
+/* ---------- 3. Pager text ---------- */
+html body .mdmPagerBar .sapMText,
+html body .mdmPagerBar .sapMLabel,
+html body .mdmPagerBar .sapMSltLabel,
+html body .mdmPagerBar .sapMSlt .sapMSltLabel { font-size: 0.8125rem !important; font-weight: 400 !important; color: #1d2d3e !important; }
+html body .mdmPagerBar .sapMBtn .sapUiIcon { font-size: 0.875rem !important; }
+
+/* ---------- 2. Table text: the same on list screens, detail screens and dialogs (dialogs sit outside the page container, so the table is matched by its own two classes) ---------- */
+html body .sapMDMFormalTable.sapMList th .sapMText,
+html body .sapMDMFormalTable.sapMList th .sapMLabel,
+html body .sapMDMFormalTable.sapMList th .sapMColumnHeaderContent,
+html body .sapMDMFormalTable.sapMList th bdi { font-size: 0.875rem !important; font-weight: 700 !important; color: #1d2d3e !important; }
+
+html body .sapMDMFormalTable.sapMList td .sapMText,
+html body .sapMDMFormalTable.sapMList td .sapMLnk,
+html body .sapMDMFormalTable.sapMList td .sapMLabel,
+html body .sapMDMFormalTable.sapMList td .sapMObjectStatusText,
+html body .sapMDMFormalTable.sapMList td .sapMObjectIdentifierTitle,
+html body .sapMDMFormalTable.sapMList td .sapMInputBaseInner,
+html body .sapMDMFormalTable.sapMList td .sapMSltLabel,
+html body .sapMDMFormalTable.sapMList td .sapMCbLabel,
+html body .sapMDMFormalTable.sapMList td bdi,
+html body .sapMDMFormalTable.sapMList .sapMListTblCell { font-size: 0.75rem !important; }
+
+/* group header rows (e.g. the group name above the assigned fields) read as headings, not as records */
+html body .sapMDMFormalTable.sapMList .sapMGHLI .sapMGHLITitle { font-size: 0.8125rem !important; font-weight: 700 !important; color: #1d2d3e !important; }
+
+/* Status / type chips inside tables read as normal record text (same size, weight and case as
+   Technical Name and Description); only the colour tells the state. */
+html body .sapMDMFormalTable.sapMList td .sapMObjectStatus,
+html body .sapMDMFormalTable.sapMList td .sapMObjectStatus .sapMObjectStatusText,
+html body .sapMDMFormalTable.sapMList td .sapMObjectStatus .sapMObjectStatusText bdi,
+html body .sapMDMFormalTable.sapMList .sapMListTblCell .sapMObjectStatus .sapMObjectStatusText {
+    font-size: 0.75rem !important; font-weight: 400 !important; text-transform: none !important;
+    letter-spacing: normal !important; line-height: 1.25rem !important; padding: 0 !important;
+}
+
+/* ---------- Section tree: expand / collapse arrow ---------- */
+html body .sapMDMFormalTable .sapUiIcon.mdmTreeToggle {
+    width: 1rem !important; min-width: 1rem !important; font-size: 0.75rem !important; line-height: 1.25rem !important;
+    color: #5b6b7b !important; cursor: pointer; text-align: center; margin-right: 0.25rem !important;
+}
+html body .sapMDMFormalTable .sapUiIcon.mdmTreeToggle:hover { color: #0a6ed1 !important; }
+
+/* ---------- Table cells: identifiers and the "More" row line up with the other cells ---------- */
+/* ObjectIdentifier brings its own padding / margins, which pushed the bold ID above the row's text line */
+html body .sapMDMFormalTable.sapMList td .sapMObjectIdentifier,
+html body .sapMDMFormalTable.sapMList td .sapMObjectIdentifierTitle,
+html body .sapMDMFormalTable.sapMList td .sapMObjectIdentifierTitle .sapMText,
+html body .sapMDMFormalTable.sapMList td .sapMObjectIdentifierText {
+    padding: 0 !important; margin: 0 !important; line-height: 1.25rem !important; min-height: 0 !important;
+    font-size: 0.75rem !important; font-weight: 700 !important; color: #1d2d3e !important; display: block;
+}
+/* the "More [100 / 405]" row of a growing table is taller than a record row: do not clamp it to the row height */
+html body .sapMDMFormalTable.sapMList .sapMGrowingListTrigger,
+html body .sapMDMFormalTable.sapMList tr.sapMGrowingListTrigger,
+html body .sapMDMFormalTable.sapMList tr.sapMGrowingListTrigger > td {
+    height: auto !important; min-height: 2.5rem !important; max-height: none !important; padding: 0 !important; line-height: normal !important;
+}
+html body .sapMDMFormalTable.sapMList .sapMGrowingListTriggerText {
+    display: flex !important; flex-direction: column; align-items: center; justify-content: center;
+    height: auto !important; min-height: 2.5rem; padding: 0.25rem 0 !important;
+}
+html body .sapMDMFormalTable.sapMList .sapMGrowingListTriggerText .sapMSLITitle,
+html body .sapMDMFormalTable.sapMList .sapMGrowingListTriggerText .sapMSLIDescription,
+html body .sapMDMFormalTable.sapMList .sapMGrowingListTriggerText span { font-size: 0.8125rem !important; line-height: 1.25rem !important; }
+
+/* ---------- Dialog buttons: same size as the buttons in the page footers ---------- */
+html body .sapMDialog footer .sapMBtn,
+html body .sapMDialog .sapMDialogFooter .sapMBtn {
+    height: 1.75rem !important; min-height: 1.75rem !important; min-width: 4rem !important;
+    padding: 0 !important; box-sizing: border-box !important;
+    display: inline-flex !important; align-items: center !important; justify-content: center !important;
+}
+html body .sapMDialog footer .sapMBtn .sapMBtnInner,
+html body .sapMDialog .sapMDialogFooter .sapMBtn .sapMBtnInner {
+    width: 100% !important; height: 100% !important; min-height: 0 !important; padding: 0 0.75rem !important;
+    box-sizing: border-box !important; display: inline-flex !important; align-items: center !important; justify-content: center !important;
+    line-height: normal !important;
+}
+html body .sapMDialog footer .sapMBtn .sapMBtnContent,
+html body .sapMDialog footer .sapMBtn .sapMBtnText,
+html body .sapMDialog .sapMDialogFooter .sapMBtn .sapMBtnText { font-size: 0.8125rem !important; line-height: normal !important; margin: 0 !important; padding: 0 !important; }
+
+/* ---------- List screens: the filter row fits inside the card ---------- */
+/* the filter grid is 100% wide AND has a 1rem margin on each side, so its last filter (Status)
+   ran 2rem past the right edge and was cut off */
+html body .sapMDMFieldMasterPage .sapFDynamicPageHeader .sapUiRespGrid.sapUiSmallMarginBeginEnd {
+    width: calc(100% - 2rem) !important; max-width: calc(100% - 2rem) !important; box-sizing: border-box !important;
+}
+html body .sapMDMFieldMasterPage .sapFDynamicPageHeader { overflow-x: hidden !important; }
+/* ── Dropdown lists (ComboBox / search help pickers): two left-aligned columns ──────────────
+   Value in a fixed first column, description left-aligned next to it (UI5 puts the description
+   on the right edge). The title row of util/DropdownHeader.js uses the same column widths. */
+.sapMComboBoxBasePicker .sapMSLITitleOnly {
+    display: flex !important;
+    align-items: baseline;
+}
+.sapMComboBoxBasePicker .sapMSLITitleOnly > span:first-child {
+    flex: 0 0 11rem;
+    max-width: 11rem;
+    padding-right: 1rem;
+    box-sizing: border-box;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sapMComboBoxBasePicker .sapMSLIInfo {
+    float: none !important;
+    flex: 1 1 auto;
+    min-width: 0 !important;
+    margin-left: 0 !important;
+    text-align: left !important;
+    justify-content: flex-start !important;
+}
+.sapMComboBoxBasePicker .sapMSLIInfo > span {
+    display: block;
+    text-align: left !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;   /* one line per entry: a long description ends in "…" */
+}
+.sapMComboBoxBasePicker .sapMSLIInfo {
+    overflow: hidden;
+}
+/* title row: same columns as the list */
+.mdmDropdownHead .sapMBarLeft {
+    padding-left: 1rem;
+    width: 100%;
+}
+.mdmDropdownHead .sapMBarChild {
+    margin-left: 0 !important;
+}
+.mdmDropdownHead .mdmDdHeadKey {
+    width: 11rem;
+    padding-right: 1rem;
+    box-sizing: border-box;
+}

@@ -3,6 +3,7 @@ sap.ui.define([
     "sap/ui/model/json/JSONModel",
     "sap/m/MessageBox",
     "sap/m/MessageToast",
+    "sap/m/MessageStrip",
     "sap/m/Token",
     "sap/m/SegmentedButtonItem",
     "sap/m/IconTabFilter",
@@ -16,16 +17,20 @@ sap.ui.define([
     "sap/m/Column",
     "sap/m/ColumnListItem",
     "sap/m/ObjectIdentifier",
+    "sap/m/ObjectStatus",
+    "sap/m/Avatar",
     "sap/ui/core/Item",
+    "sap/ui/core/Icon",
     "sap/m/VBox",
     "sap/m/HBox",
     "sap/m/Toolbar",
     "sap/m/ToolbarSpacer"
 ], function (
-    Controller, JSONModel, MessageBox, MessageToast,
+    Controller, JSONModel, MessageBox, MessageToast, MessageStrip,
     Token, SegmentedButtonItem, IconTabFilter,
     Panel, Title, Label, Text, Input, Select,
-    Table, Column, ColumnListItem, ObjectIdentifier, CoreItem,
+    Table, Column, ColumnListItem, ObjectIdentifier, ObjectStatus, Avatar,
+    CoreItem, Icon,
     VBox, HBox, Toolbar, ToolbarSpacer
 ) {
     "use strict";
@@ -45,6 +50,7 @@ sap.ui.define([
                 requester   : "",
                 createdAt   : "",
                 bpNumber    : "",
+                postingError: "",
                 subtitle    : "",
                 roleCount   : 0,
                 activeRole  : ""
@@ -96,7 +102,7 @@ sap.ui.define([
 
             var pFvs = fetch(
                 sBase + "/CRFieldValues?$filter=cr_cr_id eq " + sCrKey +
-                "&$select=cr_cr_id,role_id,instance_no,field_field_id,new_value,prereq_indicator&$top=5000",
+                "&$select=cr_cr_id,role_id,instance_no,field_field_id,column_name,counter,new_value,prereq_indicator&$top=5000",
                 { headers: { Accept: "application/json" } })
                 .then(function (r) { return r.json(); })
                 .then(function (d) { return (d && d.value) || []; })
@@ -126,12 +132,21 @@ sap.ui.define([
                 oVm.setProperty("/priority",     oData.priority     || "NORMAL");
                 oVm.setProperty("/requester",    oData.requester    || "\u2014");
                 oVm.setProperty("/bpNumber",     oData.posted_object_no || "\u2014");
+                oVm.setProperty("/postingError", oData.posting_error || "");
                 oVm.setProperty("/createdAt",    oData.createdAt
                     ? new Date(oData.createdAt).toLocaleString() : "\u2014");
                 oVm.setProperty("/subtitle",
                     (oData.request_type || "") + " \u00b7 " +
                     (oData.bp_category_category_id || "") + " \u00b7 " +
                     (oData.status || ""));
+
+                // Runs independently of the role/field-tab pipeline below \u2014
+                // populates the "Release / Approval Strategy" tab with the
+                // release codes, assigned approvers and progress that were
+                // determined for this CR (same CRReleaseStep data the
+                // approver's My Approvals screen is built from), which the
+                // requester otherwise has no visibility into.
+                that._loadReleaseStrategy(sBase, sCrId, oData);
 
                 // Fetch Number Range from AccountGroup
                 var sAg = oData.account_group_account_group_id;
@@ -171,15 +186,32 @@ sap.ui.define([
 
                 // Build a lookup map of saved values:
                 // { "roleId|fieldId" → { new_value, prereq_indicator } }
+                // Grid-type fields (see FieldMaster.grid) save one CRFieldValue
+                // row PER CELL — column_name + counter identify which column
+                // and which row. Those go into a separate map, grouped back
+                // into rows, instead of collapsing into the single-value map
+                // above (which would just keep overwriting itself down to
+                // the last cell read, same flattening bug fixed in
+                // CreateBp.controller.js's read path — mirrored here since
+                // this is the same "one CRFieldValue row → one field" shape).
                 var mSavedVals = {};
+                var mGridRows  = {};   // "roleId|fieldId" -> { counter: {column_name: value} }
                 aFvs.forEach(function (fv) {
                     var sKey = (fv.role_id || "") + "|" + (fv.field_field_id || fv.field_id || "");
+                    if (fv.column_name) {
+                        if (!mGridRows[sKey]) { mGridRows[sKey] = {}; }
+                        var iCounter = fv.counter || 1;
+                        if (!mGridRows[sKey][iCounter]) { mGridRows[sKey][iCounter] = {}; }
+                        mGridRows[sKey][iCounter][fv.column_name] = fv.new_value || "";
+                        return;
+                    }
                     mSavedVals[sKey] = {
                         new_value       : fv.new_value        || "",
                         prereq_indicator: !!fv.prereq_indicator
                     };
                 });
                 that._mSavedVals = mSavedVals;
+                that._mGridRows  = mGridRows;
 
                 oVm.setProperty("/roleCount", that._aRoles.length);
 
@@ -234,6 +266,15 @@ sap.ui.define([
                             var sKey     = sRoleId + "|" + sFieldId;
                             var oSaved   = that._mSavedVals[sKey] || {};
                             var bPrereq  = !!mPrereqSet[sKey];
+                            // Grid rows, if any, in row order (counter 1, 2, 3...).
+                            // Meaningless/empty for a non-grid field.
+                            var oRowsByCounter = that._mGridRows[sKey] || null;
+                            var aGridRows = oRowsByCounter
+                                ? Object.keys(oRowsByCounter)
+                                    .map(Number)
+                                    .sort(function (a, b) { return a - b; })
+                                    .map(function (c) { return oRowsByCounter[c]; })
+                                : [];
                             return {
                                 role_id         : sRoleId,
                                 field_id        : sFieldId,
@@ -241,7 +282,8 @@ sap.ui.define([
                                 instance_no     : 1,
                                 prereq_indicator: bPrereq,
                                 field_status    : rf.field_status  || "OPTIONAL",
-                                sequence        : rf.sequence      || 99
+                                sequence        : rf.sequence      || 99,
+                                gridRows        : aGridRows
                             };
                         });
 
@@ -275,26 +317,48 @@ sap.ui.define([
             // Note: do NOT restrict $select on association FK scalars — CAP OData V4
             // may omit them when $selected on the flat entity projection. Instead
             // fetch the minimal set that guarantees the FK scalars are included.
-            var pFields = fetch(sBase + "/FieldMasters?$select=field_id,description,main_group_group_id,sub_group_group_id&$top=2000",
+            var pFields = fetch(sBase + "/FieldMasters?$select=field_id,description,main_group_group_id,sub_group_group_id,grid&$top=2000",
                 { headers: { Accept: "application/json" } })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
                     ((d && d.value) || []).forEach(function (f) {
                         that._mFieldMeta[f.field_id] = {
                             description : f.description            || "",
-                            // Default to "GD" (General Data) when null —
-                            // matches CreateBP.controller.js line 917 behaviour
-                            mainGroup   : f.main_group_group_id    || "GD",
-                            subGroup    : f.sub_group_group_id     || ""
+                            // Raw values as stored on the field — mainGroup
+                            // gets replaced with a properly tree-derived value
+                            // once FieldGroups (pGroups) has loaded, see the
+                            // Promise.all callback below. A field's own
+                            // main_group_group_id is set once, when it's first
+                            // assigned to a sub-group, and doesn't follow that
+                            // sub-group if it's later re-parented under a
+                            // different main group — same reasoning as the
+                            // equivalent fix in CreateBp.controller.js.
+                            mainGroup   : f.main_group_group_id    || "",
+                            subGroup    : f.sub_group_group_id     || "",
+                            grid        : f.grid === true
                         };
                     });
-                    // Debug: log a few sample fields to verify group IDs are arriving
-                    ["NAME1","NAME2","PARTNER","COUNTRY","CITY"].forEach(function (id) {
-                        if (that._mFieldMeta[id]) {
-                            console.log("[Detail] " + id + " mainGroup:", that._mFieldMeta[id].mainGroup);
-                        }
-                    });
                 }).catch(function () {});
+
+            // Grid column definitions (only meaningful for fields with grid=true
+            // above) — grouped by field_id so _buildFieldRow can render a
+            // read-only table with the right columns for a grid field.
+            var pGridColumns = fetch(sBase + "/GridColumns?$select=field_field_id,column_name,description,data_type,display_type&$top=5000",
+                { headers: { Accept: "application/json" } })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    that._mGridColumns = {};
+                    ((d && d.value) || []).forEach(function (gc) {
+                        var sFid = gc.field_field_id;
+                        if (!that._mGridColumns[sFid]) { that._mGridColumns[sFid] = []; }
+                        that._mGridColumns[sFid].push({
+                            column_name : gc.column_name,
+                            description : gc.description || gc.column_name,
+                            data_type   : gc.data_type,
+                            display_type: gc.display_type
+                        });
+                    });
+                }).catch(function () { that._mGridColumns = {}; });
 
             // FieldGroup metadata — for tab/panel labels
             var pGroups = fetch(sBase + "/FieldGroups?$select=group_id,description,parent_group_id_group_id,sequence,icon&$top=500",
@@ -312,7 +376,29 @@ sap.ui.define([
                     });
                 }).catch(function () { that._mGroupMeta = {}; });
 
-            Promise.all([pRoles, pFields, pGroups]).then(function () {
+            Promise.all([pRoles, pFields, pGroups, pGridColumns]).then(function () {
+                // Now that _mGroupMeta (FieldGroups, with parent_group_id) is
+                // loaded, resolve each field's real main group by walking up
+                // from its sub_group to the current root — not by trusting
+                // the field's own possibly-stale main_group_group_id (see
+                // the note in pFields above). Falls back to the field's own
+                // stored value, or "GD" as a last resort, only when there's
+                // no sub-group to derive it from.
+                var fnFindRoot = function (sGroupId) {
+                    var sCurrent = sGroupId;
+                    var oSeen = {};
+                    while (that._mGroupMeta[sCurrent] && that._mGroupMeta[sCurrent].parentId && !oSeen[sCurrent]) {
+                        oSeen[sCurrent] = true;
+                        sCurrent = that._mGroupMeta[sCurrent].parentId;
+                    }
+                    return sCurrent;
+                };
+                Object.keys(that._mFieldMeta).forEach(function (sFieldId) {
+                    var oMeta = that._mFieldMeta[sFieldId];
+                    oMeta.mainGroup = oMeta.subGroup
+                        ? fnFindRoot(oMeta.subGroup)
+                        : (oMeta.mainGroup || "GD");
+                });
                 that._renderAll();
             });
         },
@@ -323,11 +409,14 @@ sap.ui.define([
             var oBar   = this.byId("detailRoleBar");
             var oTabs  = this.byId("detailRoleTabs");
             var oMulti = this.byId("inDetailRoles");
+            var oRsBox = this.byId("releaseStrategyBox");
             if (oBar)   { oBar.destroyItems(); }
             if (oTabs)  { oTabs.destroyItems(); }
             if (oMulti) { oMulti.removeAllTokens(); }
+            if (oRsBox) { oRsBox.destroyItems(); }
             this._oViewModel.setProperty("/activeRole", "");
             this._oViewModel.setProperty("/numberRange", "");
+            this._oViewModel.setProperty("/postingError", "");
         },
 
         _renderAll: function () {
@@ -575,7 +664,7 @@ sap.ui.define([
                         new Column({ header: new Label({ text: "Uploaded By",  design: "Bold" }), width: "9rem"  }),
                         new Column({ header: new Label({ text: "Uploaded On",  design: "Bold" }), width: "12rem" })
                     ]
-                });
+                }).addStyleClass("sapMDMFormalTable mdmCompactRows");
 
                 aAtts.forEach(function (a) {
                     // Format file size the same way CreateBP does
@@ -607,9 +696,18 @@ sap.ui.define([
             });
         },
 
-        // Build one read-only field row: Label (Description*) + disabled Input (value)
+        // Build one read-only field row: Label (Description*) + disabled Input (value).
+        // Grid-type fields (FieldMaster.grid = true) instead render a
+        // read-only table — one row per fv.gridRows entry (reconstructed
+        // from CRFieldValue's column_name/counter, see _mGridRows above),
+        // one column per GridColumn definition in _mGridColumns.
         _buildFieldRow: function (fv) {
-            var oFm       = this._mFieldMeta[fv.field_id] || {};
+            var oFm = this._mFieldMeta[fv.field_id] || {};
+
+            if (oFm.grid) {
+                return this._buildGridFieldRow(fv, oFm);
+            }
+
             var bRequired = (fv.field_status === "REQUIRED");
             // Show the human-readable description (e.g. "Sales Division")
             // rather than the raw technical field_id (e.g. "SPART") — fall
@@ -637,6 +735,423 @@ sap.ui.define([
                     })
                 ]
             });
+        },
+
+        _buildGridFieldRow: function (fv, oFm) {
+            var aCols = this._mGridColumns[fv.field_id] || [];
+            var aRows = fv.gridRows || [];
+
+            var oTable = new Table({
+                noDataText: "(no rows saved)",
+                growing   : false,
+                fixedLayout: false,
+                columns: aCols.map(function (gc) {
+                    return new Column({ header: new Label({ text: gc.description, design: "Bold" }) });
+                }),
+                items: aRows.map(function (oRow) {
+                    return new ColumnListItem({
+                        cells: aCols.map(function (gc) {
+                            return new Text({ text: oRow[gc.column_name] || "\u2014" });
+                        })
+                    });
+                })
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
+
+            var oLabel = new Label({
+                text : (oFm.description || fv.field_id) + ":",
+                design: "Bold",
+                required: fv.field_status === "REQUIRED"
+            });
+
+            return new VBox({
+                class: "sapUiTinyMarginBottom",
+                items: [oLabel, oTable]
+            });
+        },
+
+        // ── Release / Approval Strategy tab ─────────────────────────────
+        //
+        // Fetches the release codes, assigned approvers and per-step
+        // progress that were determined for this CR — the same data
+        // ApprovalDetail.controller.js's release progress strip is built
+        // from — so the requester can see who's reviewing their request
+        // and where it stands, instead of that being invisible to them.
+        // Runs independently of _loadMeta/_renderAll (which only concern
+        // the "Request Details" tab's field-group tabs).
+
+        _fmtDate: function (v) {
+            return v ? new Date(v).toLocaleString() : "";
+        },
+
+        _loadReleaseStrategy: function (sBase, sCrId, oData) {
+            var that   = this;
+            var sCrKey = "'" + encodeURIComponent(sCrId) + "'";
+
+            function fetchJson(sUrl) {
+                return fetch(sUrl, { headers: { Accept: "application/json" } })
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) { return (d && d.value !== undefined) ? d.value : d; })
+                    .catch(function () { return []; });
+            }
+
+            this._sStrategyId = oData.strategy_strategy_id || null;
+
+            var pStrategyMeta = this._sStrategyId
+                ? fetchJson(sBase + "/ReleaseStrategies('" + encodeURIComponent(this._sStrategyId) + "')?$select=strategy_id,description,priority")
+                : Promise.resolve(null);
+
+            var pCrStrategy = fetchJson(
+                sBase + "/CRReleaseStrategies?$filter=cr_cr_id eq " + sCrKey +
+                "&$select=cr_cr_id,determined_at,overall_status,current_step,completed_at&$top=1"
+            );
+
+            var pSteps = fetchJson(
+                sBase + "/CRReleaseSteps?$filter=cr_cr_cr_id eq " + sCrKey +
+                "&$select=cr_cr_cr_id,step_number,sequence_within_step,parallel," +
+                "release_code_release_code_id,assigned_to,status,due_at,acted_by,acted_at,comment" +
+                "&$orderby=step_number,sequence_within_step&$top=200"
+            );
+
+            var pDecisions = fetchJson(
+                sBase + "/CRApprovalDecisions?$filter=cr_cr_id eq " + sCrKey +
+                "&$orderby=acted_at&$top=500"
+            );
+
+            var pReleaseCodes = fetchJson(
+                sBase + "/ReleaseCodes?$select=release_code_id,description,sla_hours&$top=200"
+            );
+
+            Promise.all([pStrategyMeta, pCrStrategy, pSteps, pDecisions, pReleaseCodes])
+            .then(function (aRes) {
+                var oStrategyMeta = aRes[0];
+                var aCrStrategy   = aRes[1] || [];
+                var aSteps        = aRes[2] || [];
+                var aDecisions    = aRes[3] || [];
+                var aReleaseCodes = aRes[4] || [];
+
+                that._oStrategyMeta = (oStrategyMeta && !oStrategyMeta.error) ? oStrategyMeta : null;
+                that._oCrStrategy   = aCrStrategy[0] || null;
+                that._aRsSteps      = aSteps;
+                that._aRsDecisions  = aDecisions;
+
+                that._mReleaseCodeMeta = {};
+                aReleaseCodes.forEach(function (c) {
+                    that._mReleaseCodeMeta[c.release_code_id] = {
+                        description: c.description || "",
+                        sla_hours  : c.sla_hours
+                    };
+                });
+
+                var aCodesUsed = [];
+                aSteps.forEach(function (s) {
+                    var sCode = s.release_code_release_code_id;
+                    if (sCode && aCodesUsed.indexOf(sCode) < 0) { aCodesUsed.push(sCode); }
+                });
+
+                if (!aCodesUsed.length) {
+                    that._mCodeApprovers = {};
+                    that._buildReleaseStrategyTab();
+                    return;
+                }
+
+                var sFilter = "(" + aCodesUsed.map(function (c) {
+                    return "release_code_release_code_id eq '" + encodeURIComponent(c) + "'";
+                }).join(" or ") + ") and active eq true";
+
+                fetchJson(
+                    sBase + "/ReleaseCodeUsers?$filter=" + encodeURIComponent(sFilter) +
+                    "&$select=release_code_release_code_id,user_id,assignment_type&$top=200"
+                ).then(function (aUsers) {
+                    that._mCodeApprovers = {};
+                    (aUsers || []).forEach(function (u) {
+                        var sCode = u.release_code_release_code_id;
+                        if (!that._mCodeApprovers[sCode]) { that._mCodeApprovers[sCode] = []; }
+                        that._mCodeApprovers[sCode].push({
+                            user_id: u.user_id,
+                            assignment_type: u.assignment_type
+                        });
+                    });
+                    that._buildReleaseStrategyTab();
+                });
+            });
+        },
+
+        _buildReleaseStrategyTab: function () {
+            var oBox = this.byId("releaseStrategyBox");
+            if (!oBox) { return; }
+            oBox.destroyItems();
+
+            var that     = this;
+            var sStatus  = this._oViewModel.getProperty("/status");
+            var aSteps   = this._aRsSteps || [];
+
+            if (!aSteps.length) {
+                oBox.addItem(new MessageStrip({
+                    type: "Information",
+                    showIcon: true,
+                    class: "sapUiSmallMarginBottom",
+                    text: sStatus === "DRAFT"
+                        ? "This request hasn't been submitted yet — the release strategy, release codes and approvers are determined automatically when you submit it."
+                        : "No release strategy steps were found for this request."
+                }));
+                return;
+            }
+
+            var oCrStrategy = this._oCrStrategy || {};
+
+            // NOTE on data source: CRReleaseStrategy.overall_status and
+            // .current_step are written ONCE at submit time
+            // (createReleaseStrategySnapshot: 'IN_PROGRESS' / 1) and are
+            // never updated again as stages actually progress — confirmed
+            // in srv/mdm-service.js's _applyStepDecision, which advances
+            // CRReleaseStep.status and CRHeader.status but never touches
+            // CRReleaseStrategy. Trusting those two fields here is what
+            // made an already-approved stage's next stage keep showing
+            // "Not yet reached". CRHeader.status (this._oViewModel's
+            // "/status") and each CRReleaseStep's own .status ARE kept
+            // correct throughout, so both the overall badge/terminal box
+            // and the "which stage is current" logic below are derived
+            // from those instead — the same live data ApprovalHelper.js
+            // and My Approvals already rely on.
+            var sHeaderStatus = this._oViewModel.getProperty("/status");
+
+            // ── 1. Release Strategy — shown first, on its own, so it's
+            //      clear which strategy applies before anything about the
+            //      approvers who are part of it ─────────────────────────
+            var sStrategyTitle = this._sStrategyId
+                ? "Strategy " + this._sStrategyId +
+                  (this._oStrategyMeta && this._oStrategyMeta.description ? " — " + this._oStrategyMeta.description : "")
+                : "—";
+            var mHeaderStatusState = {
+                DRAFT: "None", IN_APPROVAL: "Warning", APPROVED: "Success", POSTED: "Success",
+                REJECTED: "Error", SENT_BACK: "Warning", CANCELLED: "None", POSTING_FAILED: "Error"
+            };
+
+            oBox.addItem(new Panel({
+                class: "sapUiSmallMarginBottom",
+                content: [
+                    new HBox({
+                        alignItems: "Center",
+                        class: "sapUiSmallMargin",
+                        items: [
+                            new Icon({ src: "sap-icon://workflow-tasks", size: "1.5rem", class: "sapUiSmallMarginEnd", color: "Default" }),
+                            new VBox({ items: [
+                                new Title({ text: sStrategyTitle, level: "H5" }),
+                                new ObjectStatus({
+                                    text : sHeaderStatus || "—",
+                                    state: mHeaderStatusState[sHeaderStatus] || "None",
+                                    class: "sapUiTinyMarginTop"
+                                }),
+                                new Text({
+                                    text : oCrStrategy.determined_at ? "Determined " + that._fmtDate(oCrStrategy.determined_at) : "",
+                                    class: "sapMDMFlowArrowLabel sapUiTinyMarginTop"
+                                })
+                            ] })
+                        ]
+                    })
+                ]
+            }));
+
+            // ── 2. Approval flow — the relevant approvers, grouped into
+            //      stages exactly the way the Release Strategy admin
+            //      screen visualizes them, but showing THIS request's
+            //      actual approver(s) and live status per step. "Current"
+            //      stage = the first one that isn't fully APPROVED yet —
+            //      computed here rather than trusted from current_step
+            //      (see the note above) ──────────────────────────────
+            oBox.addItem(new Title({ text: "Approval Flow", level: "H4", class: "sapUiTinyMarginBottom" }));
+
+            var aStages = this._computeRsStages(aSteps);
+            var iCurrentStageIdx = this._computeCurrentStageIndex(aStages);
+            var oFlow = new HBox({ alignItems: "Center", wrap: "Wrap", class: "sapUiSmallMarginBottom" });
+
+            aStages.forEach(function (aStageSteps, idx) {
+                if (idx > 0) { oFlow.addItem(that._buildRsFlowArrow("Then")); }
+                oFlow.addItem(that._buildRsStageBox(aStageSteps, idx === iCurrentStageIdx));
+            });
+
+            // POSTING_FAILED: every approval is done, only the S/4HANA
+            // posting afterwards failed — the approval flow itself is complete.
+            if (sHeaderStatus === "APPROVED" || sHeaderStatus === "POSTED" || sHeaderStatus === "POSTING_FAILED") {
+                oFlow.addItem(that._buildRsFlowArrow("All done"));
+                oFlow.addItem(that._buildRsTerminalBox("Approved", "sap-icon://sys-enter-2", "Positive", "sapMDMFlowApproved"));
+            } else if (sHeaderStatus === "REJECTED") {
+                oFlow.addItem(that._buildRsFlowArrow("Result"));
+                oFlow.addItem(that._buildRsTerminalBox("Rejected", "sap-icon://sys-cancel-2", "Negative", "sapMDMFlowRejected"));
+            } else if (sHeaderStatus === "SENT_BACK") {
+                oFlow.addItem(that._buildRsFlowArrow("Result"));
+                oFlow.addItem(that._buildRsTerminalBox("Sent Back", "sap-icon://redo", "Critical", "sapMDMFlowSentBack"));
+            } else if (sHeaderStatus === "CANCELLED") {
+                oFlow.addItem(that._buildRsFlowArrow("Result"));
+                oFlow.addItem(that._buildRsTerminalBox("Cancelled", "sap-icon://sys-cancel-2", "Neutral", "sapMDMFlowCancelled"));
+            }
+
+            oBox.addItem(oFlow);
+
+            // ── 3. Decision history ──────────────────────────────────
+            oBox.addItem(new Title({ text: "Decision History", level: "H4", class: "sapUiTinyMarginTop sapUiTinyMarginBottom" }));
+
+            var mActionWord = { APPROVE: "Approved", REJECT: "Rejected", SEND_BACK: "Sent back" };
+            var aEvents = (this._aRsDecisions || []).map(function (d) {
+                return {
+                    ts: d.acted_at,
+                    title: (mActionWord[d.action] || d.action) +
+                        (d.release_code_release_code_id ? " — Code " + d.release_code_release_code_id : ""),
+                    meta: (d.acted_by || "—") + " · " + that._fmtDate(d.acted_at) +
+                        (d.comment ? " · “" + d.comment + "”" : "")
+                };
+            });
+            aEvents.sort(function (a, b) { return new Date(b.ts) - new Date(a.ts); });
+
+            if (!aEvents.length) {
+                oBox.addItem(new Text({ text: "No approval decisions recorded yet." }));
+            } else {
+                aEvents.forEach(function (ev) {
+                    oBox.addItem(new HBox({
+                        class: "sapUiTinyMarginBottom",
+                        items: [
+                            new Icon({ src: "sap-icon://record", size: "0.7rem", class: "sapUiTinyMarginTop sapUiTinyMarginEnd" }),
+                            new VBox({ items: [
+                                new Text({ text: ev.title, class: "sapMDMFlowCodeName" }),
+                                new Text({ text: ev.meta })
+                            ] })
+                        ]
+                    }));
+                });
+            }
+        },
+
+        // Groups steps into approval "stages" the same way
+        // ReleaseStrategyDetail.controller.js's _computeApprovalStages
+        // does for the strategy's own definition: a step marked
+        // parallel=true joins the previous step's stage instead of
+        // starting a new one. Mirrors what the backend's stage logic
+        // (_computeApprovalStages / ApprovalHelper.currentStageSteps)
+        // actually groups by, so this reads the same way the approval
+        // engine behaves.
+        _computeRsStages: function (aSteps) {
+            var aOrdered = aSteps.slice().sort(function (a, b) {
+                return a.step_number - b.step_number || a.sequence_within_step - b.sequence_within_step;
+            });
+            var aStages = [];
+            aOrdered.forEach(function (step) {
+                if (step.parallel && aStages.length > 0) {
+                    aStages[aStages.length - 1].push(step);
+                } else {
+                    aStages.push([step]);
+                }
+            });
+            return aStages;
+        },
+
+        // The "current" stage is the first one (in order) that isn't yet
+        // fully APPROVED — same definition ApprovalHelper.js's
+        // _currentStageSteps and the backend's _applyStepDecision use to
+        // decide whether to trigger the next stage. Returns aStages.length
+        // (an out-of-range index, matching nothing) once every stage is
+        // fully approved.
+        _computeCurrentStageIndex: function (aStages) {
+            for (var i = 0; i < aStages.length; i++) {
+                var bFullyApproved = aStages[i].every(function (s) { return s.status === "APPROVED"; });
+                if (!bFullyApproved) { return i; }
+            }
+            return aStages.length;
+        },
+
+        _buildRsFlowArrow: function (sLabel) {
+            return new VBox({
+                alignItems: "Center",
+                justifyContent: "Center",
+                items: [
+                    new Icon({ src: "sap-icon://arrow-right", color: "Neutral", size: "1.2rem" }),
+                    new Text({ text: sLabel }).addStyleClass("sapMDMFlowArrowLabel")
+                ]
+            }).addStyleClass("sapUiSmallMarginBeginEnd");
+        },
+
+        // One step's card content — an Avatar badge (step number) plus the
+        // release code, its description, WHO is assigned to approve it,
+        // and a live status badge. Used both as a standalone
+        // sapMDMFlowStageSingle box and, for a parallel stage, once per
+        // code inside a sapMDMFlowStageParallel wrapper (see
+        // _buildRsStageBox) — same reuse pattern as
+        // ReleaseStrategyDetail.controller.js's _buildCodeCard.
+        _buildRsStepCardContent: function (step, bIsCurrentStage) {
+            var oCodeMeta = this._mReleaseCodeMeta[step.release_code_release_code_id] || {};
+            var sDesc = oCodeMeta.description || "";
+
+            var aApprovers = (this._mCodeApprovers && this._mCodeApprovers[step.release_code_release_code_id]) || [];
+            var sApproverNames = aApprovers.length
+                ? aApprovers.map(function (a) {
+                    return a.user_id + (a.assignment_type === "GROUP" ? " (group)" : "");
+                }).join(", ")
+                : (step.assigned_to || "Not yet assigned");
+
+            var mState = { APPROVED: "Success", REJECTED: "Error", SENT_BACK: "Warning" };
+            var sState = mState[step.status] || (bIsCurrentStage ? "Warning" : "None");
+
+            var sStatusText;
+            if (step.status === "APPROVED") {
+                sStatusText = "Approved by " + (step.acted_by || "—") + " · " + this._fmtDate(step.acted_at);
+            } else if (step.status === "REJECTED") {
+                sStatusText = "Rejected by " + (step.acted_by || "—") + " · " + this._fmtDate(step.acted_at);
+            } else if (step.status === "SENT_BACK") {
+                sStatusText = "Sent back by " + (step.acted_by || "—") + " · " + this._fmtDate(step.acted_at);
+            } else if (bIsCurrentStage) {
+                sStatusText = "Awaiting approval" + (step.due_at ? " · Due " + this._fmtDate(step.due_at) : "");
+            } else {
+                sStatusText = "Not yet reached";
+            }
+
+            return new HBox({
+                alignItems: "Center",
+                items: [
+                    new Avatar({
+                        displaySize: "XS",
+                        initials: String(step.step_number).padStart(2, "0"),
+                        backgroundColor: "Accent6"
+                    }).addStyleClass("sapUiTinyMarginEnd"),
+                    new VBox({
+                        items: [
+                            new Text({ text: step.release_code_release_code_id + (sDesc ? " — " + sDesc : "") })
+                                .addStyleClass("sapMDMFlowCodeName"),
+                            new Text({ text: "Approver: " + sApproverNames }).addStyleClass("sapMDMFlowArrowLabel"),
+                            new ObjectStatus({ text: sStatusText, state: sState, class: "sapUiTinyMarginTop" })
+                        ]
+                    })
+                ]
+            });
+        },
+
+        _buildRsStageBox: function (aStageSteps, bIsCurrentStage) {
+            var that = this;
+
+            if (aStageSteps.length === 1) {
+                var step = aStageSteps[0];
+                return this._buildRsStepCardContent(step, bIsCurrentStage)
+                    .addStyleClass("sapMDMFlowStageSingle");
+            }
+
+            var aItems = [
+                new Text({ text: "Parallel — Run Together" }).addStyleClass("sapMDMFlowStageParallelLabel")
+            ];
+            aStageSteps.forEach(function (step) {
+                aItems.push(
+                    that._buildRsStepCardContent(step, bIsCurrentStage)
+                        .addStyleClass("sapMDMFlowCodeCard")
+                );
+            });
+            return new VBox({ items: aItems }).addStyleClass("sapMDMFlowStageParallel");
+        },
+
+        _buildRsTerminalBox: function (sText, sIcon, sColor, sStyleClass) {
+            return new HBox({
+                alignItems: "Center",
+                items: [
+                    new Icon({ src: sIcon, color: sColor }).addStyleClass("sapUiTinyMarginEnd"),
+                    new Text({ text: sText }).addStyleClass("sapMDMFlowCodeName")
+                ]
+            }).addStyleClass(sStyleClass);
         },
 
         // ── Role switcher ─────────────────────────────────────────────
@@ -669,8 +1184,10 @@ sap.ui.define([
         onEditDraft: function () {
             var sCrId  = this._oViewModel.getProperty("/crId");
             var sStatus = this._oViewModel.getProperty("/status");
-            if (sStatus !== "DRAFT") {
-                MessageBox.warning("Only DRAFT requests can be edited.");
+            // POSTING_FAILED: the Create BP screen opens in "correct and
+            // resubmit" mode — saving it restarts the approval process.
+            if (sStatus !== "DRAFT" && sStatus !== "POSTING_FAILED") {
+                MessageBox.warning("Only DRAFT or Posting Failed requests can be edited.");
                 return;
             }
             this.getOwnerComponent().getRouter().navTo("createBPEdit", {
@@ -685,9 +1202,48 @@ sap.ui.define([
                 actions : [MessageBox.Action.YES, MessageBox.Action.NO],
                 onClose : function (sAction) {
                     if (sAction === MessageBox.Action.YES) {
-                        MessageToast.show("Submit action — coming in next sprint");
+                        this._submitCR(sCrId);
                     }
+                }.bind(this)
+            });
+        },
+
+        _submitCR: function (sCrId) {
+            var oVm    = this._oViewModel;
+            var oModel = this.getOwnerComponent().getModel();
+            var sUrl   = oModel.getServiceUrl().replace(/\/$/, "") + "/submitChangeRequest";
+
+            oVm.setProperty("/busy", true);
+
+            fetch(sUrl, {
+                method : "POST",
+                headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                body   : JSON.stringify({ cr_id: sCrId })
+            })
+            .then(function (r) {
+                if (!r.ok) {
+                    return r.json().then(function (e) {
+                        throw new Error((e.error && e.error.message) || "HTTP " + r.status);
+                    });
                 }
+                return r.json();
+            })
+            .then(function (oData) {
+                // submitChangeRequest returns { success, message, strategy_id }
+                var oResult = (oData && oData.value) ? oData.value : oData;
+                if (oResult && oResult.success === false) {
+                    throw new Error(oResult.message || "Submit failed");
+                }
+                MessageToast.show((oResult && oResult.message) ||
+                    (sCrId + " submitted for approval."));
+                // Reload so status, release strategy and approval progress
+                // reflect what submitChangeRequest just wrote (IN_APPROVAL,
+                // strategy snapshot, first stage triggered).
+                this._loadCR(sCrId);
+            }.bind(this))
+            .catch(function (oErr) {
+                oVm.setProperty("/busy", false);
+                MessageBox.error("Could not submit request: " + oErr.message);
             });
         },
 

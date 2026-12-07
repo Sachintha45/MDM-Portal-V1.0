@@ -1,0 +1,6 @@
+[
+  { "CheckId": "BP_BANK_ACCOUNT", "CheckDesc": "Bank account check", "Param1": "BANKS", "Param2": "BANKL", "Param3": "", "Param4": "", "Param5": "", "BusObject": "BP", "Active": "X" },
+  { "CheckId": "BP_DUPLICATE", "CheckDesc": "Duplicate partner check", "Param1": "COUNTRY", "Param2": "CITY", "Param3": "", "Param4": "", "Param5": "", "BusObject": "BP", "Active": "X" },
+  { "CheckId": "BP_SALES_AREA", "CheckDesc": "Sales area check", "Param1": "VKORG", "Param2": "VTWEG", "Param3": "", "Param4": "", "Param5": "", "BusObject": "BP", "Active": "X" },
+  { "CheckId": "BP_TAX_NUMBER", "CheckDesc": "Tax number check", "Param1": "COUNTRY", "Param2": "TAXTYPE", "Param3": "", "Param4": "", "Param5": "", "BusObject": "BP", "Active": "X" }
+]

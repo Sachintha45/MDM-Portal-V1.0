@@ -39,9 +39,20 @@ sap.ui.define([
             }
 
             var fnAfterLoad = function () {
+                if (oConfig.stageOnly) {
+                    // A staged (not-yet-saved parent) row — everything needed
+                    // is already sitting in oConfig.pendingRow, no backend
+                    // call required.
+                    this._loadStagedFieldAssignment();
+                    this._oFieldEditDialog.open();
+                    return;
+                }
                 this._loadFieldAssignment().then(function () {
                     this._oFieldEditDialog.open();
-                }.bind(this));
+                }.bind(this)).catch(function () {
+                    // Already reported via MessageBox in _loadFieldAssignment;
+                    // just don't open the dialog on top of that error.
+                });
             }.bind(this);
 
             if (this._oFieldEditDialog) {
@@ -58,6 +69,33 @@ sap.ui.define([
                 this.getView().addDependent(oDialog);
                 fnAfterLoad();
             }.bind(this));
+        },
+
+        // Populates the fieldEdit model straight from an in-memory,
+        // not-yet-saved row (oConfig.pendingRow) — no backend call needed,
+        // since its master-data info was already fetched once, in the
+        // Assign Fields dialog that staged it.
+        _loadStagedFieldAssignment: function () {
+            var oCfg       = this._fieldEditCfg;
+            var oRow       = oCfg.pendingRow;
+            var oFieldEdit = this.getView().getModel("fieldEdit");
+            oFieldEdit.setData({
+                field_id       : oRow.field_id,
+                technical_name : oRow.technical_name || oRow.field_id,
+                description    : oRow.description || "",
+                data_type      : oRow.data_type    || "—",
+                display_type   : oRow.display_type || "—",
+                group_path     : oRow.group_path    || "—",
+                fieldNotFound  : false,
+                field_status   : oRow.field_status,
+                sequence       : oRow.sequence,
+                default_value  : oRow.default_value || "",
+                read_only      : !!oRow.read_only,
+                multiple_values: !!oRow.multiple_values,
+                showReadOnly        : !!oCfg.showReadOnly,
+                showMultipleValues  : !!oCfg.showMultipleValues,
+                busy           : false
+            });
         },
 
         // Reads the current assignment row plus the field's master-data info
@@ -80,20 +118,36 @@ sap.ui.define([
             }).getBoundContext();
 
             var pAssignment = this._oFieldEditCtx.requestObject();
-            var pFieldInfo  = oModel.bindContext("/FieldMasters('" + oCfg.fieldId + "')")
-                .requestObject();
+            // A field can still be assigned here even if its Field Master
+            // catalog entry was since removed, renamed, or never created
+            // (a data-integrity gap, not something this dialog can fix) \u2014
+            // don't let that sink the whole dialog. Caught locally so a
+            // missing catalog entry falls back to placeholders instead of
+            // rejecting the outer Promise.all and leaving the dialog
+            // completely blank with no explanation.
+            var pFieldInfo  = oModel.bindList("/FieldMasters", null, [],
+                    [new sap.ui.model.Filter("field_id", "EQ", oCfg.fieldId)])
+                .requestContexts(0, 1)
+                .then(function (aC) { return aC.length ? aC[0].requestObject() : null; })
+                .catch(function () { return null; });
 
             return Promise.all([pAssignment, pFieldInfo]).then(function (aRes) {
-                var oAssign = aRes[0] || {};
-                var oField  = aRes[1] || {};
+                var oAssign     = aRes[0] || {};
+                var oField      = aRes[1];
+                var bFieldFound = !!oField;
+                oField = oField || {};
                 var sMain   = oField.main_group_group_id || "";
                 var sSub    = oField.sub_group_group_id  || "";
                 oFieldEdit.setData({
                     field_id        : oCfg.fieldId,
-                    description     : oField.description  || "",
-                    data_type       : oField.data_type    || "\u2014",
-                    display_type    : oField.display_type || "\u2014",
-                    group_path      : (sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "")) || "\u2014",
+                    technical_name  : (bFieldFound && oField.technical_name) || oCfg.fieldId,
+                    description     : bFieldFound ? (oField.description  || "") : "",
+                    data_type       : bFieldFound ? (oField.data_type    || "\u2014") : "\u2014",
+                    display_type    : bFieldFound ? (oField.display_type || "\u2014") : "\u2014",
+                    group_path      : bFieldFound
+                        ? ((sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "")) || "\u2014")
+                        : "\u2014",
+                    fieldNotFound   : !bFieldFound,
                     field_status    : oAssign.field_status,
                     sequence        : oAssign.sequence,
                     default_value   : oAssign.default_value || "",
@@ -106,14 +160,18 @@ sap.ui.define([
             }).catch(function (e) {
                 oFieldEdit.setProperty("/busy", false);
                 MessageBox.error("Could not load field assignment: " + (e.message || "Unknown error"));
+                // Re-throw so the caller's .then(...open the dialog...) is
+                // skipped too \u2014 previously the dialog still opened, empty,
+                // right after this error box, which is what made the bug
+                // look like "no details show at all" rather than a
+                // reported error.
+                return Promise.reject(e);
             });
         },
 
         onFieldAssignmentSave: function () {
             var oCfg   = this._fieldEditCfg;
-            var oModel = this.getOwnerComponent().getModel();
             var oData  = this.getView().getModel("fieldEdit").getData();
-            var oCtx   = this._oFieldEditCtx;
 
             if (!oData.field_status) {
                 MessageBox.error("Field Status is required.");
@@ -124,6 +182,22 @@ sap.ui.define([
                 MessageBox.error("A valid Sequence number is required.");
                 return;
             }
+
+            if (oCfg.stageOnly) {
+                var oRow = oCfg.pendingRow;
+                oRow.field_status  = oData.field_status;
+                oRow.sequence      = iSeq;
+                oRow.default_value = oData.default_value || "";
+                if (oCfg.showReadOnly)       { oRow.read_only       = !!oData.read_only; }
+                if (oCfg.showMultipleValues) { oRow.multiple_values = !!oData.multiple_values; }
+                MessageToast.show("Field assignment updated.");
+                this._oFieldEditDialog.close();
+                if (typeof oCfg.onDone === "function") { oCfg.onDone(); }
+                return;
+            }
+
+            var oModel = this.getOwnerComponent().getModel();
+            var oCtx   = this._oFieldEditCtx;
 
             oCtx.setProperty("field_status", oData.field_status);
             oCtx.setProperty("sequence", iSeq);
@@ -159,6 +233,12 @@ sap.ui.define([
                 title  : "Confirm Removal",
                 onClose: function (sAction) {
                     if (sAction !== MessageBox.Action.OK) { return; }
+
+                    if (oCfg.stageOnly) {
+                        this._oFieldEditDialog.close();
+                        if (typeof oCfg.onRemove === "function") { oCfg.onRemove(); }
+                        return;
+                    }
 
                     var oCtx = this._oFieldEditCtx;
                     oCtx.delete("$auto")

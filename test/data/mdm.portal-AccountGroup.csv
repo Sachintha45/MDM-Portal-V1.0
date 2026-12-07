@@ -1,0 +1,9 @@
+account_group_id,technical_name,description,type,number_range_id,assignment_mode,one_time,active
+ACG001,0001,Sold-to Party,CUSTOMER,01,INTERNAL,false,true
+ACG002,0002,Ship-to Party,CUSTOMER,01,INTERNAL,false,true
+ACG003,0003,Payer,CUSTOMER,01,INTERNAL,false,true
+ACG004,0004,Bill-to Party,CUSTOMER,01,INTERNAL,false,true
+ACG005,ZCUS,Domestic Customer,CUSTOMER,02,EXTERNAL,false,true
+ACG006,VEN1,Vendors (External),VENDOR,01,INTERNAL,false,true
+ACG007,0100,Employees,VENDOR,01,INTERNAL,false,true
+ACG008,ZVEN,One-Time Vendor,VENDOR,02,EXTERNAL,true,true

@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mvc:View
+    xmlns:mvc="sap.ui.core.mvc"
+    xmlns="sap.m"
+    xmlns:f="sap.f"
+    xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
+    xmlns:l="sap.ui.layout"
+    controllerName="mdm.portal.controller.FieldGroups"
+    displayBlock="true">
+
+    <f:DynamicPage
+        id="fieldGroupsPage"
+        fitContent="true"
+        toggleHeaderOnTitleClick="false" headerExpanded="true"
+        preserveHeaderStateOnScroll="false"
+        class="sapUiSizeCondensed sapMDMFieldMasterPage">
+
+        <!-- ── Title ──────────────────────────────────────────────── -->
+        <f:title>
+            <f:DynamicPageTitle>
+
+                <f:heading>
+                    <VBox>
+                        <Title text="Section - Maintain Section" level="H2" wrapping="false"/>
+                        <!-- <HBox class="sapUiTinyMarginTop">
+                            <ObjectStatus id="countMain" text="{ui>/mainCount} main"
+                                          state="Information" class="sapUiTinyMarginEnd"/>
+                            <ObjectStatus id="countSub"  text="{ui>/subCount} sub"
+                                          state="None"/>
+                        </HBox> -->
+                    </VBox>
+                </f:heading>
+
+                <f:snappedHeading>
+                    <Title text="Section" level="H3" wrapping="false"/>
+                </f:snappedHeading>
+
+                <f:actions>
+                    <OverflowToolbar style="Clear" class="mdmTitleActions">
+                        <!-- Object-type toggle: Business Partner | Material -->
+                        <SegmentedButton id="objectClassToggle"
+                                         selectionChange=".onObjectClassChange"
+                                         selectedKey="BP">
+                            <items>
+                                <SegmentedButtonItem key="BP"       text="{i18n>toggle.businessPartner}"/>
+                                <SegmentedButtonItem key="MATERIAL" text="{i18n>toggle.material}"/>
+                            </items>
+                        </SegmentedButton>
+                        <Button id="addGroupBtn" text="Create" icon="sap-icon://add" type="Emphasized" press=".onAdd">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
+                        <Button id="exportBtn" text="Download Section" icon="sap-icon://download"
+                                tooltip="Download the sections" press=".onExport">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
+                    </OverflowToolbar>
+                </f:actions>
+
+            </f:DynamicPageTitle>
+        </f:title>
+
+        <!-- ── Filter header ─────────────────────────────────────── -->
+        <f:header>
+            <f:DynamicPageHeader pinnable="false" backgroundDesign="Translucent">
+                <VBox>
+                <l:Grid defaultSpan="XL3 L3 M6 S12"
+                        hSpacing="1" vSpacing="0.5"
+                        class="sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom">
+                    <l:content>
+                        <VBox>
+                            <Label text="{i18n>filter.groupName}" labelFor="filterSearch" design="Bold"/>
+                            <Input id="filterSearch" placeholder="Search…"
+                                   showClearIcon="true" width="100%"
+                                   liveChange=".onFilterLiveChange"/>
+                        </VBox>
+                    </l:content>
+                    <l:content>
+                        <VBox>
+                            <Label text="{i18n>filter.groupType}" labelFor="filterGroupType" design="Bold"/>
+                            <Select id="filterGroupType" width="100%"
+                                    change=".onFilterChange" forceSelection="false">
+                                <core:Item key=""    text="{i18n>lbl.all}"/>
+                                <core:Item key="MAIN" text="{i18n>lbl.mainGroupBadge}"/>
+                                <core:Item key="SUB"  text="{i18n>lbl.subGroupBadge}"/>
+                            </Select>
+                        </VBox>
+                    </l:content>
+                    <l:content>
+                        <VBox>
+                            <Label text="{i18n>col.parent}" labelFor="filterParent" design="Bold"/>
+                            <mdm:SearchComboBox id="filterParent" width="100%"
+                                    selectionChange=".onFilterChange"
+                                    items="{path: 'filters>/parentGroups'}">
+                                <core:ListItem key="{filters>key}" text="{filters>text}"/>
+                            </mdm:SearchComboBox>
+                        </VBox>
+                    </l:content>
+                    <l:content>
+                        <VBox>
+                            <Label text="{i18n>lbl.status}" labelFor="filterStatus" design="Bold"/>
+                            <Select id="filterStatus" width="100%"
+                                    change=".onFilterChange" forceSelection="false">
+                                <core:Item key=""      text="{i18n>lbl.all}"/>
+                                <core:Item key="true"  text="{i18n>lbl.active}"/>
+                                <core:Item key="false" text="{i18n>lbl.inactive}"/>
+                            </Select>
+                        </VBox>
+                    </l:content>
+                </l:Grid>
+                </VBox>
+            </f:DynamicPageHeader>
+        </f:header>
+
+        <!-- ── Table ─────────────────────────────────────────────── -->
+        <f:content>
+            <ScrollContainer id="groupScroll" height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
+                <MessageStrip id="pageMessageStrip" text="" type="Information"
+                              showCloseButton="true" visible="false"
+                              class="sapUiSmallMarginBegin sapUiSmallMarginEnd sapUiSmallMarginTop"/>
+
+                <Table
+                    id="groupTable"
+                    items="{tree>/rows}"
+                    noDataText="No field groups found"
+                    mode="MultiSelect"
+                    fixedLayout="true"
+                    alternateRowColors="true"
+                    sticky="ColumnHeaders,HeaderToolbar"
+                    selectionChange=".onSelectionChange"
+                    updateFinished=".onRowsUpdated"
+                    class="sapMDMFormalTable">
+
+                    <headerToolbar>
+                        <OverflowToolbar id="tableToolbar" style="Clear">
+                            <Title id="tableTitle" text="Section" level="H3"/>
+                            <ToolbarSpacer/>
+                            <Button id="bulkActivateBtn" text="{i18n>btn.activate}"
+                                    icon="sap-icon://accept" type="Success"
+                                    visible="false" press=".onBulkActivate">
+                                <layoutData>
+                                    <OverflowToolbarLayoutData priority="NeverOverflow"/>
+                                </layoutData>
+                            </Button>
+                            <Button id="bulkDeleteBtn" text="{i18n>btn.delete}"
+                                    icon="sap-icon://delete" type="Negative"
+                                    visible="false" press=".onBulkDelete">
+                                <layoutData>
+                                    <OverflowToolbarLayoutData priority="NeverOverflow"/>
+                                </layoutData>
+                            </Button>
+                            <ToolbarSeparator id="bulkSeparator" visible="false"/>
+                            <Button icon="sap-icon://action-settings"
+                                    type="Transparent" tooltip="Column settings"
+                                    press=".onColumnSettings">
+                                <layoutData>
+                                    <OverflowToolbarLayoutData priority="Low"/>
+                                </layoutData>
+                            </Button>
+                        </OverflowToolbar>
+                    </headerToolbar>
+
+                    <columns>
+                        <Column id="colGroupId"    width="14rem" vAlign="Middle" importance="High">
+                            <Label text="Section ID" design="Bold"/>
+                        </Column>
+                        <Column id="colTechnicalName" width="12rem" vAlign="Middle" importance="High">
+                            <Label text="Technical Name" design="Bold"/>
+                        </Column>
+                        <Column id="colDescription" width="auto" vAlign="Middle" importance="High">
+                            <Label text="{i18n>col.description}" design="Bold"/>
+                        </Column>
+                        <Column id="colMdt"        width="11rem" vAlign="Middle" importance="High">
+                            <Label text="Master Data Type" design="Bold"/>
+                        </Column>
+                        <Column id="colType"       width="8rem"  vAlign="Middle" importance="High">
+                            <Label text="Section Type" design="Bold"/>
+                        </Column>
+                        <Column id="colParent"     width="7rem"  vAlign="Middle" importance="Medium">
+                            <Label text="{i18n>filter.parentGroup}" design="Bold"/>
+                        </Column>
+                        <Column id="colStatus"     width="6rem"  vAlign="Middle" importance="High">
+                            <Label text="{i18n>lbl.status}" design="Bold"/>
+                        </Column>
+                    </columns>
+
+                    <items>
+                        <ColumnListItem type="Active" press=".onRowPress">
+                            <cells>
+
+                                <!-- tree: indent, expand / collapse arrow (main groups with sub groups), section id -->
+                                <HBox alignItems="Center" wrap="NoWrap">
+                                    <HBox width="{tree>indent}"/>
+                                    <core:Icon src="{= ${tree>expanded} ? 'sap-icon://navigation-down-arrow' : 'sap-icon://navigation-right-arrow'}"
+                                               visible="{tree>hasChildren}"
+                                               tooltip="{= ${tree>expanded} ? 'Collapse' : 'Expand'}"
+                                               useIconTooltip="false"
+                                               class="mdmTreeToggle sapUiTinyMarginEnd"
+                                               press=".onToggle"/>
+                                    <Link text="{tree>id}" press=".onGroupLinkPress" wrapping="false"/>
+                                </HBox>
+
+                                <Text text="{tree>tech}" wrapping="false"/>
+
+                                <Text text="{tree>desc}" wrapping="false" maxLines="1"/>
+
+                                <Text text="{tree>mdtText}" wrapping="false"/>
+
+                                <Text text="{tree>typeText}" wrapping="false"/>
+
+                                <Text text="{tree>parentText}" wrapping="false"/>
+
+                                <ObjectStatus text="{tree>statusText}" state="{tree>statusState}"/>
+                            </cells>
+                        </ColumnListItem>
+                    </items>
+                </Table>
+            </ScrollContainer>
+        </f:content>
+
+    </f:DynamicPage>
+
+</mvc:View>

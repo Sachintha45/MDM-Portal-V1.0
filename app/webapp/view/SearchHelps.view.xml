@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mvc:View
+    xmlns:mvc="sap.ui.core.mvc"
+    xmlns="sap.m"
+    xmlns:f="sap.f"
+    xmlns:core="sap.ui.core"
+    xmlns:u="sap.ui.unified"
+    xmlns:l="sap.ui.layout"
+    controllerName="mdm.portal.controller.SearchHelps"
+    displayBlock="true">
+
+    <f:DynamicPage
+        id="searchHelpsPage"
+        fitContent="true"
+        toggleHeaderOnTitleClick="false" headerExpanded="true"
+        preserveHeaderStateOnScroll="false"
+        class="sapUiSizeCondensed sapMDMFieldMasterPage">
+
+        <f:title>
+            <f:DynamicPageTitle>
+                <f:heading>
+                    <Title text="Search Help - Maintain Search Help" level="H2" wrapping="false"/>
+                </f:heading>
+                <f:snappedHeading>
+                    <Title text="Search Help" level="H3" wrapping="false"/>
+                </f:snappedHeading>
+                <f:actions>
+                    <OverflowToolbar style="Clear" class="mdmTitleActions">
+                        <Button id="addSearchHelpBtn" text="Create" icon="sap-icon://add" type="Emphasized" press=".onAdd">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
+                        <Button id="downloadBtn" text="Download Search Helps" icon="sap-icon://download"
+                                tooltip="Download the upload template, or the data of the selected search helps with their fields (all if none is selected)"
+                                press=".onDownload">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
+                        <Button id="listUploader" class="mdmUploadBtn" text="Upload Search Helps" icon="sap-icon://upload"
+                                tooltip="Choose Delta or Full Upload, then select the file" press=".onUploadPress">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
+                    </OverflowToolbar>
+                </f:actions>
+            </f:DynamicPageTitle>
+        </f:title>
+
+        <f:header>
+            <f:DynamicPageHeader pinnable="false" backgroundDesign="Translucent">
+                <VBox>
+                <l:Grid defaultSpan="XL3 L3 M6 S12" hSpacing="1" vSpacing="0.5"
+                        class="sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom mdmFilterReserve">
+                    <l:content>
+                        <VBox>
+                            <Label text="Search Help ID / Description" labelFor="filterSearch" design="Bold"/>
+                            <Input id="filterSearch" placeholder="Search…" showClearIcon="true"
+                                   width="100%" liveChange=".onFilterLiveChange"/>
+                        </VBox>
+                    </l:content>
+                    <l:content>
+                        <VBox>
+                            <Label text="Reference Data Table" labelFor="filterVt" design="Bold"/>
+                            <ComboBox id="filterVt" width="100%" showClearIcon="true" showSecondaryValues="true" filterSecondaryValues="true"
+                                      selectionChange=".onFilterChange" change=".onFilterChange"
+                                      items="{path: '/ValueTables', sorter: {path: 'value_table_id'}, parameters: {$select: 'value_table_id,description'}}">
+                                <customData><core:CustomData key="mdmHeads" value="Reference Data Table|Description"/></customData>
+                                <core:ListItem key="{value_table_id}" text="{value_table_id}" additionalText="{description}"/>
+                            </ComboBox>
+                        </VBox>
+                    </l:content>
+                    <l:content>
+                        <VBox>
+                            <Label text="Status" labelFor="filterActive" design="Bold"/>
+                            <Select id="filterActive" width="100%" change=".onFilterChange" forceSelection="false">
+                                <core:Item key="" text="All"/>
+                                <core:Item key="true" text="Active"/>
+                                <core:Item key="false" text="Inactive"/>
+                            </Select>
+                        </VBox>
+                    </l:content>
+                </l:Grid>
+                </VBox>
+            </f:DynamicPageHeader>
+        </f:header>
+
+        <f:content>
+            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
+                <Table id="searchHelpTable"
+                    items="{
+                        path: '/SearchHelpOverview',
+                        startIndex: 0,
+                        length: 10,
+                        parameters: { $count: true, $orderby: 'search_help_id asc' }
+                    }"
+                    noDataText="No search helps found"
+                    mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
+                    sticky="ColumnHeaders,HeaderToolbar"
+                    selectionChange=".onSelectionChange"
+                    class="sapMDMFormalTable mdmCompactRows">
+
+                    <headerToolbar>
+                        <OverflowToolbar id="tableToolbar" style="Clear">
+                            <Title id="tableTitle" text="Search Help" level="H3"/>
+                            <ToolbarSpacer/>
+                            <Button id="bulkActivateBtn" text="Activate" icon="sap-icon://accept"
+                                    type="Success" visible="false" press=".onBulkActive">
+                                <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                            </Button>
+                            <Button id="bulkDeactivateBtn" text="Deactivate" icon="sap-icon://decline"
+                                    visible="false" press=".onBulkInactive">
+                                <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                            </Button>
+                            <ToolbarSeparator id="bulkSeparator" visible="false"/>
+                            <Button icon="sap-icon://action-settings" type="Transparent" tooltip="Column settings"
+                                    press=".onColumnSettings">
+                                <layoutData><OverflowToolbarLayoutData priority="Low"/></layoutData>
+                            </Button>
+                        </OverflowToolbar>
+                    </headerToolbar>
+
+                    <columns>
+                        <Column id="colId"          width="9rem"  vAlign="Middle" importance="High">
+                            <Label text="Search Help ID" design="Bold"/></Column>
+                        <Column id="colDescription" width="auto"  vAlign="Middle" importance="High">
+                            <Label text="Description" design="Bold"/></Column>
+                        <Column id="colValueTable"  width="12rem"  vAlign="Middle" importance="High">
+                            <Label text="Reference Data Table" design="Bold"/></Column>
+                        <Column id="colMax"         width="8rem"  vAlign="Middle" importance="Low">
+                            <Label text="Max Results" design="Bold"/></Column>
+                        <Column id="colActive"      width="5rem"  vAlign="Middle" importance="High">
+                            <Label text="Status" design="Bold"/></Column>
+                    </columns>
+
+                    <items>
+                        <ColumnListItem type="Navigation" press=".onRowPress">
+                            <cells>
+                                <Link text="{search_help_id}" press=".onLinkPress" wrapping="false"/>
+                                <Text text="{description}" wrapping="false" maxLines="1"/>
+                                <Text text="{value_table_id}" wrapping="false" tooltip="{value_table_description}"/>
+                                <Text text="{max_results}" wrapping="false"/>
+                                <ObjectStatus text="{= ${path:'is_active',targetType:'any'} ? 'Active' : 'Inactive'}"
+                                              state="{= ${path:'is_active',targetType:'any'} ? 'Success' : 'Error'}"/>
+                            </cells>
+                        </ColumnListItem>
+                    </items>
+                </Table>
+            </ScrollContainer>
+        </f:content>
+    </f:DynamicPage>
+</mvc:View>

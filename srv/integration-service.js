@@ -1,0 +1,1605 @@
+// =============================================================================
+//  SAP MDM Portal — S/4HANA Integration Service
+//
+//  Everything that talks to S/4HANA lives in this one file, so
+//  mdm-service.js only decides WHEN to integrate (e.g. on final approval)
+//  and what to do with the result — never how the call itself is made.
+//
+//  Business Partner maintenance through S/4's standard
+//  API_BUSINESS_PARTNER OData V2 service (SAP Business Accelerator Hub):
+//
+//    createBusinessPartner(cr)           CREATE request → new BP, returns its number
+//    updateBusinessPartner(cr)           CHANGE / EXTEND request → updates the
+//                                        existing BP, adds roles, company codes,
+//                                        sales areas, purchasing orgs …
+//    markBusinessPartnerForDeletion(cr)  DELETE request → sets the BP's
+//                                        archiving flag + customer/supplier
+//                                        deletion indicators
+//    readBusinessPartner(bp, expand)     reads one BP with its child data
+//    searchBusinessPartners(criteria)    BP search for the Create BP screen
+//    readBusinessPartnerSummary(bp)      general data of one BP, incl. every
+//                                        mapped field value (change/extend pre-fill)
+//    readBPRoleInstances(bp, role)       company codes / sales areas /
+//                                        purchasing orgs a BP already has
+//                                        for one role (extend mode)
+//    buildBusinessPartnerPayload()       CR data → A_BusinessPartner payload
+//                                        (pure — no DB or HTTP access)
+//    extractS4Error(err)                 readable message from a failed S/4 call
+//
+//  All of them throw on failure — the caller (_postApprovedCr in
+//  mdm-service.js) records the outcome on the change request.
+//
+//  The S/4 connection itself is configured in package.json under
+//  cds.requires.API_BUSINESS_PARTNER (destination DOX_SBX + service path).
+// =============================================================================
+
+const cds = require('@sap/cds');
+const { SELECT } = cds.ql;
+
+// Name of the cds.requires entry in package.json that points at S/4HANA.
+const S4_BP_SERVICE = 'API_BUSINESS_PARTNER';
+
+// Debug log of every S/4 request and failed response. Silent by default;
+// switch on with the environment variable DEBUG=s4 (or DEBUG=s4,remote to
+// also see CAP's own HTTP-level log incl. the resolved destination URL).
+const LOG = cds.log('s4');
+
+// BPCategory.category_id (upper-cased) → BusinessPartnerCategory
+const BP_CATEGORY = { PERSON: '1', ORGANIZATION: '2', GROUP: '3' };
+
+// BusinessPartnerCategory → BPCategory.category_id (the reverse, for reads)
+const BP_CATEGORY_ID = { 1: 'Person', 2: 'Organization', 3: 'Group' };
+
+// Segments that only ever produce ONE row per Business Partner — every
+// value mapped to one of these is merged into the same object regardless
+// of which role/instance it was captured under.
+const SINGLE_ROW_SEGMENTS = ['header', 'address', 'phone', 'mobile', 'fax', 'email'];
+
+// Segments keyed by role + instance: one row per prerequisite-field
+// combination (e.g. FLCU01 extended to company codes 1000 and 2000 → 2 rows).
+const ROLE_INSTANCE_SEGMENTS = ['company', 'sales', 'purchasing'];
+
+// Field → [segment, API property, value type].
+//
+// The keys are S/4 names, never portal IDs (BPF001 …): a field is looked up by
+// its technical_name, a grid column by its column_name. A field that has no
+// Field Master record is stored under its S/4 name, so that is used as it is.
+//
+// Looked up in this order (first hit wins):
+//   1. "<source_table>.<name>"  — needed where the same ABAP field name
+//      means something different per table (ZTERM, COUNTRY, WAERS …)
+//   2. "<name>"
+//   3. "<source_table>.<source_field>", then "<source_field>" — fallback for
+//      technical names that are not S/4 names themselves because they had to
+//      be made unique (ZTERM_KNVV, TEL_NUMBER_SZA11_0100, BANK_KEY …)
+//
+// Anything not listed here is NOT sent to S/4 — it is reported back as a
+// warning on the posting result instead of failing the whole request, so
+// add a line here whenever a new field is introduced in Field Master.
+const FIELD_MAP = {
+    // ── General data (BUT000) ────────────────────────────────────────────
+    PARTNER          : ['header', 'BusinessPartner'],
+    BU_PARTNER       : ['header', 'BusinessPartner'],
+    NAME_ORG1        : ['header', 'OrganizationBPName1'],
+    NAME_ORG2        : ['header', 'OrganizationBPName2'],
+    NAME_ORG3        : ['header', 'OrganizationBPName3'],
+    NAME_ORG4        : ['header', 'OrganizationBPName4'],
+    NAME_GRP1        : ['header', 'GroupBusinessPartnerName1'],
+    NAME_GRP2        : ['header', 'GroupBusinessPartnerName2'],
+    NAME_FIRST       : ['header', 'FirstName'],
+    VORNA            : ['header', 'FirstName'],
+    NAME_LAST        : ['header', 'LastName'],
+    NACHN            : ['header', 'LastName'],
+    NAMEMIDDLE       : ['header', 'MiddleName'],
+    MIDNM            : ['header', 'MiddleName'],
+    BIRTHDT          : ['header', 'BirthDate', 'date'],
+    GBDAT            : ['header', 'BirthDate', 'date'],
+    // NAME1..NAME4 depend on the BP category — resolved in resolveTarget
+    NAME1            : ['name', 1],
+    NAME2            : ['name', 2],
+    NAME3            : ['name', 3],
+    NAME4            : ['name', 4],
+    TITLE            : ['header', 'FormOfAddress'],
+    TITLE_MEDI       : ['header', 'FormOfAddress'],
+    BU_SORT1         : ['header', 'SearchTerm1'],
+    BU_SORT1_TXT     : ['header', 'SearchTerm1'],
+    BU_SORT2         : ['header', 'SearchTerm2'],
+    BU_SORT2_TXT     : ['header', 'SearchTerm2'],
+    LEGAL_ENTY       : ['header', 'LegalForm'],
+    LEGAL_FORM       : ['header', 'LegalForm'],
+    FOUND_DAT        : ['header', 'OrganizationFoundationDate', 'date'],
+    LIQUID_DAT       : ['header', 'OrganizationLiquidationDate', 'date'],
+    LOCATION_1       : ['header', 'InternationalLocationNumber1'],
+    LOCATION_2       : ['header', 'InternationalLocationNumber2'],
+    LOCATION_3       : ['header', 'InternationalLocationNumber3'],
+    BPKIND           : ['header', 'BusinessPartnerType'],
+    AUGRP            : ['header', 'AuthorizationGroup'],
+    NATPERS          : ['header', 'IsNaturalPerson', 'flag'],
+    BU_LANGU         : ['header', 'CorrespondenceLanguage'],
+
+    // ── Standard address (ADDR1_DATA) ────────────────────────────────────
+    STREET           : ['address', 'StreetName'],
+    HOUSE_NUM1       : ['address', 'HouseNumber'],
+    HOUSE_NUM2       : ['address', 'HouseNumberSupplementText'],
+    STR_SUPPL1       : ['address', 'StreetPrefixName'],
+    STR_SUPPL2       : ['address', 'AdditionalStreetPrefixName'],
+    STR_SUPPL3       : ['address', 'StreetSuffixName'],
+    LOCATION         : ['address', 'AdditionalStreetSuffixName'],
+    CITY1            : ['address', 'CityName'],
+    CITY             : ['address', 'CityName'],
+    CITY2            : ['address', 'District'],
+    HOME_CITY        : ['address', 'HomeCityName'],
+    POST_CODE1       : ['address', 'PostalCode'],
+    POST_CODE2       : ['address', 'POBoxPostalCode'],
+    POST_CODE3       : ['address', 'CompanyPostalCode'],
+    COUNTRY          : ['address', 'Country'],
+    REGION           : ['address', 'Region'],
+    LANGU            : ['address', 'Language'],
+    NAME_CO          : ['address', 'CareOfName'],
+    PO_BOX           : ['address', 'POBox'],
+    PO_BOX_LOC       : ['address', 'POBoxDeviatingCityName'],
+    PO_BOX_REG       : ['address', 'POBoxDeviatingRegion'],
+    PO_BOX_CTY       : ['address', 'POBoxDeviatingCountry'],
+    PO_BOX_LOBBY     : ['address', 'POBoxLobbyName'],
+    PO_BOX_NUM       : ['address', 'POBoxIsWithoutNumber', 'flag'],
+    DELI_SERV_TYPE   : ['address', 'DeliveryServiceTypeCode'],
+    DELI_SERV_NUMBER : ['address', 'DeliveryServiceNumber'],
+    TIME_ZONE        : ['address', 'AddressTimeZone'],
+    TRANSPZONE       : ['address', 'TransportZone'],
+    TAXJURCODE       : ['address', 'TaxJurisdiction'],
+
+    // ── Communication (children of the address) ──────────────────────────
+    TEL_NUMBER       : ['phone', 'PhoneNumber'],
+    TELEPHONE        : ['phone', 'PhoneNumber'],
+    TEL_EXTENS       : ['phone', 'PhoneNumberExtension'],
+    TEL_COUNTR       : ['phone', 'DestinationLocationCountry'],
+    MOB_NUMBER       : ['mobile', 'PhoneNumber'],
+    MOB_COUNTR       : ['mobile', 'DestinationLocationCountry'],
+    FAX_NUMBER       : ['fax', 'FaxNumber'],
+    FAX_EXTENS       : ['fax', 'FaxNumberExtension'],
+    FAX_COUNTR       : ['fax', 'FaxCountry'],
+    SMTP_ADDR        : ['email', 'EmailAddress'],
+    EMAIL            : ['email', 'EmailAddress'],
+
+    // ── Tax numbers ──────────────────────────────────────────────────────
+    TAXTYPE          : ['tax', 'BPTaxType'],
+    TAXNUM           : ['tax', 'BPTaxNumber'],
+    TAXNUMXL         : ['tax', 'BPTaxNumber'],
+    // KNA1/LFA1-style tax fields carry no tax category of their own — the
+    // category is derived from the address country (see kna1Tax below).
+    STCEG            : ['kna1Tax', '0'],
+    STCD1            : ['kna1Tax', '1'],
+    STCD2            : ['kna1Tax', '2'],
+    STCD3            : ['kna1Tax', '3'],
+    STCD4            : ['kna1Tax', '4'],
+    STCD5            : ['kna1Tax', '5'],
+
+    // ── Identification numbers (BUT0ID) ──────────────────────────────────
+    'VBUT0ID.TYPE'      : ['ident', 'BPIdentificationType'],
+    'VBUT0ID.COUNTRY'   : ['ident', 'Country'],
+    'VBUT0ID.REGION'    : ['ident', 'Region'],
+    IDNUMBER            : ['ident', 'BPIdentificationNumber'],
+    INSTITUTE           : ['ident', 'BPIdnNmbrIssuingInstitute'],
+    BU_ENTRYDATESTR     : ['ident', 'BPIdentificationEntryDate', 'date'],
+    BU_DATEFROMSTR_ID   : ['ident', 'ValidityStartDate', 'date'],
+    BU_DATETOSTR_ID     : ['ident', 'ValidityEndDate', 'date'],
+
+    // ── Industries (BUT0IS) ──────────────────────────────────────────────
+    ISTYPE           : ['industry', 'IndustrySystemType'],
+    ISEC             : ['industry', 'IndustrySector'],
+    ISDEF            : ['industry', 'IsStandardIndustry', 'flag'],
+
+    // ── Bank details (BUT0BK / KNBK / LFBK) ──────────────────────────────
+    BANKS            : ['bank', 'BankCountryKey'],
+    BANKL            : ['bank', 'BankNumber'],
+    BANKN            : ['bank', 'BankAccount'],
+    BKONT            : ['bank', 'BankControlKey'],
+    KOINH            : ['bank', 'BankAccountHolderName'],
+    IBAN             : ['bank', 'IBAN'],
+
+    // ── Company code data (KNB1 / LFB1) — customer vs. supplier is decided
+    //    by the role the value was captured under ─────────────────────────
+    BUKRS            : ['company', 'CompanyCode'],
+    AKONT            : ['company', 'ReconciliationAccount'],
+    ZTERM            : ['company', 'PaymentTerms'],
+    ZWELS            : ['company', 'PaymentMethodsList'],
+
+    // ── Sales area data (KNVV) ───────────────────────────────────────────
+    VKORG            : ['sales', 'SalesOrganization'],
+    VTWEG            : ['sales', 'DistributionChannel'],
+    SPART            : ['sales', 'Division'],
+    'KNVV.WAERS'     : ['sales', 'Currency'],
+    'KNVV.ZTERM'     : ['sales', 'CustomerPaymentTerms'],
+    'KNVV.INCO1'     : ['sales', 'IncotermsClassification'],
+    'KNVV.INCO2_L'   : ['sales', 'IncotermsLocation1'],
+    BZIRK            : ['sales', 'SalesDistrict'],
+    KONDA            : ['sales', 'CustomerPriceGroup'],
+    KALKS            : ['sales', 'CustomerPricingProcedure'],
+    VWERK            : ['sales', 'SupplyingPlant'],
+    KTGRD            : ['sales', 'CustomerAccountAssignmentGroup'],
+    KDGRP            : ['sales', 'CustomerGroup'],
+    VSBED            : ['sales', 'ShippingCondition'],
+
+    // ── Purchasing organization data (LFM1) ──────────────────────────────
+    EKORG            : ['purchasing', 'PurchasingOrganization'],
+    EKGRP            : ['purchasing', 'PurchasingGroup'],
+    'LFM1.WAERS'     : ['purchasing', 'PurchaseOrderCurrency'],
+    'LFM1.ZTERM'     : ['purchasing', 'PaymentTerms'],
+    'LFM1.INCO1'     : ['purchasing', 'IncotermsClassification'],
+    'LFM1.INCO2_L'   : ['purchasing', 'IncotermsLocation1']
+};
+
+// NAME1..NAME4 → category-specific header property
+const NAME_BY_CATEGORY = {
+    1: ['LastName', 'FirstName'],
+    2: ['OrganizationBPName1', 'OrganizationBPName2', 'OrganizationBPName3', 'OrganizationBPName4'],
+    3: ['GroupBusinessPartnerName1', 'GroupBusinessPartnerName2']
+};
+
+// The field in each role-instance segment that identifies the row — a row
+// without it cannot be created in S/4, so it is dropped with a warning.
+const SEGMENT_KEY = {
+    company   : 'CompanyCode',
+    sales     : 'SalesOrganization',
+    purchasing: 'PurchasingOrganization'
+};
+
+// S/4 name of a field; the ID itself when it has no Field Master record.
+function s4FieldName(sFieldId, mFieldMeta) {
+    return (mFieldMeta[sFieldId] && mFieldMeta[sFieldId].technical_name) || sFieldId;
+}
+
+// oMeta: the FieldMaster row, or the GridColumn row of a grid value.
+// oFieldValue: { field_field_id, column_name } of the value.
+function resolveTarget(oMeta, oFieldValue, sCategory) {
+    const sTable = (oMeta && oMeta.source_table) || '';
+    const sField = (oMeta && oMeta.source_field) || '';
+    const sName = oFieldValue.column_name ||
+        (oMeta && oMeta.technical_name) || oFieldValue.field_field_id;
+
+    const aTarget =
+        (sTable && FIELD_MAP[`${sTable}.${sName}`]) ||
+        FIELD_MAP[sName] ||
+        (sTable && sField && FIELD_MAP[`${sTable}.${sField}`]) ||
+        (sField && FIELD_MAP[sField]);
+
+    if (!aTarget) { return null; }
+
+    if (aTarget[0] === 'name') {
+        const sProp = (NAME_BY_CATEGORY[sCategory] || [])[aTarget[1] - 1];
+        return sProp ? ['header', sProp] : null;
+    }
+    return aTarget;
+}
+
+// OData V2 expects Edm.DateTime as "/Date(<ms since epoch>)/". Accepts the
+// YYYY-MM-DD the portal's date pickers produce, plus SAP-internal YYYYMMDD.
+function toV2Date(sValue) {
+    const aMatch = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(sValue);
+    if (!aMatch) { return null; }
+    const iMs = Date.UTC(Number(aMatch[1]), Number(aMatch[2]) - 1, Number(aMatch[3]));
+    return Number.isNaN(iMs) ? null : `/Date(${iMs})/`;
+}
+
+function toFlag(sValue) {
+    return ['X', 'TRUE', '1', 'YES', 'Y'].includes(String(sValue).toUpperCase());
+}
+
+// S/4 knows a role by its technical name (FLCU01), not the portal ID (BPR002).
+// A role that has no BPRole record is used as it is.
+function s4RoleName(sRoleId, mRoleMeta) {
+    return (mRoleMeta[sRoleId] && mRoleMeta[sRoleId].technical_name) || sRoleId || '';
+}
+
+// Customer or supplier side for one BP role. Standard FLCU*/FLVN* roles are
+// recognised by their technical name; anything else uses BPRole.account_scope, falling back
+// to the CR's own account group type when the role is scoped BOTH.
+function sideOfRole(sRoleId, mRoleMeta, oAccountGroup) {
+    const sName = s4RoleName(sRoleId, mRoleMeta).toUpperCase();
+    if (sName.startsWith('FLCU')) { return 'customer'; }
+    if (sName.startsWith('FLVN')) { return 'supplier'; }
+
+    const sScope = mRoleMeta[sRoleId] && mRoleMeta[sRoleId].account_scope;
+    if (sScope === 'VENDOR')   { return 'supplier'; }
+    if (sScope === 'CUSTOMER') { return 'customer'; }
+    return (oAccountGroup && oAccountGroup.type === 'VENDOR') ? 'supplier' : 'customer';
+}
+
+// Drops rows that are exact duplicates of an earlier one — the same general
+// field (e.g. a bank account) can legitimately be captured under more than
+// one role of the same CR.
+function uniqueRows(aRows) {
+    const oSeen = new Set();
+    return aRows.filter((oRow) => {
+        const sKey = JSON.stringify(oRow);
+        if (oSeen.has(sKey)) { return false; }
+        oSeen.add(sKey);
+        return true;
+    });
+}
+
+/**
+ * Builds the A_BusinessPartner deep-insert payload for one CREATE request.
+ *
+ * @param {object}   oInput
+ * @param {object}   oInput.cr            CRHeader row
+ * @param {object[]} oInput.roles         CRBPRole rows of the CR
+ * @param {object[]} oInput.fieldValues   CRFieldValue rows of the CR
+ * @param {object}   oInput.fieldMeta     FieldMaster rows keyed by field_id
+ * @param {object}   oInput.gridMeta      GridColumn rows keyed by "<field_id>::<column_name>"
+ * @param {object}   oInput.roleMeta      BPRole rows keyed by role_id
+ * @param {object}   [oInput.accountGroup] AccountGroup row of the CR
+ * @param {string}   [oInput.mode]        'create' (default) or 'update' — in
+ *                   update mode the result describes the desired state of
+ *                   an EXISTING BP: no category/grouping/BP number in the
+ *                   header and no generated bank IDs (updateBusinessPartner
+ *                   compares it with what S/4 already has)
+ * @param {string}   [oInput.categoryCode] S/4 BusinessPartnerCategory to use
+ *                   instead of deriving it from the CR (update mode passes
+ *                   the existing BP's own category)
+ * @returns {{payload: object, warnings: string[]}}
+ */
+function buildBusinessPartnerPayload(oInput) {
+    const cr            = oInput.cr;
+    const aRoles        = oInput.roles || [];
+    const aFieldValues  = oInput.fieldValues || [];
+    const mFieldMeta    = oInput.fieldMeta || {};
+    const mGridMeta     = oInput.gridMeta || {};
+    const mRoleMeta     = oInput.roleMeta || {};
+    const oAccountGroup = oInput.accountGroup || null;
+    const bUpdate       = oInput.mode === 'update';
+
+    const aWarnings = [];
+
+    const sCategory = oInput.categoryCode || BP_CATEGORY[String(cr.bp_category_category_id || '').toUpperCase()];
+    if (!sCategory) {
+        throw new Error(
+            `BP category "${cr.bp_category_category_id || ''}" cannot be mapped to an S/4HANA ` +
+            'Business Partner category (expected Person, Organization or Group).'
+        );
+    }
+    if (!bUpdate && !cr.account_group_account_group_id) {
+        throw new Error('The change request has no BP Account Group — it is needed as the Business Partner grouping.');
+    }
+    // S/4 knows the grouping by its technical name (0001), not the portal ID (ACG001).
+    const sGrouping = oAccountGroup && oAccountGroup.technical_name;
+    if (!bUpdate && !sGrouping) {
+        throw new Error(
+            `BP Account Group "${cr.account_group_account_group_id}" does not exist or has no Technical Name — ` +
+            'it is needed as the Business Partner grouping.'
+        );
+    }
+
+    // ── 1. Sort every captured value into its target segment row ─────────
+    const mBuckets  = {};
+    const aKna1Tax  = [];
+    const aUnmapped = [];
+
+    aFieldValues.forEach((oFv) => {
+        const sValue = oFv.new_value === null || oFv.new_value === undefined
+            ? '' : String(oFv.new_value).trim();
+        if (!sValue) { return; }
+
+        const sFieldId = oFv.field_field_id;
+        const oMeta = oFv.column_name
+            ? mGridMeta[`${sFieldId}::${oFv.column_name}`]
+            : mFieldMeta[sFieldId];
+        const aTarget = resolveTarget(oMeta, oFv, sCategory);
+        const sFieldName = s4FieldName(sFieldId, mFieldMeta);
+        const sLabel = oFv.column_name ? `${sFieldName}/${oFv.column_name}` : sFieldName;
+
+        if (!aTarget) {
+            aUnmapped.push(sLabel);
+            return;
+        }
+
+        const sSegment = aTarget[0];
+        if (sSegment === 'kna1Tax') {
+            aKna1Tax.push({ suffix: aTarget[1], value: sValue, label: sLabel });
+            return;
+        }
+
+        let vValue = sValue;
+        if (aTarget[2] === 'date') {
+            vValue = toV2Date(sValue);
+            if (!vValue) {
+                aWarnings.push(`Field ${sLabel}: "${sValue}" is not a valid date and was not sent.`);
+                return;
+            }
+        } else if (aTarget[2] === 'flag') {
+            vValue = toFlag(sValue);
+        }
+
+        const sRoleId = oFv.role_id || '';
+        const iInstance = oFv.instance_no || 1;
+        let sBucketKey;
+        if (SINGLE_ROW_SEGMENTS.includes(sSegment)) {
+            sBucketKey = sSegment;
+        } else if (ROLE_INSTANCE_SEGMENTS.includes(sSegment)) {
+            sBucketKey = `${sSegment}|${sRoleId}|${iInstance}`;
+        } else {
+            // Multi-row general segments (tax, ident, industry, bank): one
+            // row per grid row, or one per role instance for plain fields.
+            sBucketKey = `${sSegment}|${sRoleId}|${iInstance}|${oFv.column_name ? sFieldId : ''}|${oFv.counter || 0}`;
+        }
+
+        if (!mBuckets[sBucketKey]) {
+            mBuckets[sBucketKey] = { segment: sSegment, role_id: sRoleId, instance_no: iInstance, props: {}, labels: [] };
+        }
+        mBuckets[sBucketKey].props[aTarget[1]] = vValue;
+        mBuckets[sBucketKey].labels.push(sLabel);
+    });
+
+    const aBuckets = Object.keys(mBuckets).map((sKey) => mBuckets[sKey]);
+    const propsOf = (sSegment) => (mBuckets[sSegment] ? mBuckets[sSegment].props : {});
+    const rowsOf  = (sSegment) => aBuckets.filter((oBucket) => oBucket.segment === sSegment);
+
+    // ── 2. Header ────────────────────────────────────────────────────────
+    const oHeader = Object.assign({}, propsOf('header'));
+    // The BP number is only sent for externally numbered account groups;
+    // for internal ones S/4 draws it from the number range and returns it.
+    if (bUpdate || (oAccountGroup && oAccountGroup.assignment_mode === 'INTERNAL')) {
+        delete oHeader.BusinessPartner;
+    }
+
+    // Category and grouping are fixed once a BP exists in S/4 — only sent
+    // on create.
+    const oPayload = bUpdate ? oHeader : Object.assign({
+        BusinessPartnerCategory: sCategory,
+        BusinessPartnerGrouping: sGrouping
+    }, oHeader);
+
+    // ── 3. Roles ─────────────────────────────────────────────────────────
+    const aRoleNames = Array.from(new Set(
+        aRoles.map((oRole) => s4RoleName(oRole.role_role_id, mRoleMeta)).filter(Boolean)
+    ));
+    if (aRoleNames.length) {
+        oPayload.to_BusinessPartnerRole = aRoleNames.map((sRole) => ({ BusinessPartnerRole: sRole }));
+    }
+
+    // ── 4. Address + communication ───────────────────────────────────────
+    const oAddress = Object.assign({}, propsOf('address'));
+    const mCommunication = {
+        to_PhoneNumber      : propsOf('phone'),
+        to_MobilePhoneNumber: propsOf('mobile'),
+        to_FaxNumber        : propsOf('fax'),
+        to_EmailAddress     : propsOf('email')
+    };
+    Object.keys(mCommunication).forEach((sNav) => {
+        if (Object.keys(mCommunication[sNav]).length) {
+            oAddress[sNav] = [mCommunication[sNav]];
+        }
+    });
+    if (Object.keys(oAddress).length) {
+        oPayload.to_BusinessPartnerAddress = [oAddress];
+    }
+    const sCountry = oAddress.Country || '';
+
+    // ── 5. Tax numbers ───────────────────────────────────────────────────
+    const aTax = [];
+    rowsOf('tax').forEach((oBucket) => {
+        const oRow = Object.assign({}, oBucket.props);
+        if (!oRow.BPTaxType || !oRow.BPTaxNumber) {
+            aWarnings.push(`Tax number (${oBucket.labels.join(', ')}) needs both a tax category and a number — not sent.`);
+            return;
+        }
+        aTax.push(oRow);
+    });
+    aKna1Tax.forEach((oTax) => {
+        if (!sCountry) {
+            aWarnings.push(`Field ${oTax.label}: tax category cannot be derived without an address country — not sent.`);
+            return;
+        }
+        // Standard S/4 tax categories: <country>0 = VAT registration no.,
+        // <country>1..5 = tax number 1..5.
+        aTax.push({ BPTaxType: `${sCountry}${oTax.suffix}`, BPTaxNumber: oTax.value });
+    });
+    aTax.forEach((oRow) => {
+        // BPTaxNumber holds 20 characters; longer numbers go to the long field.
+        if (oRow.BPTaxNumber.length > 20) {
+            oRow.BPTaxLongNumber = oRow.BPTaxNumber;
+            delete oRow.BPTaxNumber;
+        }
+    });
+    if (aTax.length) { oPayload.to_BusinessPartnerTax = uniqueRows(aTax); }
+
+    // ── 6. Identification numbers ────────────────────────────────────────
+    const aIdent = [];
+    rowsOf('ident').forEach((oBucket) => {
+        if (!oBucket.props.BPIdentificationType || !oBucket.props.BPIdentificationNumber) {
+            aWarnings.push(`Identification (${oBucket.labels.join(', ')}) needs both an ID type and a number — not sent.`);
+            return;
+        }
+        aIdent.push(Object.assign({}, oBucket.props));
+    });
+    if (aIdent.length) { oPayload.to_BuPaIdentification = uniqueRows(aIdent); }
+
+    // ── 7. Industries ────────────────────────────────────────────────────
+    const aIndustry = [];
+    rowsOf('industry').forEach((oBucket) => {
+        if (!oBucket.props.IndustrySystemType || !oBucket.props.IndustrySector) {
+            aWarnings.push(`Industry (${oBucket.labels.join(', ')}) needs both an industry system and a sector — not sent.`);
+            return;
+        }
+        aIndustry.push(Object.assign({}, oBucket.props));
+    });
+    if (aIndustry.length) { oPayload.to_BuPaIndustry = uniqueRows(aIndustry); }
+
+    // ── 8. Bank details ──────────────────────────────────────────────────
+    const aBank = [];
+    rowsOf('bank').forEach((oBucket) => {
+        const oRow = Object.assign({}, oBucket.props);
+        if (!oRow.BankCountryKey && sCountry) { oRow.BankCountryKey = sCountry; }
+        if (!oRow.BankCountryKey || !(oRow.BankNumber || oRow.IBAN)) {
+            aWarnings.push(`Bank details (${oBucket.labels.join(', ')}) need a bank country and a bank key or IBAN — not sent.`);
+            return;
+        }
+        aBank.push(oRow);
+    });
+    if (aBank.length) {
+        // On update the next free BankIdentification depends on the banks
+        // the BP already has — assigned by updateBusinessPartner instead.
+        oPayload.to_BusinessPartnerBank = bUpdate ? uniqueRows(aBank) : uniqueRows(aBank).map((oRow, iIndex) =>
+            Object.assign({ BankIdentification: String(iIndex + 1).padStart(4, '0') }, oRow)
+        );
+    }
+
+    // ── 9. Customer / supplier company, sales and purchasing data ────────
+    const mSide = { customer: { company: [], sales: [] }, supplier: { company: [], purchasing: [] } };
+    ROLE_INSTANCE_SEGMENTS.forEach((sSegment) => {
+        rowsOf(sSegment).forEach((oBucket) => {
+            const sWhere = `role ${s4RoleName(oBucket.role_id, mRoleMeta) || '(none)'} instance ${oBucket.instance_no}`;
+            if (!oBucket.props[SEGMENT_KEY[sSegment]]) {
+                aWarnings.push(
+                    `${oBucket.labels.join(', ')} (${sWhere}) not sent — no ${SEGMENT_KEY[sSegment]} captured for this ${sSegment} data.`
+                );
+                return;
+            }
+            const sSide = sideOfRole(oBucket.role_id, mRoleMeta, oAccountGroup);
+            if (!mSide[sSide][sSegment]) {
+                aWarnings.push(`${oBucket.labels.join(', ')} (${sWhere}) not sent — ${sSegment} data does not apply to a ${sSide} role.`);
+                return;
+            }
+            mSide[sSide][sSegment].push(Object.assign({}, oBucket.props));
+        });
+    });
+
+    const oCustomer = {};
+    if (mSide.customer.company.length) { oCustomer.to_CustomerCompany = mSide.customer.company; }
+    if (mSide.customer.sales.length)   { oCustomer.to_CustomerSalesArea = mSide.customer.sales; }
+    if (Object.keys(oCustomer).length) { oPayload.to_Customer = oCustomer; }
+
+    const oSupplier = {};
+    if (mSide.supplier.company.length)    { oSupplier.to_SupplierCompany = mSide.supplier.company; }
+    if (mSide.supplier.purchasing.length) { oSupplier.to_SupplierPurchasingOrg = mSide.supplier.purchasing; }
+    if (Object.keys(oSupplier).length)    { oPayload.to_Supplier = oSupplier; }
+
+    if (aUnmapped.length) {
+        aWarnings.push(
+            `No S/4HANA mapping for field(s) ${Array.from(new Set(aUnmapped)).join(', ')} — not sent.`
+        );
+    }
+
+    return { payload: oPayload, warnings: aWarnings };
+}
+
+// Pulls a readable message out of a failed S/4 call. SAP Gateway puts the
+// useful text in error.message.value plus innererror.errordetails; CAP's
+// remote-service wrapper nests the original response under err.reason.
+function extractS4Error(err) {
+    const oBody =
+        (err && err.reason && err.reason.response && err.reason.response.body) ||
+        (err && err.response && (err.response.data || err.response.body)) ||
+        null;
+    const oError = oBody && oBody.error;
+
+    if (!oError) {
+        return (err && err.message) || String(err);
+    }
+
+    const sMain = (oError.message && (oError.message.value || oError.message)) || err.message || 'Unknown S/4HANA error';
+    const aDetails = ((oError.innererror && oError.innererror.errordetails) || [])
+        .filter((oDetail) => oDetail && oDetail.message && oDetail.severity !== 'info' && oDetail.message !== sMain)
+        .map((oDetail) => oDetail.message);
+
+    const aAll = Array.from(new Set([String(sMain)].concat(aDetails)));
+    return aAll.slice(0, 10).join(' | ');
+}
+
+// =============================================================================
+//  S/4HANA CALLS
+// =============================================================================
+
+// Reads everything the payload builder needs for one CR from the portal DB.
+async function loadCrData(cr) {
+    const sCrId = cr.cr_id;
+
+    const aRoles = await SELECT.from('mdm.portal.CRBPRole').where({ cr_cr_id: sCrId });
+    const aFieldValues = await SELECT.from('mdm.portal.CRFieldValue').where({ cr_cr_id: sCrId });
+
+    const aFieldIds = Array.from(new Set(aFieldValues.map((fv) => fv.field_field_id)));
+    const aFieldMaster = aFieldIds.length
+        ? await SELECT.from('mdm.portal.FieldMaster').where({ field_id: { in: aFieldIds } })
+        : [];
+    const aGridColumns = aFieldIds.length
+        ? await SELECT.from('mdm.portal.GridColumn').where({ field_field_id: { in: aFieldIds } })
+        : [];
+
+    const aRoleIds = Array.from(new Set(
+        aRoles.map((r) => r.role_role_id).concat(aFieldValues.map((fv) => fv.role_id)).filter(Boolean)
+    ));
+    const aRoleMeta = aRoleIds.length
+        ? await SELECT.from('mdm.portal.BPRole').where({ role_id: { in: aRoleIds } })
+        : [];
+
+    const oAccountGroup = cr.account_group_account_group_id
+        ? await SELECT.one.from('mdm.portal.AccountGroup')
+            .where({ account_group_id: cr.account_group_account_group_id })
+        : null;
+
+    const mFieldMeta = {};
+    aFieldMaster.forEach((f) => { mFieldMeta[f.field_id] = f; });
+    const mGridMeta = {};
+    aGridColumns.forEach((g) => { mGridMeta[`${g.field_field_id}::${g.column_name}`] = g; });
+    const mRoleMeta = {};
+    aRoleMeta.forEach((r) => { mRoleMeta[r.role_id] = r; });
+
+    return {
+        cr,
+        roles: aRoles,
+        fieldValues: aFieldValues,
+        fieldMeta: mFieldMeta,
+        gridMeta: mGridMeta,
+        roleMeta: mRoleMeta,
+        accountGroup: oAccountGroup
+    };
+}
+
+// S/4 BP grouping (AccountGroup.technical_name) → portal account group ID.
+// A grouping that isn't maintained in the portal is returned unchanged.
+async function loadGroupingMapper() {
+    const aGroups = await SELECT.from('mdm.portal.AccountGroup').columns('account_group_id', 'technical_name');
+    const mIds = new Map(aGroups.map((g) => [g.technical_name, g.account_group_id]));
+    return (sGrouping) => mIds.get(sGrouping) || sGrouping || '';
+}
+
+// S/4 BP role (BPRole.technical_name) → portal role ID, unmapped ones unchanged.
+async function loadRoleMapper() {
+    const aRoles = await SELECT.from('mdm.portal.BPRole').columns('role_id', 'technical_name');
+    const mIds = new Map(aRoles.map((r) => [r.technical_name, r.role_id]));
+    return (sRole) => mIds.get(sRole) || sRole;
+}
+
+// Connected on demand rather than at startup so the app still starts (and
+// everything except posting still works) while the S/4 destination isn't
+// reachable. cds.connect.to caches the connection.
+function connectS4() {
+    return cds.connect.to(S4_BP_SERVICE);
+}
+
+// Every S/4 call goes through here. With DEBUG=s4 the full request
+// (method, path, JSON body) is logged before sending, ready to paste into
+// /IWFND/GW_CLIENT in S/4 to reproduce a failure there; a failed call
+// additionally logs the HTTP status and S/4's raw error body.
+async function sendToS4(s4, oRequest) {
+    if (LOG._debug) {
+        LOG.debug(`→ ${oRequest.method} ${oRequest.path}` +
+            (oRequest.data ? `\n${JSON.stringify(oRequest.data, null, 2)}` : ''));
+    }
+    try {
+        return await s4.send(oRequest);
+    } catch (err) {
+        if (LOG._debug) {
+            const oResponse = (err && err.reason && err.reason.response) || (err && err.response) || {};
+            LOG.debug(`✗ ${oRequest.method} ${oRequest.path} → HTTP ${oResponse.status || '?'}`,
+                JSON.stringify(oResponse.body || oResponse.data || (err && err.message), null, 2));
+        }
+        throw err;
+    }
+}
+
+// OData V2 key predicate, e.g. A_CustomerCompany(Customer='17100001',CompanyCode='1710')
+function keyPath(sEntitySet, mKeys) {
+    const sKeys = Object.keys(mKeys)
+        .map((sKey) => `${sKey}='${encodeURIComponent(String(mKeys[sKey]).replace(/'/g, "''"))}'`)
+        .join(',');
+    return `/${sEntitySet}(${sKeys})`;
+}
+
+// Path of an entity S/4 returned to us — taken from its own OData V2
+// metadata URI when CAP kept it (exposed as $metadata), so the key
+// predicate is exactly what S/4 expects; built from the keys otherwise.
+function entityPath(oEntity, sFallback) {
+    const sUri = oEntity && oEntity.$metadata && oEntity.$metadata.uri;
+    const sMarker = '/API_BUSINESS_PARTNER/';
+    const iAt = sUri ? sUri.indexOf(sMarker) : -1;
+    return iAt >= 0 ? `/${sUri.slice(iAt + sMarker.length)}` : sFallback;
+}
+
+// Optimistic-locking header for updates — only sent when S/4 gave us an ETag.
+function ifMatch(oEntity) {
+    const sEtag = oEntity && oEntity.$metadata && oEntity.$metadata.etag;
+    return sEtag ? { 'If-Match': sEtag } : {};
+}
+
+// Expanded V2 collections arrive as arrays (CAP unwraps { results: [...] }).
+function asArray(vValue) {
+    if (Array.isArray(vValue)) { return vValue; }
+    return (vValue && Array.isArray(vValue.results)) ? vValue.results : [];
+}
+
+// Scalar properties only — drops to_* navigation properties.
+function scalarProps(oRow) {
+    const oResult = {};
+    Object.keys(oRow || {}).forEach((sKey) => {
+        if (!sKey.startsWith('to_')) { oResult[sKey] = oRow[sKey]; }
+    });
+    return oResult;
+}
+
+// The subset of oDesired that differs from what S/4 already has.
+function changedProps(oDesired, oExisting) {
+    const oResult = {};
+    Object.keys(scalarProps(oDesired)).forEach((sKey) => {
+        const vNew = oDesired[sKey];
+        const vOld = oExisting ? oExisting[sKey] : undefined;
+        if (String(vNew) !== String(vOld === null || vOld === undefined ? '' : vOld)) {
+            oResult[sKey] = vNew;
+        }
+    });
+    return oResult;
+}
+
+function isNotFound(err) {
+    const iStatus =
+        (err && err.reason && err.reason.response && err.reason.response.status) ||
+        (err && err.reason && err.reason.status) ||
+        (err && err.response && err.response.status) ||
+        (err && err.status);
+    return iStatus === 404;
+}
+
+const BP_EXPAND_FULL = [
+    'to_BusinessPartnerRole',
+    'to_BusinessPartnerAddress/to_PhoneNumber',
+    'to_BusinessPartnerAddress/to_MobilePhoneNumber',
+    'to_BusinessPartnerAddress/to_FaxNumber',
+    'to_BusinessPartnerAddress/to_EmailAddress',
+    'to_BusinessPartnerTax',
+    'to_BusinessPartnerBank',
+    'to_BuPaIdentification',
+    'to_BuPaIndustry',
+    'to_Customer/to_CustomerCompany',
+    'to_Customer/to_CustomerSalesArea',
+    'to_Supplier/to_SupplierCompany',
+    'to_Supplier/to_SupplierPurchasingOrg'
+].join(',');
+
+const BP_EXPAND_CUSTOMER_SUPPLIER = [
+    'to_Customer/to_CustomerCompany',
+    'to_Customer/to_CustomerSalesArea',
+    'to_Supplier/to_SupplierCompany',
+    'to_Supplier/to_SupplierPurchasingOrg'
+].join(',');
+
+/**
+ * Reads one Business Partner from S/4HANA, including the child data named
+ * in sExpand (comma-separated $expand list).
+ *
+ * @returns {Promise<object>} the A_BusinessPartner entity
+ */
+async function readBusinessPartner(sBpNumber, sExpand) {
+    const s4 = await connectS4();
+    let aExpand = (sExpand ? sExpand.split(',') : []).filter((s) => !isUnsupportedNav(s));
+    for (;;) {
+        const sPath = keyPath('A_BusinessPartner', { BusinessPartner: sBpNumber }) +
+            (aExpand.length ? `?$expand=${aExpand.join(',')}` : '');
+        try {
+            return await sendToS4(s4, { method: 'GET', path: sPath });
+        } catch (err) {
+            // Older API_BUSINESS_PARTNER versions lack some navigations
+            // (e.g. to_BuPaIndustry) and answer 404 "Resource not found for
+            // the segment '…'" — drop that one and read the rest.
+            const sSegment = unsupportedSegment(err);
+            if (sSegment && aExpand.some((s) => s.split('/').includes(sSegment))) {
+                UNSUPPORTED_NAVS.add(sSegment);
+                console.warn(`[s4] API_BUSINESS_PARTNER has no navigation ${sSegment} — read without it`);
+                aExpand = aExpand.filter((s) => !s.split('/').includes(sSegment));
+                continue;
+            }
+            if (isNotFound(err)) {
+                throw new Error(`Business Partner ${sBpNumber} was not found in S/4HANA.`);
+            }
+            throw err;
+        }
+    }
+}
+
+// Removes payload parts for navigations the S/4 system doesn't offer
+// (see UNSUPPORTED_NAVS), with a warning instead of a failed posting.
+function dropUnsupportedNavs(oPayload, aWarnings) {
+    Object.keys(oPayload).forEach((sKey) => {
+        if (UNSUPPORTED_NAVS.has(sKey)) {
+            aWarnings.push(`${sKey} data was not sent — this S/4HANA system's API_BUSINESS_PARTNER does not support it.`);
+            delete oPayload[sKey];
+        }
+    });
+}
+
+// Navigation properties the connected S/4 system's API_BUSINESS_PARTNER
+// doesn't offer — learnt from its 404 answers, so each is tried only once.
+const UNSUPPORTED_NAVS = new Set();
+
+function isUnsupportedNav(sExpandPath) {
+    return sExpandPath.split('/').some((s) => UNSUPPORTED_NAVS.has(s));
+}
+
+// The segment name of a 404 "Resource not found for the segment 'X'".
+function unsupportedSegment(err) {
+    if (!isNotFound(err)) { return null; }
+    const aMatch = /segment '([^']+)'/.exec(extractS4Error(err));
+    return aMatch ? aMatch[1] : null;
+}
+
+// Runs a sequence of S/4 write calls one by one, remembering what already
+// succeeded so a failure part-way through says exactly how far it got.
+// API_BUSINESS_PARTNER has no multi-entity transaction outside $batch, so
+// an update is NOT atomic — but every step is an upsert against freshly
+// read S/4 data, so simply re-posting the CR after fixing the cause picks
+// up where the failed attempt stopped.
+function createStepRunner(s4) {
+    const aDone = [];
+    const run = async (sStep, oRequest) => {
+        try {
+            await sendToS4(s4, oRequest);
+            aDone.push(sStep);
+        } catch (err) {
+            throw new Error(
+                `${sStep} failed: ${extractS4Error(err)}` +
+                (aDone.length ? ` — already done in S/4HANA: ${aDone.join('; ')}` : '')
+            );
+        }
+    };
+    return {
+        done: aDone,
+        patch: (sStep, oEntity, sFallbackPath, oData) =>
+            run(sStep, { method: 'PATCH', path: entityPath(oEntity, sFallbackPath), data: oData, headers: ifMatch(oEntity) }),
+        post: (sStep, sPath, oData) =>
+            run(sStep, { method: 'POST', path: sPath, data: oData })
+    };
+}
+
+// PATCHes oHave with whatever in oWant differs from it — no call at all
+// when nothing differs.
+async function patchChanges(oRunner, sStep, oWant, oHave, sFallbackPath) {
+    const oChanges = changedProps(oWant, oHave);
+    if (Object.keys(oChanges).length) {
+        await oRunner.patch(sStep, oHave, sFallbackPath, oChanges);
+    }
+}
+
+/**
+ * Creates the Business Partner in S/4HANA for one CREATE change request
+ * and returns the number S/4 assigned to it.
+ *
+ * One deep insert on A_BusinessPartner carries the roles, address, tax/ID
+ * numbers, bank details and customer/supplier data, so S/4 either creates
+ * the whole BP or nothing.
+ *
+ * Throws on any failure (mapping problem, destination not reachable, S/4
+ * validation error) — the caller (_postApprovedCr in mdm-service.js) turns
+ * that into a POSTING_FAILED status.
+ *
+ * @param {object} cr  CRHeader row
+ * @returns {Promise<{bpNumber: string, warnings: string[], changes: string[]}>}
+ */
+async function createBusinessPartner(cr) {
+    const { payload, warnings } = buildBusinessPartnerPayload(await loadCrData(cr));
+    dropUnsupportedNavs(payload, warnings);
+
+    if (warnings.length) {
+        console.warn(`[s4] CR ${cr.cr_id} — values not sent to S/4HANA:`, warnings);
+    }
+
+    const s4 = await connectS4();
+    const oResponse = await sendToS4(s4, {
+        method: 'POST',
+        path: '/A_BusinessPartner',
+        data: payload
+    });
+
+    // OData V2 wraps a created entity in { d: {...} } — unwrapped already
+    // by CAP for odata-v2 services, handled here too in case the raw body
+    // comes through.
+    const oCreated = (oResponse && oResponse.d) || oResponse || {};
+    if (!oCreated.BusinessPartner) {
+        throw new Error('S/4HANA accepted the request but returned no Business Partner number.');
+    }
+
+    console.log(`[s4] CR ${cr.cr_id} — Business Partner ${oCreated.BusinessPartner} created in S/4HANA`);
+
+    // S/4 gives every new BP the general role 000000 by itself. Make sure
+    // the roles the request asked for (e.g. BUP001, FLCU01) are really on
+    // the BP — if the deep insert left any out, add them now.
+    //
+    // The BP already exists at this point, so nothing below may throw: a
+    // thrown error would mark the CR POSTING_FAILED, and re-posting a CREATE
+    // makes a duplicate BP. Problems are reported as warnings instead.
+    const aChanges = ['Business Partner created'];
+    const aWantedRoles = (payload.to_BusinessPartnerRole || []).map((r) => r.BusinessPartnerRole);
+    if (aWantedRoles.length) {
+        try {
+            const oBp = await readBusinessPartner(oCreated.BusinessPartner, 'to_BusinessPartnerRole');
+            const oHasRole = new Set(asArray(oBp.to_BusinessPartnerRole).map((r) => r.BusinessPartnerRole));
+            const sBpPath = keyPath('A_BusinessPartner', { BusinessPartner: oCreated.BusinessPartner });
+            const oRunner = createStepRunner(s4);
+            for (const sRole of aWantedRoles) {
+                if (oHasRole.has(sRole)) { continue; }
+                try {
+                    await oRunner.post(`Add role ${sRole}`, `${sBpPath}/to_BusinessPartnerRole`,
+                        { BusinessPartner: oCreated.BusinessPartner, BusinessPartnerRole: sRole });
+                    aChanges.push(`Role ${sRole} added`);
+                    console.log(`[s4] CR ${cr.cr_id} — role ${sRole} was missing on BP ${oCreated.BusinessPartner}, added`);
+                } catch (eRole) {
+                    warnings.push(`Role ${sRole} could not be added to the new Business Partner: ${eRole.message}`);
+                }
+            }
+        } catch (eRead) {
+            warnings.push(`The roles of the new Business Partner could not be checked: ${extractS4Error(eRead)}`);
+        }
+    }
+
+    return { bpNumber: oCreated.BusinessPartner, warnings, changes: aChanges };
+}
+
+/**
+ * Applies a CHANGE or EXTEND change request to an EXISTING Business
+ * Partner in S/4HANA (the BP number is the CR's reference_object_no).
+ *
+ * Reads the BP's current data first and then, per segment, updates what
+ * differs and creates what is missing:
+ *   general data             PATCH A_BusinessPartner
+ *   roles                    POST  …/to_BusinessPartnerRole (new roles only)
+ *   address + phone/e-mail   PATCH the existing standard address, or POST one
+ *   tax / ID / industry /    PATCH the matching row, POST otherwise
+ *   bank
+ *   customer company code /  PATCH the matching row, POST otherwise
+ *   sales area               (= extending the customer)
+ *   supplier company code /  same, on the supplier side
+ *   purchasing org
+ * Values the CR doesn't carry are left untouched in S/4 — nothing is ever
+ * cleared or removed by an update.
+ *
+ * @param {object} cr  CRHeader row
+ * @returns {Promise<{bpNumber: string, warnings: string[], changes: string[]}>}
+ */
+async function updateBusinessPartner(cr) {
+    const sBp = cr.reference_object_no;
+    if (!sBp) {
+        throw new Error(`CR ${cr.cr_id} has no Business Partner number (reference_object_no) to update.`);
+    }
+
+    const s4 = await connectS4();
+    let oBp = await readBusinessPartner(sBp, BP_EXPAND_FULL);
+
+    const { payload, warnings } = buildBusinessPartnerPayload(Object.assign(await loadCrData(cr), {
+        mode: 'update',
+        categoryCode: oBp.BusinessPartnerCategory
+    }));
+    // readBusinessPartner above has learnt which navigations S/4 lacks
+    dropUnsupportedNavs(payload, warnings);
+
+    const oRunner = createStepRunner(s4);
+    const sBpPath = keyPath('A_BusinessPartner', { BusinessPartner: sBp });
+    const withBp = (oRow) => Object.assign({ BusinessPartner: sBp }, oRow);
+
+    // ── General data ─────────────────────────────────────────────────────
+    await patchChanges(oRunner, 'Update general data', payload, oBp, sBpPath);
+
+    // ── Roles — first, because adding FLCU01/FLVN01 is what creates the
+    //    customer/supplier that company, sales and purchasing data need ──
+    const oHasRole = new Set(asArray(oBp.to_BusinessPartnerRole).map((r) => r.BusinessPartnerRole));
+    let bRoleAdded = false;
+    for (const oRole of (payload.to_BusinessPartnerRole || [])) {
+        if (!oHasRole.has(oRole.BusinessPartnerRole)) {
+            await oRunner.post(`Add role ${oRole.BusinessPartnerRole}`, `${sBpPath}/to_BusinessPartnerRole`, withBp(oRole));
+            bRoleAdded = true;
+        }
+    }
+
+    // ── Address + communication ──────────────────────────────────────────
+    const oWantAddress = (payload.to_BusinessPartnerAddress || [])[0];
+    if (oWantAddress) {
+        const oAddress = asArray(oBp.to_BusinessPartnerAddress)[0];
+        if (!oAddress) {
+            await oRunner.post('Add address', `${sBpPath}/to_BusinessPartnerAddress`, withBp(oWantAddress));
+        } else {
+            const sAddressPath = keyPath('A_BusinessPartnerAddress', { BusinessPartner: sBp, AddressID: oAddress.AddressID });
+            await patchChanges(oRunner, 'Update address', oWantAddress, oAddress, sAddressPath);
+
+            const mComm = {
+                to_PhoneNumber      : ['A_AddressPhoneNumber', 'phone number'],
+                to_MobilePhoneNumber: ['A_AddressPhoneNumber', 'mobile number'],
+                to_FaxNumber        : ['A_AddressFaxNumber', 'fax number'],
+                to_EmailAddress     : ['A_AddressEmailAddress', 'e-mail address']
+            };
+            for (const sNav of Object.keys(mComm)) {
+                const oWant = (oWantAddress[sNav] || [])[0];
+                if (!oWant) { continue; }
+                const oHave = asArray(oAddress[sNav])[0];
+                const [sSet, sLabel] = mComm[sNav];
+                if (!oHave) {
+                    await oRunner.post(`Add ${sLabel}`, `${sAddressPath}/${sNav}`, oWant);
+                } else {
+                    await patchChanges(oRunner, `Update ${sLabel}`, oWant, oHave,
+                        keyPath(sSet, { AddressID: oHave.AddressID, Person: oHave.Person || '', OrdinalNumber: oHave.OrdinalNumber }));
+                }
+            }
+        }
+    }
+
+    // ── Tax numbers — one per tax category ───────────────────────────────
+    for (const oWant of (payload.to_BusinessPartnerTax || [])) {
+        const oHave = asArray(oBp.to_BusinessPartnerTax).find((t) => t.BPTaxType === oWant.BPTaxType);
+        if (!oHave) {
+            await oRunner.post(`Add tax number ${oWant.BPTaxType}`, `${sBpPath}/to_BusinessPartnerTax`, withBp(oWant));
+        } else {
+            await patchChanges(oRunner, `Update tax number ${oWant.BPTaxType}`, oWant, oHave,
+                keyPath('A_BusinessPartnerTaxNumber', { BusinessPartner: sBp, BPTaxType: oWant.BPTaxType }));
+        }
+    }
+
+    // ── Identification numbers — matched on type + number ───────────────
+    for (const oWant of (payload.to_BuPaIdentification || [])) {
+        const oHave = asArray(oBp.to_BuPaIdentification).find((i) =>
+            i.BPIdentificationType === oWant.BPIdentificationType &&
+            i.BPIdentificationNumber === oWant.BPIdentificationNumber);
+        const sLabel = `identification ${oWant.BPIdentificationType} ${oWant.BPIdentificationNumber}`;
+        if (!oHave) {
+            await oRunner.post(`Add ${sLabel}`, `${sBpPath}/to_BuPaIdentification`, withBp(oWant));
+        } else {
+            await patchChanges(oRunner, `Update ${sLabel}`, oWant, oHave,
+                keyPath('A_BuPaIdentification', {
+                    BusinessPartner: sBp,
+                    BPIdentificationType: oWant.BPIdentificationType,
+                    BPIdentificationNumber: oWant.BPIdentificationNumber
+                }));
+        }
+    }
+
+    // ── Industries — matched on system type + sector ─────────────────────
+    for (const oWant of (payload.to_BuPaIndustry || [])) {
+        const oHave = asArray(oBp.to_BuPaIndustry).find((i) =>
+            i.IndustrySystemType === oWant.IndustrySystemType && i.IndustrySector === oWant.IndustrySector);
+        const sLabel = `industry ${oWant.IndustrySystemType}/${oWant.IndustrySector}`;
+        if (!oHave) {
+            await oRunner.post(`Add ${sLabel}`, `${sBpPath}/to_BuPaIndustry`, withBp(oWant));
+        } else {
+            await patchChanges(oRunner, `Update ${sLabel}`, oWant, oHave,
+                keyPath('A_BuPaIndustry', {
+                    IndustrySector: oWant.IndustrySector,
+                    IndustrySystemType: oWant.IndustrySystemType,
+                    BusinessPartner: sBp
+                }));
+        }
+    }
+
+    // ── Bank details — matched on IBAN, or bank country + key + account ──
+    const aHaveBanks = asArray(oBp.to_BusinessPartnerBank);
+    let iNextBankId = aHaveBanks.reduce((iMax, b) => Math.max(iMax, parseInt(b.BankIdentification, 10) || 0), 0) + 1;
+    for (const oWant of (payload.to_BusinessPartnerBank || [])) {
+        const oHave = aHaveBanks.find((b) =>
+            (oWant.IBAN && b.IBAN === oWant.IBAN) ||
+            (b.BankCountryKey === oWant.BankCountryKey && b.BankNumber === oWant.BankNumber &&
+                String(b.BankAccount || '') === String(oWant.BankAccount || '')));
+        if (!oHave) {
+            const sBankId = String(iNextBankId++).padStart(4, '0');
+            await oRunner.post(`Add bank ${oWant.BankNumber || oWant.IBAN}`, `${sBpPath}/to_BusinessPartnerBank`,
+                withBp(Object.assign({ BankIdentification: sBankId }, oWant)));
+        } else {
+            await patchChanges(oRunner, `Update bank ${oHave.BankIdentification}`, oWant, oHave,
+                keyPath('A_BusinessPartnerBank', { BusinessPartner: sBp, BankIdentification: oHave.BankIdentification }));
+        }
+    }
+
+    // ── Customer / supplier data ─────────────────────────────────────────
+    // A role added above has just created the customer/supplier in S/4 —
+    // re-read so its number is known.
+    if (bRoleAdded && ((payload.to_Customer && !oBp.to_Customer) || (payload.to_Supplier && !oBp.to_Supplier))) {
+        const oFresh = await readBusinessPartner(sBp, BP_EXPAND_CUSTOMER_SUPPLIER);
+        oBp = Object.assign({}, oBp, { to_Customer: oFresh.to_Customer, to_Supplier: oFresh.to_Supplier });
+    }
+
+    const sDoneSoFar = () => (oRunner.done.length ? ` Already done in S/4HANA: ${oRunner.done.join('; ')}` : '');
+
+    if (payload.to_Customer) {
+        const oCustomer = oBp.to_Customer;
+        if (!oCustomer || !oCustomer.Customer) {
+            throw new Error(
+                `Business Partner ${sBp} has no customer in S/4HANA — the request needs a customer role ` +
+                `(e.g. FLCU01) to add company code or sales area data.${sDoneSoFar()}`
+            );
+        }
+        const sCustomer = oCustomer.Customer;
+        const sCustomerPath = keyPath('A_Customer', { Customer: sCustomer });
+
+        for (const oWant of (payload.to_Customer.to_CustomerCompany || [])) {
+            const oHave = asArray(oCustomer.to_CustomerCompany).find((c) => c.CompanyCode === oWant.CompanyCode);
+            if (!oHave) {
+                await oRunner.post(`Extend customer to company code ${oWant.CompanyCode}`,
+                    `${sCustomerPath}/to_CustomerCompany`, Object.assign({ Customer: sCustomer }, oWant));
+            } else {
+                await patchChanges(oRunner, `Update customer company code ${oWant.CompanyCode}`, oWant, oHave,
+                    keyPath('A_CustomerCompany', { Customer: sCustomer, CompanyCode: oWant.CompanyCode }));
+            }
+        }
+
+        for (const oWant of (payload.to_Customer.to_CustomerSalesArea || [])) {
+            const oHave = asArray(oCustomer.to_CustomerSalesArea).find((s) =>
+                s.SalesOrganization === oWant.SalesOrganization &&
+                s.DistributionChannel === oWant.DistributionChannel &&
+                s.Division === oWant.Division);
+            const sArea = `${oWant.SalesOrganization}/${oWant.DistributionChannel}/${oWant.Division}`;
+            if (!oHave) {
+                await oRunner.post(`Extend customer to sales area ${sArea}`,
+                    `${sCustomerPath}/to_CustomerSalesArea`, Object.assign({ Customer: sCustomer }, oWant));
+            } else {
+                await patchChanges(oRunner, `Update customer sales area ${sArea}`, oWant, oHave,
+                    keyPath('A_CustomerSalesArea', {
+                        Customer: sCustomer,
+                        SalesOrganization: oWant.SalesOrganization,
+                        DistributionChannel: oWant.DistributionChannel,
+                        Division: oWant.Division
+                    }));
+            }
+        }
+    }
+
+    if (payload.to_Supplier) {
+        const oSupplier = oBp.to_Supplier;
+        if (!oSupplier || !oSupplier.Supplier) {
+            throw new Error(
+                `Business Partner ${sBp} has no supplier in S/4HANA — the request needs a supplier role ` +
+                `(e.g. FLVN01) to add company code or purchasing data.${sDoneSoFar()}`
+            );
+        }
+        const sSupplier = oSupplier.Supplier;
+        const sSupplierPath = keyPath('A_Supplier', { Supplier: sSupplier });
+
+        for (const oWant of (payload.to_Supplier.to_SupplierCompany || [])) {
+            const oHave = asArray(oSupplier.to_SupplierCompany).find((c) => c.CompanyCode === oWant.CompanyCode);
+            if (!oHave) {
+                await oRunner.post(`Extend supplier to company code ${oWant.CompanyCode}`,
+                    `${sSupplierPath}/to_SupplierCompany`, Object.assign({ Supplier: sSupplier }, oWant));
+            } else {
+                await patchChanges(oRunner, `Update supplier company code ${oWant.CompanyCode}`, oWant, oHave,
+                    keyPath('A_SupplierCompany', { Supplier: sSupplier, CompanyCode: oWant.CompanyCode }));
+            }
+        }
+
+        for (const oWant of (payload.to_Supplier.to_SupplierPurchasingOrg || [])) {
+            const oHave = asArray(oSupplier.to_SupplierPurchasingOrg).find((p) =>
+                p.PurchasingOrganization === oWant.PurchasingOrganization);
+            if (!oHave) {
+                await oRunner.post(`Extend supplier to purchasing org ${oWant.PurchasingOrganization}`,
+                    `${sSupplierPath}/to_SupplierPurchasingOrg`, Object.assign({ Supplier: sSupplier }, oWant));
+            } else {
+                await patchChanges(oRunner, `Update supplier purchasing org ${oWant.PurchasingOrganization}`, oWant, oHave,
+                    keyPath('A_SupplierPurchasingOrg', { Supplier: sSupplier, PurchasingOrganization: oWant.PurchasingOrganization }));
+            }
+        }
+    }
+
+    if (!oRunner.done.length) {
+        warnings.push(`Business Partner ${sBp} already had every value in the request — nothing was changed in S/4HANA.`);
+    }
+    if (warnings.length) {
+        console.warn(`[s4] CR ${cr.cr_id} — update warnings:`, warnings);
+    }
+
+    console.log(`[s4] CR ${cr.cr_id} — Business Partner ${sBp} updated in S/4HANA:`, oRunner.done);
+    return { bpNumber: sBp, warnings, changes: oRunner.done };
+}
+
+/**
+ * "Deletes" the Business Partner of a DELETE change request.
+ *
+ * API_BUSINESS_PARTNER cannot physically delete a Business Partner — in
+ * S/4 that only happens through archiving (SARA, archiving object
+ * CA_BUPA), which picks up BPs that carry the archiving flag. So this sets
+ * exactly what the deletion flag in transaction BP sets:
+ *   A_BusinessPartner.IsMarkedForArchiving = true
+ *   A_Customer.DeletionIndicator           = true  (if the BP is a customer)
+ *   A_Supplier.DeletionIndicator           = true  (if the BP is a supplier)
+ *
+ * @param {object} cr  CRHeader row
+ * @returns {Promise<{bpNumber: string, warnings: string[], changes: string[]}>}
+ */
+async function markBusinessPartnerForDeletion(cr) {
+    const sBp = cr.reference_object_no;
+    if (!sBp) {
+        throw new Error(`CR ${cr.cr_id} has no Business Partner number (reference_object_no) to delete.`);
+    }
+
+    const s4 = await connectS4();
+    const oBp = await readBusinessPartner(sBp, 'to_Customer,to_Supplier');
+    const oRunner = createStepRunner(s4);
+    const aWarnings = [];
+
+    if (oBp.IsMarkedForArchiving === true) {
+        aWarnings.push(`Business Partner ${sBp} was already marked for deletion.`);
+    } else {
+        await oRunner.patch('Mark Business Partner for deletion', oBp,
+            keyPath('A_BusinessPartner', { BusinessPartner: sBp }), { IsMarkedForArchiving: true });
+    }
+
+    const oCustomer = oBp.to_Customer;
+    if (oCustomer && oCustomer.Customer && oCustomer.DeletionIndicator !== true) {
+        await oRunner.patch(`Mark customer ${oCustomer.Customer} for deletion`, oCustomer,
+            keyPath('A_Customer', { Customer: oCustomer.Customer }), { DeletionIndicator: true });
+    }
+
+    const oSupplier = oBp.to_Supplier;
+    if (oSupplier && oSupplier.Supplier && oSupplier.DeletionIndicator !== true) {
+        await oRunner.patch(`Mark supplier ${oSupplier.Supplier} for deletion`, oSupplier,
+            keyPath('A_Supplier', { Supplier: oSupplier.Supplier }), { DeletionIndicator: true });
+    }
+
+    console.log(`[s4] CR ${cr.cr_id} — Business Partner ${sBp} marked for deletion in S/4HANA:`, oRunner.done);
+    return { bpNumber: sBp, warnings: aWarnings, changes: oRunner.done };
+}
+
+// =============================================================================
+//  BP SEARCH / DISPLAY  (Create BP screen, EXTEND / CHANGE / DELETE mode)
+// =============================================================================
+
+// Search results are capped — the dialog is a picker, not a report.
+const SEARCH_TOP = 50;
+// Country lives on the address, and OData V2 cannot filter a BP on a
+// property of an expanded collection — so a country search reads more BPs
+// and filters them here.
+const SEARCH_TOP_WITH_COUNTRY = 200;
+
+// OData V2 string literal: quotes doubled, then URL-encoded with the rest
+// of the $filter.
+function odataString(sValue) {
+    return `'${String(sValue).replace(/'/g, "''")}'`;
+}
+
+/**
+ * Searches Business Partners in S/4HANA.
+ *
+ * query matches the BP number exactly, or appears in the full name (as
+ * typed — Gateway's substringof is case-sensitive) or in search term 1
+ * (upper-cased, as S/4 stores it). BPs marked for deletion are left out.
+ *
+ * @param {object} oCriteria
+ * @param {string} [oCriteria.query]
+ * @param {string} [oCriteria.country]   ISO country of the BP's address
+ * @param {string} [oCriteria.category]  BPCategory.category_id (Person, Organization, Group)
+ * @returns {Promise<object[]>} rows shaped like ExistingBPResult in mdm-service.cds
+ */
+async function searchBusinessPartners(oCriteria) {
+    const sQuery    = String((oCriteria && oCriteria.query) || '').trim();
+    const sCountry  = String((oCriteria && oCriteria.country) || '').trim().toUpperCase();
+    const sCategory = String((oCriteria && oCriteria.category) || '').trim();
+
+    const aFilter = ['IsMarkedForArchiving eq false'];
+    if (sCategory) {
+        const sCode = BP_CATEGORY[sCategory.toUpperCase()];
+        if (!sCode) { return []; }
+        aFilter.push(`BusinessPartnerCategory eq ${odataString(sCode)}`);
+    }
+    if (sQuery) {
+        aFilter.push('(' + [
+            `BusinessPartner eq ${odataString(sQuery)}`,
+            `substringof(${odataString(sQuery)},BusinessPartnerFullName)`,
+            `substringof(${odataString(sQuery.toUpperCase())},SearchTerm1)`
+        ].join(' or ') + ')');
+    }
+
+    const sSelect = [
+        'BusinessPartner', 'BusinessPartnerFullName', 'BusinessPartnerName',
+        'BusinessPartnerCategory', 'BusinessPartnerGrouping', 'BusinessPartnerIsBlocked',
+        'to_BusinessPartnerAddress/Country', 'to_BusinessPartnerAddress/CityName'
+    ].join(',');
+    const iTop = sCountry ? SEARCH_TOP_WITH_COUNTRY : SEARCH_TOP;
+    const sPath = '/A_BusinessPartner' +
+        `?$filter=${encodeURIComponent(aFilter.join(' and '))}` +
+        `&$select=${sSelect}&$expand=to_BusinessPartnerAddress` +
+        `&$orderby=BusinessPartner&$top=${iTop}`;
+
+    const s4 = await connectS4();
+    const aBps = asArray(await sendToS4(s4, { method: 'GET', path: sPath }));
+    const toAccountGroupId = await loadGroupingMapper();
+
+    return aBps
+        .map((oBp) => {
+            const oAddress = asArray(oBp.to_BusinessPartnerAddress)[0] || {};
+            return {
+                bp_number    : oBp.BusinessPartner,
+                name         : oBp.BusinessPartnerFullName || oBp.BusinessPartnerName || oBp.BusinessPartner,
+                category     : BP_CATEGORY_ID[oBp.BusinessPartnerCategory] || oBp.BusinessPartnerCategory || '',
+                account_group: toAccountGroupId(oBp.BusinessPartnerGrouping),
+                country      : oAddress.Country || '',
+                city         : oAddress.CityName || '',
+                status       : oBp.BusinessPartnerIsBlocked ? 'Blocked' : 'Active'
+            };
+        })
+        .filter((oRow) => !sCountry || oRow.country === sCountry)
+        .slice(0, SEARCH_TOP);
+}
+
+// Every child entity a BP's general (non role-instance) data lives in —
+// read to pre-fill the Create BP form when an existing BP is changed.
+const BP_EXPAND_GENERAL = [
+    'to_BusinessPartnerRole',
+    'to_BusinessPartnerAddress/to_PhoneNumber',
+    'to_BusinessPartnerAddress/to_MobilePhoneNumber',
+    'to_BusinessPartnerAddress/to_FaxNumber',
+    'to_BusinessPartnerAddress/to_EmailAddress',
+    'to_BusinessPartnerTax',
+    'to_BusinessPartnerBank',
+    'to_BuPaIdentification',
+    'to_BuPaIndustry'
+].join(',');
+
+// S/4 rows of the multi-row general segments — one per tax number,
+// identification, industry or bank account.
+const GENERAL_ROWS = {
+    tax     : (oBp) => asArray(oBp.to_BusinessPartnerTax),
+    ident   : (oBp) => asArray(oBp.to_BuPaIdentification),
+    industry: (oBp) => asArray(oBp.to_BuPaIndustry),
+    bank    : (oBp) => asArray(oBp.to_BusinessPartnerBank)
+};
+
+// The S/4 row a single-row segment's properties are read from.
+function singleRow(oBp, sSegment) {
+    const oAddress = asArray(oBp.to_BusinessPartnerAddress)[0] || {};
+    switch (sSegment) {
+        case 'header' : return oBp;
+        case 'address': return oAddress;
+        case 'phone'  : return asArray(oAddress.to_PhoneNumber)[0] || {};
+        case 'mobile' : return asArray(oAddress.to_MobilePhoneNumber)[0] || {};
+        case 'fax'    : return asArray(oAddress.to_FaxNumber)[0] || {};
+        case 'email'  : return asArray(oAddress.to_EmailAddress)[0] || {};
+        default       : return {};
+    }
+}
+
+// Edm.DateTime as S/4 / CAP hand it over ("/Date(ms)/", ISO string or a
+// Date) → the YYYY-MM-DD the portal's date pickers use (see toV2Date).
+function fromV2Date(vValue) {
+    if (vValue instanceof Date) {
+        return Number.isNaN(vValue.getTime()) ? '' : vValue.toISOString().slice(0, 10);
+    }
+    const sValue = String(vValue);
+    const aMs = /\/Date\((-?\d+)/.exec(sValue);
+    if (aMs) { return new Date(Number(aMs[1])).toISOString().slice(0, 10); }
+    const aIso = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(sValue);
+    return aIso ? `${aIso[1]}-${aIso[2]}-${aIso[3]}` : '';
+}
+
+// One S/4 property value → what the form shows. Flags become booleans
+// (CheckBox binding) — grid cells turn them into 'X' / '' themselves.
+function fromS4Value(oRow, sProp, sType) {
+    let vValue = oRow ? oRow[sProp] : undefined;
+    // Tax numbers over 20 characters live in the long field (see step 5
+    // of buildBusinessPartnerPayload).
+    if (sProp === 'BPTaxNumber' && !vValue && oRow) { vValue = oRow.BPTaxLongNumber; }
+    if (sType === 'flag') { return vValue === true || (vValue !== false && vValue !== null && vValue !== undefined && toFlag(vValue)); }
+    if (vValue === null || vValue === undefined) { return ''; }
+    if (sType === 'date') { return fromV2Date(vValue); }
+    return String(vValue);
+}
+
+/**
+ * The general data of an existing BP as Create BP form values — the
+ * reverse of buildBusinessPartnerPayload, through the same FIELD_MAP.
+ *
+ * S/4 properties are found by technical_name, but the result is keyed by
+ * field_id (BPF001 …) because that is what the form is keyed by.
+ *
+ *   values: { <field_id>: value }               plain fields
+ *   grids : { <field_id>: [{ <column>: value }] } grid fields, one row per
+ *                                                 S/4 row of the segment
+ *
+ * Company code, sales area and purchasing data (role-instance segments)
+ * are not included — readBPRoleInstances supplies those per role.
+ * Fields that resolve to nothing in S/4 are left out, so the form keeps
+ * them blank.
+ */
+async function mapBusinessPartnerToFieldValues(oBp) {
+    const aAllFields = await SELECT.from('mdm.portal.FieldMaster')
+        .columns('field_id', 'technical_name', 'source_table', 'source_field', 'grid', 'active');
+    const aFields = aAllFields.filter((oField) => oField.active);
+    const aColumns = await SELECT.from('mdm.portal.GridColumn')
+        .columns('field_field_id', 'column_name', 'source_table', 'source_field');
+
+    const sCategory = oBp.BusinessPartnerCategory;
+    const sCountry = singleRow(oBp, 'address').Country || '';
+    const aTaxRows = GENERAL_ROWS.tax(oBp);
+    const isGeneral = (aTarget) => aTarget &&
+        (SINGLE_ROW_SEGMENTS.includes(aTarget[0]) || GENERAL_ROWS[aTarget[0]] || aTarget[0] === 'kna1Tax');
+
+    // Role fields without a Field Master record (e.g. NAME1, CITY) still
+    // resolve through their own name in FIELD_MAP when posted — so they're
+    // pre-filled the same way. An inactive field uses its own record, so its
+    // source table still counts and the value lands under its field_id.
+    const oKnown = new Set(aFields.map((oField) => oField.technical_name));
+    const mFieldByName = new Map(aAllFields.map((oField) => [oField.technical_name, oField]));
+    const aPlainFields = aFields.filter((oField) => !oField.grid).concat(
+        Object.keys(FIELD_MAP)
+            .filter((sKey) => !sKey.includes('.') && !oKnown.has(sKey))
+            .map((sKey) => mFieldByName.get(sKey) || { field_id: sKey, technical_name: sKey })
+    );
+
+    const mValues = {};
+    aPlainFields.forEach((oField) => {
+        const aTarget = resolveTarget(oField, { field_field_id: oField.field_id }, sCategory);
+        if (!isGeneral(aTarget)) { return; }
+
+        let vValue;
+        if (aTarget[0] === 'kna1Tax') {
+            const oTax = aTaxRows.find((t) => t.BPTaxType === `${sCountry}${aTarget[1]}`);
+            vValue = fromS4Value(oTax, 'BPTaxNumber');
+        } else if (GENERAL_ROWS[aTarget[0]]) {
+            // A plain field on a multi-row segment shows the first row.
+            vValue = fromS4Value(GENERAL_ROWS[aTarget[0]](oBp)[0], aTarget[1], aTarget[2]);
+        } else {
+            vValue = fromS4Value(singleRow(oBp, aTarget[0]), aTarget[1], aTarget[2]);
+        }
+        if (vValue !== '' && vValue !== false) { mValues[oField.field_id] = vValue; }
+    });
+
+    const mGrids = {};
+    aFields.filter((oField) => oField.grid).forEach((oField) => {
+        const aCols = aColumns
+            .filter((oCol) => oCol.field_field_id === oField.field_id)
+            .map((oCol) => ({
+                name  : oCol.column_name,
+                target: resolveTarget(oCol, { field_field_id: oField.field_id, column_name: oCol.column_name }, sCategory)
+            }))
+            .filter((oCol) => oCol.target && GENERAL_ROWS[oCol.target[0]]);
+        if (!aCols.length) { return; }
+
+        // All columns of one grid describe the same S/4 segment (a bank
+        // grid, a tax grid …) — the first mapped column decides which.
+        const sSegment = aCols[0].target[0];
+        const aRows = GENERAL_ROWS[sSegment](oBp).map((oRow) => {
+            const oGridRow = {};
+            aCols.filter((oCol) => oCol.target[0] === sSegment).forEach((oCol) => {
+                const vValue = fromS4Value(oRow, oCol.target[1], oCol.target[2]);
+                oGridRow[oCol.name] = typeof vValue === 'boolean' ? (vValue ? 'X' : '') : vValue;
+            });
+            return oGridRow;
+        });
+        if (aRows.length) { mGrids[oField.field_id] = aRows; }
+    });
+
+    return { values: mValues, grids: mGrids };
+}
+
+/**
+ * General data of one Business Partner, used to pre-fill the Create BP
+ * form when an existing BP is extended or changed.
+ *
+ * @returns {Promise<object>} shaped like GetExistingBPData's result in mdm-service.cds
+ */
+async function readBusinessPartnerSummary(sBpNumber) {
+    const oBp = await readBusinessPartner(sBpNumber, BP_EXPAND_GENERAL);
+    const toAccountGroupId = await loadGroupingMapper();
+    const toRoleId = await loadRoleMapper();
+
+    // NAME1/NAME2 mean different properties per category — same mapping
+    // the payload builder uses, read in the other direction.
+    const aNameProps = NAME_BY_CATEGORY[oBp.BusinessPartnerCategory] || [];
+    const oAddress = asArray(oBp.to_BusinessPartnerAddress)[0] || {};
+    const oPhone = asArray(oAddress.to_PhoneNumber)[0] || {};
+    const oEmail = asArray(oAddress.to_EmailAddress)[0] || {};
+
+    return {
+        bp_number     : oBp.BusinessPartner,
+        name          : (aNameProps[0] && oBp[aNameProps[0]]) || oBp.BusinessPartnerFullName || oBp.BusinessPartner,
+        name2         : (aNameProps[1] && oBp[aNameProps[1]]) || '',
+        category      : BP_CATEGORY_ID[oBp.BusinessPartnerCategory] || oBp.BusinessPartnerCategory || '',
+        account_group : toAccountGroupId(oBp.BusinessPartnerGrouping),
+        country       : oAddress.Country || '',
+        city          : oAddress.CityName || '',
+        street        : oAddress.StreetName || '',
+        telephone     : oPhone.PhoneNumber || '',
+        email         : oEmail.EmailAddress || '',
+        existing_roles: Array.from(new Set(asArray(oBp.to_BusinessPartnerRole).map((r) => toRoleId(r.BusinessPartnerRole)))),
+        field_values  : JSON.stringify(await mapBusinessPartnerToFieldValues(oBp))
+    };
+}
+
+// The S/4 properties that identify one instance of a role-instance segment
+// — e.g. a sales area is sales org + distribution channel + division.
+const INSTANCE_KEY = {
+    company   : ['CompanyCode'],
+    sales     : ['SalesOrganization', 'DistributionChannel', 'Division'],
+    purchasing: ['PurchasingOrganization']
+};
+
+// S/4 rows of one role-instance segment on the customer or supplier side.
+const SEGMENT_ROWS = {
+    customer: { company: (c) => c.to_CustomerCompany, sales: (c) => c.to_CustomerSalesArea },
+    supplier: { company: (s) => s.to_SupplierCompany, purchasing: (s) => s.to_SupplierPurchasingOrg }
+};
+
+/**
+ * The combinations an existing Business Partner is already extended to for
+ * one role — one instance per company code, sales area or purchasing org
+ * in S/4HANA, with the role's portal fields filled from that S/4 row.
+ *
+ * Which S/4 segment(s) a role covers is derived from the role's own fields
+ * (BPRoleField + BPRolePrereqField) through FIELD_MAP, so a role whose
+ * fields include VKORG lists sales areas, one with BUKRS company codes.
+ *
+ * @returns {Promise<object[]>} shaped like BPRoleInstanceResult in mdm-service.cds
+ */
+async function readBPRoleInstances(sBpNumber, sRoleId) {
+    const oRole = await SELECT.one.from('mdm.portal.BPRole').where({ role_id: sRoleId });
+    const aRoleFields = await SELECT.from('mdm.portal.BPRoleField').columns('field_field_id').where({ role_role_id: sRoleId });
+    const aPrereqFields = await SELECT.from('mdm.portal.BPRolePrereqField').columns('field_field_id').where({ role_role_id: sRoleId });
+    const aFieldIds = Array.from(new Set(aPrereqFields.concat(aRoleFields).map((f) => f.field_field_id).filter(Boolean)));
+    if (!aFieldIds.length) { return []; }
+
+    const aFieldMaster = await SELECT.from('mdm.portal.FieldMaster').where({ field_id: { in: aFieldIds } });
+    const mFieldMeta = {};
+    aFieldMaster.forEach((f) => { mFieldMeta[f.field_id] = f; });
+
+    const oBp = await readBusinessPartner(sBpNumber, BP_EXPAND_CUSTOMER_SUPPLIER);
+    const sSide = sideOfRole(sRoleId, oRole ? { [sRoleId]: oRole } : {}, null);
+    const oPartner = sSide === 'supplier' ? oBp.to_Supplier : oBp.to_Customer;
+    if (!oPartner) { return []; }
+
+    // field_id → S/4 property (found by technical_name), grouped by the
+    // segment it belongs to; the results below stay keyed by field_id
+    const mSegmentFields = {};
+    aFieldIds.forEach((sFieldId) => {
+        const aTarget = resolveTarget(mFieldMeta[sFieldId], { field_field_id: sFieldId }, oBp.BusinessPartnerCategory);
+        if (!aTarget || !SEGMENT_ROWS[sSide][aTarget[0]]) { return; }
+        (mSegmentFields[aTarget[0]] = mSegmentFields[aTarget[0]] || []).push({ fieldId: sFieldId, prop: aTarget[1] });
+    });
+
+    const aInstances = [];
+    Object.keys(mSegmentFields).forEach((sSegment) => {
+        const aFields = mSegmentFields[sSegment];
+        // A role that captures none of the segment's key fields (e.g. only
+        // a currency) cannot tell its instances apart — not listed.
+        if (!aFields.some((f) => INSTANCE_KEY[sSegment].includes(f.prop))) { return; }
+        asArray(SEGMENT_ROWS[sSide][sSegment](oPartner)).forEach((oRow) => {
+            const mValues = {};
+            aFields.forEach((f) => {
+                const vValue = oRow[f.prop];
+                mValues[f.fieldId] = vValue === null || vValue === undefined ? '' : String(vValue);
+            });
+            const mKeys = {};
+            aFields.filter((f) => INSTANCE_KEY[sSegment].includes(f.prop))
+                .forEach((f) => { mKeys[f.fieldId] = mValues[f.fieldId]; });
+
+            aInstances.push({
+                instance_no : aInstances.length + 1,
+                key_label   : INSTANCE_KEY[sSegment].map((sProp) => oRow[sProp] || '—').join(' / '),
+                key_values  : JSON.stringify(mKeys),
+                field_values: JSON.stringify(mValues)
+            });
+        });
+    });
+    return aInstances;
+}
+
+module.exports = {
+    createBusinessPartner,
+    updateBusinessPartner,
+    markBusinessPartnerForDeletion,
+    readBusinessPartner,
+    searchBusinessPartners,
+    readBusinessPartnerSummary,
+    readBPRoleInstances,
+    buildBusinessPartnerPayload,
+    extractS4Error,
+    FIELD_MAP
+};

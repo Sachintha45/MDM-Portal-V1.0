@@ -8,10 +8,11 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "mdm/portal/controller/AssignFieldsHelper",
-    "mdm/portal/controller/FieldAssignmentEditHelper"
+    "mdm/portal/controller/FieldAssignmentEditHelper",
+    "mdm/portal/util/TechnicalName"
 ], function (
     Controller, Fragment, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, AssignFieldsHelper, FieldAssignmentEditHelper
+    MessageToast, MessageBox, AssignFieldsHelper, FieldAssignmentEditHelper, TechnicalName
 ) {
     "use strict";
 
@@ -21,6 +22,7 @@ sap.ui.define([
             this._oViewModel = new JSONModel({
                 busy             : false,
                 isNew            : false,
+                editMode         : false,
                 isDirty          : false,
                 selectedTab      : "general",
                 fieldCount       : "0",
@@ -31,6 +33,11 @@ sap.ui.define([
             this.getView().setModel(new JSONModel({ items: [] }), "assigned");
             this.getView().setModel(new JSONModel({ items: [] }), "prereq");
             this.getView().setModel(new JSONModel({ items: [] }), "prereqroles");
+
+            // Field assignments picked while creating a new role, before it
+            // has a real role_id to attach them to on the backend — see
+            // onAssignFields / _addStagedFields / _persistPendingFields.
+            this._aPendingFields = [];
 
             this._loadLookups();
 
@@ -91,12 +98,15 @@ sap.ui.define([
         _onRouteMatched: function (oEvent) {
             var sRaw = decodeURIComponent(oEvent.getParameter("arguments").roleId);
             var sId = (sRaw === "NEW") ? sRaw : sRaw.toUpperCase();
+            this._oRouteArgs = oEvent.getParameter("arguments");
             this._oViewModel.setProperty("/isDirty", false);
+            this._oViewModel.setProperty("/editMode", false);
             this._oViewModel.setProperty("/selectedTab", "general");
             this.byId("detailTabs").setSelectedKey("general");
             this.getView().getModel("assigned").setProperty("/items", []);
             this.getView().getModel("prereq").setProperty("/items", []);
             this.getView().getModel("prereqroles").setProperty("/items", []);
+            this._aPendingFields = [];
             this._oViewModel.setProperty("/fieldCount", "0");
             this._oViewModel.setProperty("/prereqCount", "0");
             this._oViewModel.setProperty("/prereqRolesCount", "0");
@@ -116,7 +126,7 @@ sap.ui.define([
             this.getView().bindObject({
                 path      : sPath,
                 parameters: {
-                    $select        : "role_id,description,initial_bp_required,sequence,active,account_scope,master_data_type_master_data_type_id",
+                    $select        : "role_id,technical_name,description,initial_bp_required,sequence,active,account_scope,master_data_type_master_data_type_id",
                     $expand        : "master_data_type($select=master_data_type_id,description)",
                     $$updateGroupId: "bpRoleUpdate"
                 },
@@ -151,6 +161,7 @@ sap.ui.define([
 
         _createNew: function () {
             this._oViewModel.setProperty("/isNew", true);
+            this._oViewModel.setProperty("/editMode", true);
             this._oViewModel.setProperty("/busy",  false);
 
             var oModel = this.getOwnerComponent().getModel();
@@ -172,7 +183,7 @@ sap.ui.define([
                 $$updateGroupId: "bpRoleUpdate"
             });
             var oContext = oListBinding.create({
-                role_id                             : "",
+                technical_name                      : "",
                 description                         : "",
                 master_data_type_master_data_type_id: "BUSINESS PARTNER",
                 account_scope                       : "CUSTOMER",
@@ -187,10 +198,10 @@ sap.ui.define([
 
             // Explicitly clear the input fields to prevent stale values
             // from the previous route visit bleeding through
-            var oRoleIdInput = this.byId("inId");
+            var oTechInput   = this.byId("inTechnicalName");
             var oDescInput   = this.byId("inDescription");
             var oSeqInput    = this.byId("inSequence");
-            if (oRoleIdInput) { oRoleIdInput.setValue(""); }
+            if (oTechInput)   { oTechInput.setValue(""); }
             if (oDescInput)   { oDescInput.setValue(""); }
             if (oSeqInput)    { oSeqInput.setValue("1"); }
         },
@@ -202,6 +213,8 @@ sap.ui.define([
 
             var oTitle = this.byId("pageTitle");
             if (oTitle) { oTitle.setText(sTitle); }
+            var oCrumb = this.byId("pageBreadcrumb");
+            if (oCrumb) { oCrumb.setCurrentLocationText(sId || "New BP Role"); }
         },
 
         _truthy: function (v) {
@@ -245,8 +258,64 @@ sap.ui.define([
             return oCtx ? oCtx.getProperty("role_id") : null;
         },
 
+        // ── Group hierarchy helper (shared by Field Assignment & Prerequisite Fields) ──
+        // A field's own main_group_group_id is set once, at the time it's
+        // assigned to a sub-group, from whatever that sub-group's parent was
+        // *then*. If the sub-group is later re-parented under a different
+        // main group (or moved out from under one entirely), that stored FK
+        // doesn't follow it — same reasoning as FieldGroups.controller.js's
+        // _loadFieldCounts rollup fix. So rather than trust it, walk the
+        // *current* FieldGroup tree from the field's sub_group up to find
+        // its real root whenever a sub_group is present.
+        _getGroupParentMap: function () {
+            if (this._pGroupParents) { return this._pGroupParents; }
+            var oModel = this.getOwnerComponent().getModel();
+            this._pGroupParents = oModel.bindList("/FieldGroups", null, null, null, {
+                $select: "group_id,parent_group_id_group_id,description"
+            }).requestContexts(0, Infinity).then(function (aCtx) {
+                var oParentOf = {};
+                this._mGroupDesc = {};
+                aCtx.forEach(function (c) {
+                    var sId = c.getProperty("group_id");
+                    oParentOf[sId] = c.getProperty("parent_group_id_group_id") || null;
+                    this._mGroupDesc[sId] = c.getProperty("description") || "";
+                }.bind(this));
+                return oParentOf;
+            }.bind(this)).catch(function () {
+                return {}; // fall back to whatever's stored on the field if this fails
+            });
+            return this._pGroupParents;
+        },
+        // Group (section) description for display, falling back to its ID.
+        _groupText: function (sGroupId) {
+            return (this._mGroupDesc && this._mGroupDesc[sGroupId]) || sGroupId || "";
+        },
+        // "Main ▸ Sub" display text using section descriptions.
+        _groupPath: function (sMain, sSub) {
+            return this._groupText(sMain) +
+                (sSub && sSub !== sMain ? " ▸ " + this._groupText(sSub) : "");
+        },
+        _findRootGroup: function (sGroupId, oParentOf) {
+            var sCurrent = sGroupId;
+            var oSeen = {}; // guards against a cyclic parent reference
+            while (oParentOf[sCurrent] && !oSeen[sCurrent]) {
+                oSeen[sCurrent] = true;
+                sCurrent = oParentOf[sCurrent];
+            }
+            return sCurrent;
+        },
+
         // ── Field Assignment tab ─────────────────────────────────────
         _loadAssignedFields: function () {
+            // A new, unsaved role has nothing on the backend to load yet —
+            // its "assigned" items are whatever's staged in _aPendingFields,
+            // already rendered by _addStagedFields/_refreshAssignedFromPending.
+            // Without this guard, once a Role Name has been typed in (so
+            // _roleId() below is no longer empty), switching to this tab
+            // would query the backend for that not-yet-existent role_id,
+            // get nothing back, and wipe out the staged fields.
+            if (this._oViewModel.getProperty("/isNew")) { return; }
+
             var sRole = this._roleId();
             if (!sRole) { return; }
             var oModel = this.getOwnerComponent().getModel();
@@ -261,7 +330,9 @@ sap.ui.define([
                     return oSet;
                 });
 
-            pPrereq.then(function (oPrereqSet) {
+            Promise.all([pPrereq, this._getGroupParentMap()]).then(function (aResults) {
+                var oPrereqSet = aResults[0];
+                var oParentOf  = aResults[1];
                 return oModel.bindList("/BPRoleFields", null,
                     [
                         new Sorter("field/main_group_group_id"),
@@ -270,7 +341,7 @@ sap.ui.define([
                     ],
                     [new Filter("role_role_id", FilterOperator.EQ, sRole)],
                     {
-                        $expand: "field($select=field_id,description,data_type,main_group_group_id,sub_group_group_id)",
+                        $expand: "field($select=field_id,technical_name,description,data_type,main_group_group_id,sub_group_group_id)",
                         $select: "role_role_id,field_field_id,field_status,sequence"
                     }
                 ).requestContexts(0, Infinity).then(function (aCtx) {
@@ -284,23 +355,30 @@ sap.ui.define([
                     if (!oView || oView.bIsDestroyed) { return; }
 
                     var aItems = aCtx.map(function (c) {
-                        var sMain = c.getProperty("field/main_group_group_id") || "";
-                        var sSub  = c.getProperty("field/sub_group_group_id")  || "";
+                        var sSub = c.getProperty("field/sub_group_group_id") || "";
+                        // Derived from the live group tree when a sub-group is
+                        // set (see _findRootGroup above); only falls back to
+                        // the field's own stored FK when there's no sub-group
+                        // to derive it from.
+                        var sMain = sSub
+                            ? this._findRootGroup(sSub, oParentOf)
+                            : (c.getProperty("field/main_group_group_id") || "");
                         var sFid  = c.getProperty("field_field_id");
                         return {
                             field_id       : sFid,
+                            technical_name : c.getProperty("field/technical_name") || "",
                             description    : c.getProperty("field/description") || "",
                             data_type      : c.getProperty("field/data_type")   || "",
                             main_group     : sMain,
                             sub_group      : sSub,
                             // group_key drives the table's built-in grouping
                             group_key      : sMain + "||" + sSub,
-                            group_path     : sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : ""),
+                            group_path     : this._groupPath(sMain, sSub),
                             field_status   : c.getProperty("field_status"),
                             sequence       : c.getProperty("sequence"),
                             is_prerequisite: !!oPrereqSet[sFid]
                         };
-                    });
+                    }.bind(this));
 
                     // Sort client-side: main group → sub group → sequence
                     aItems.sort(function (a, b) {
@@ -322,6 +400,86 @@ sap.ui.define([
             });
         },
 
+        // ── Field Assignment tab — staged mode (new, unsaved role) ────
+        // A brand-new role has no role_id yet, so field picks made before
+        // the first Save can't be posted to /BPRoleFields — there's nothing
+        // for them to point at. Instead they're kept here, in memory, in
+        // exactly the shape _loadAssignedFields would have produced, so the
+        // same "assigned" table/grouping/row-press logic works unchanged
+        // whether the role is new or already saved. _persistPendingFields
+        // creates them for real once Save gives the role an actual role_id.
+        _addStagedFields: function (aNewRows) {
+            this._getGroupParentMap().then(function (oParentOf) {
+                var aMapped = aNewRows.map(function (o) {
+                    var sSub  = o.sub_group || "";
+                    var sMain = sSub ? this._findRootGroup(sSub, oParentOf) : (o.main_group || "");
+                    return {
+                        field_id       : o.field_id,
+                        technical_name : o.technical_name || "",
+                        description    : o.description || "",
+                        data_type      : o.data_type    || "",
+                        display_type   : o.display_type || "",
+                        main_group     : sMain,
+                        sub_group      : sSub,
+                        group_key      : sMain + "||" + sSub,
+                        group_path     : this._groupPath(sMain, sSub),
+                        field_status   : o.field_status,
+                        sequence       : o.sequence,
+                        default_value  : "",
+                        read_only      : false,
+                        is_prerequisite: false
+                    };
+                }.bind(this));
+
+                this._aPendingFields = (this._aPendingFields || []).concat(aMapped);
+                this._refreshAssignedFromPending();
+                this._oViewModel.setProperty("/isDirty", true);
+                MessageToast.show(aNewRows.length + " field(s) added — they'll be saved with the role.");
+            }.bind(this));
+        },
+
+        _refreshAssignedFromPending: function () {
+            var aItems = (this._aPendingFields || []).slice();
+            this.getView().getModel("assigned").setProperty("/items", aItems);
+            this._oViewModel.setProperty("/fieldCount", String(aItems.length));
+            this._applyFieldTableGrouping();
+        },
+
+        _removeStagedField: function (oRowData) {
+            var aPending = this._aPendingFields || [];
+            var iIdx = aPending.indexOf(oRowData);
+            if (iIdx === -1) {
+                iIdx = aPending.findIndex(function (o) { return o.field_id === oRowData.field_id; });
+            }
+            if (iIdx !== -1) { aPending.splice(iIdx, 1); }
+            this._refreshAssignedFromPending();
+            MessageToast.show("Field removed.");
+        },
+
+        // Creates the staged field assignments for real, now that the role
+        // has an actual role_id. Called from onSave right after the role
+        // itself is confirmed created.
+        _persistPendingFields: function (sRoleId) {
+            var aPending = this._aPendingFields || [];
+            if (!aPending.length) { return Promise.resolve(); }
+
+            var oModel = this.getOwnerComponent().getModel();
+            var oListBinding = oModel.bindList("/BPRoleFields", null, [], [], {
+                $$updateGroupId: "bpRoleFieldsCreate"
+            });
+            aPending.forEach(function (oRow) {
+                oListBinding.create({
+                    role_role_id  : sRoleId,
+                    field_field_id: oRow.field_id,
+                    field_status  : oRow.field_status,
+                    sequence      : oRow.sequence,
+                    default_value : oRow.default_value || null,
+                    read_only     : !!oRow.read_only
+                });
+            });
+            return oModel.submitBatch("bpRoleFieldsCreate");
+        },
+
         // Apply group header rows to the Field Assignment table by
         // rebinding with a Sorter that triggers UI5's groupHeaderFactory.
         _applyFieldTableGrouping: function () {
@@ -339,9 +497,9 @@ sap.ui.define([
                     // Count how many items share this group (approximate — UI5 passes count to factory)
                     return {
                         key : sKey,
-                        text: sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "")
+                        text: oCtx.getProperty("main_group") ? this._groupPath(sMain, sSub) : sMain
                     };
-                }),
+                }.bind(this)),
                 new Sorter("sequence")
             ]);
         },
@@ -357,7 +515,7 @@ sap.ui.define([
             var aParts = sKey.split("||");
             var sMain  = aParts[0] || "\u2014";
             var sSub   = aParts[1] || "";
-            var sDisplay = sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "");
+            var sDisplay = aParts[0] ? this._groupPath(sMain, sSub) : sMain;
             var sTitle   = sDisplay + (iCount ? "\u2002\u00b7\u2002" + iCount + " field" + (iCount !== 1 ? "s" : "") : "");
             return new sap.m.GroupHeaderListItem({
                 title    : sTitle,
@@ -370,25 +528,30 @@ sap.ui.define([
             var sRole = this._roleId();
             if (!sRole) { return; }
             var oModel = this.getOwnerComponent().getModel();
-            oModel.bindList("/BPRolePrereqFields", null, [new Sorter("sequence")], [
-                new Filter("role_role_id", FilterOperator.EQ, sRole)
-            ], {
-                $expand: "field($select=field_id,description,data_type,main_group_group_id,sub_group_group_id)",
-                $select: "role_role_id,field_field_id,sequence"
-            }).requestContexts(0, Infinity).then(function (aCtx) {
-                var aItems = aCtx.map(function (c) {
-                    var sMain = c.getProperty("field/main_group_group_id") || "";
-                    var sSub  = c.getProperty("field/sub_group_group_id") || "";
-                    return {
-                        field_id   : c.getProperty("field_field_id"),
-                        description: c.getProperty("field/description") || "",
-                        data_type  : c.getProperty("field/data_type") || "",
-                        group_path : (sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "")) || "\u2014",
-                        sequence   : c.getProperty("sequence")
-                    };
-                });
-                this.getView().getModel("prereq").setProperty("/items", aItems);
-                this._oViewModel.setProperty("/prereqCount", String(aItems.length));
+            this._getGroupParentMap().then(function (oParentOf) {
+                return oModel.bindList("/BPRolePrereqFields", null, [new Sorter("sequence")], [
+                    new Filter("role_role_id", FilterOperator.EQ, sRole)
+                ], {
+                    $expand: "field($select=field_id,technical_name,description,data_type,main_group_group_id,sub_group_group_id)",
+                    $select: "role_role_id,field_field_id,sequence"
+                }).requestContexts(0, Infinity).then(function (aCtx) {
+                    var aItems = aCtx.map(function (c) {
+                        var sSub  = c.getProperty("field/sub_group_group_id") || "";
+                        var sMain = sSub
+                            ? this._findRootGroup(sSub, oParentOf)
+                            : (c.getProperty("field/main_group_group_id") || "");
+                        return {
+                            field_id   : c.getProperty("field_field_id"),
+                            technical_name: c.getProperty("field/technical_name") || "",
+                            description: c.getProperty("field/description") || "",
+                            data_type  : c.getProperty("field/data_type") || "",
+                            group_path : this._groupPath(sMain, sSub) || "\u2014",
+                            sequence   : c.getProperty("sequence")
+                        };
+                    }.bind(this));
+                    this.getView().getModel("prereq").setProperty("/items", aItems);
+                    this._oViewModel.setProperty("/prereqCount", String(aItems.length));
+                }.bind(this));
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Could not load prerequisite fields: " + e.message);
             });
@@ -402,12 +565,13 @@ sap.ui.define([
             oModel.bindList("/BPRoleDependencies", null, null, [
                 new Filter("role_role_id", FilterOperator.EQ, sRole)
             ], {
-                $expand: "prerequisite_role($select=role_id,description,account_scope)",
+                $expand: "prerequisite_role($select=role_id,technical_name,description,account_scope)",
                 $select: "role_role_id,prerequisite_role_role_id,auto_pull"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var aItems = aCtx.map(function (c) {
                     return {
                         role_id    : c.getProperty("prerequisite_role_role_id"),
+                        technical_name: c.getProperty("prerequisite_role/technical_name") || "",
                         description: c.getProperty("prerequisite_role/description") || "",
                         mdt        : this._scopeLabel(c.getProperty("prerequisite_role/account_scope")),
                         auto_pull  : c.getProperty("auto_pull")
@@ -455,11 +619,17 @@ sap.ui.define([
 
         onRemoveAssignedField: function (oEvent) {
             var oCtx     = oEvent.getSource().getBindingContext("assigned");
-            var sFieldId = oCtx.getProperty("field_id");
+            var oRowData = oCtx.getObject();
+            var sFieldId = oRowData.field_id;
+            var bIsNew   = this._oViewModel.getProperty("/isNew");
             MessageBox.confirm("Remove \u201c" + sFieldId + "\u201d from this role's Field Assignment?", {
                 title  : "Remove Field",
                 onClose: function (sAction) {
                     if (sAction !== MessageBox.Action.OK) { return; }
+                    if (bIsNew) {
+                        this._removeStagedField(oRowData);
+                        return;
+                    }
                     this._deleteJunctionRow({
                         collection: "/BPRoleFields",
                         keys      : { role_role_id: this._roleId(), field_field_id: sFieldId },
@@ -530,47 +700,64 @@ sap.ui.define([
         },
 
         // ── Row navigation ───────────────────────────────────────────
+        onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
+
         onFieldRowPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assigned").getProperty("field_id");
+            if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
+            var oRowData = oEvent.getSource().getBindingContext("assigned").getObject();
+            if (this._oViewModel.getProperty("/isNew")) {
+                // Still a staged (unsaved) assignment — edit the in-memory
+                // row directly rather than an OData context that doesn't
+                // exist on the backend yet.
+                this._openFieldAssignmentEdit({
+                    stageOnly   : true,
+                    pendingRow  : oRowData,
+                    showReadOnly: true,
+                    onDone      : this._refreshAssignedFromPending.bind(this),
+                    onRemove    : this._removeStagedField.bind(this, oRowData)
+                });
+                return;
+            }
             this._openFieldAssignmentEdit({
                 collection   : "/BPRoleFields",
                 fkName       : "role_role_id",
                 fkValue      : this._roleId(),
-                fieldId      : sFieldId,
+                fieldId      : oRowData.field_id,
                 updateGroupId: "bpRoleUpdate",
                 showReadOnly : true,
                 onDone       : this._loadAssignedFields.bind(this)
             });
         },
-        onFieldLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assigned").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId.toLowerCase()) });
-        },
-        onPrereqLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("prereq").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId.toLowerCase()) });
-        },
-        onPrereqRolePress: function (oEvent) {
-            var sId = oEvent.getSource().getBindingContext("prereqroles").getProperty("role_id");
-            this.getOwnerComponent().getRouter().navTo("bpRoleDetail", { roleId: encodeURIComponent(sId.toLowerCase()) });
-        },
-        onPrereqRoleLinkPress: function (oEvent) {
-            var sId = oEvent.getSource().getBindingContext("prereqroles").getProperty("role_id");
-            this.getOwnerComponent().getRouter().navTo("bpRoleDetail", { roleId: encodeURIComponent(sId.toLowerCase()) });
-        },
+        // No navigation from the role's tables to other records (field / prerequisite role):
+        // the user is in the middle of maintaining this role.
 
         // ── Add actions (stubs that point to where dialogs would go) ─
         onAssignFields: function () {
-            var sRole = this._roleId();
-            if (!sRole) { MessageToast.show("Save the role first."); return; }
             var aItems = this.getView().getModel("assigned").getProperty("/items") || [];
             var iMaxSeq = aItems.reduce(function (m, o) {
                 return Math.max(m, parseInt(o.sequence, 10) || 0);
             }, 0);
+
+            if (this._oViewModel.getProperty("/isNew")) {
+                // No role_id exists on the backend yet for these to point
+                // at — stage the picks locally instead; _persistPendingFields
+                // creates them for real once the role itself is saved.
+                this._openAssignFields({
+                    collection   : "/BPRoleFields",
+                    stageOnly    : true,
+                    assignedIds  : aItems.map(function (o) { return o.field_id; }),
+                    maxSequence  : iMaxSeq,
+                    includeStatus: true,
+                    dialogTitle  : "Assign Fields",
+                    onDone       : this._addStagedFields.bind(this)
+                });
+                return;
+            }
+
             this._openAssignFields({
                 collection   : "/BPRoleFields",
                 fkName       : "role_role_id",
-                fkValue      : sRole,
+                fkValue      : this._roleId(),
                 updateGroupId: "bpRoleUpdate",
                 assignedIds  : aItems.map(function (o) { return o.field_id; }),
                 maxSequence  : iMaxSeq,
@@ -642,13 +829,14 @@ sap.ui.define([
             return oModel.bindList("/BPRoles", null, [new Sorter("role_id")], [
                 new Filter("active", FilterOperator.EQ, true)
             ], {
-                $select: "role_id,description,account_scope"
+                $select: "role_id,technical_name,description,account_scope"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var aAll = aCtx
                     .filter(function (c) { return !oExclude[c.getProperty("role_id")]; })
                     .map(function (c) {
                         return {
                             role_id    : c.getProperty("role_id"),
+                            technical_name: c.getProperty("technical_name") || "",
                             description: c.getProperty("description") || "",
                             mdt        : this._scopeLabel(c.getProperty("account_scope"))
                         };
@@ -668,6 +856,7 @@ sap.ui.define([
             if (!sQuery) { oRdlg.setProperty("/availableRoles", aAll); return; }
             oRdlg.setProperty("/availableRoles", aAll.filter(function (o) {
                 return o.role_id.toLowerCase().indexOf(sQuery) !== -1 ||
+                       o.technical_name.toLowerCase().indexOf(sQuery) !== -1 ||
                        o.description.toLowerCase().indexOf(sQuery) !== -1;
             }));
         },
@@ -710,14 +899,14 @@ sap.ui.define([
 
         // ── Save ─────────────────────────────────────────────────────
         onSave: function () {
-            var sId   = this.byId("inId").getValue().trim().toUpperCase();
+            var sTechName = this.byId("inTechnicalName").getValue().trim().toUpperCase();
             var sDesc = this.byId("inDescription").getValue().trim();
             var sMDT  = this._getMDTKey();
             var sSeq  = this.byId("inSequence").getValue().trim();
 
-            if (!sId) { MessageBox.error("BP Role Name is required."); return; }
-            if (!/^[A-Z0-9_]+$/.test(sId)) {
-                MessageBox.error("Role Name must be uppercase letters, numbers, and underscores only.");
+            if (!sTechName) { MessageBox.error("Technical Name is required."); return; }
+            if (!/^[A-Z0-9_]+$/.test(sTechName)) {
+                MessageBox.error("Technical Name must be uppercase letters, numbers, and underscores only.");
                 return;
             }
             if (!sDesc) { MessageBox.error("Description is required."); return; }
@@ -727,9 +916,27 @@ sap.ui.define([
             this._oViewModel.setProperty("/busy", true);
             var bIsNew = this._oViewModel.getProperty("/isNew");
             var oCtx   = this.getView().getBindingContext();
+            TechnicalName.exists(this.getOwnerComponent().getModel(), "BPRoles", sTechName,
+                "role_id", oCtx && oCtx.getProperty("role_id")
+            ).then(function (bExists) {
+                if (bExists) {
+                    throw new Error("Technical Name \"" + sTechName + "\" already exists.");
+                }
+                this._submitRole(bIsNew, sTechName, sMDT, sSeq);
+            }.bind(this)).catch(function (oErr) {
+                this._oViewModel.setProperty("/busy", false);
+                MessageBox.error("Save failed: " + ((oErr && oErr.message) || "Unknown error"));
+            }.bind(this));
+        },
+
+        _submitRole: function (bIsNew, sTechName, sMDT, sSeq) {
+            var oCtx = this.getView().getBindingContext();
 
             if (oCtx) {
-                if (bIsNew) { oCtx.setProperty("role_id", sId); }
+                // role_id is generated by the server on create
+                if (oCtx.getProperty("technical_name") !== sTechName) {
+                    oCtx.setProperty("technical_name", sTechName);
+                }
                 oCtx.setProperty("account_scope", sMDT);
                 oCtx.setProperty("sequence", parseInt(sSeq, 10));
             }
@@ -747,15 +954,52 @@ sap.ui.define([
                     return false;
                 })
                 .then(function (bWasCreated) {
+                    // A newly-created role may have fields staged locally —
+                    // picked before the role had a real role_id to attach
+                    // them to (see onAssignFields / _addStagedFields).
+                    // Persist those for real now.
+                    if (bWasCreated && this._aPendingFields && this._aPendingFields.length) {
+                        return this._persistPendingFields(oCtx.getProperty("role_id"))
+                            .then(function () { return { created: true, fieldsFailed: false }; })
+                            .catch(function (oErr) { return { created: true, fieldsFailed: true, fieldsError: oErr }; });
+                    }
+                    return { created: bWasCreated, fieldsFailed: false };
+                }.bind(this))
+                .then(function (oResult) {
                     this._oViewModel.setProperty("/busy",    false);
                     this._oViewModel.setProperty("/isDirty", false);
-                    MessageToast.show("Role saved successfully.");
-                    if (bWasCreated) {
+
+                    if (oResult.created && oResult.fieldsFailed) {
+                        // The role itself saved fine — only the staged field
+                        // assignments failed. Stay on the page (it now
+                        // represents the real, saved role) instead of
+                        // navigating away, so nothing is silently lost; the
+                        // user can re-add them with the normal flow.
+                        this._aPendingFields = [];
+                        this._oCreateListBinding = null;
+                        this._oViewModel.setProperty("/isNew", false);
+                        this._loadAssignedFields();
+                        MessageBox.warning(
+                            "Role saved, but the field assignments could not be saved: " +
+                            ((oResult.fieldsError && oResult.fieldsError.message) || "Unknown error") +
+                            "\n\nPlease re-add them below."
+                        );
+                        return;
+                    }
+
+                    MessageToast.show(oResult.created
+                        ? "Role and its field assignments saved successfully."
+                        : "Role saved successfully.");
+
+                    if (oResult.created) {
                         // Delay slightly so the toast actually paints before the
                         // route change tears the page down.
+                        this._aPendingFields = [];
                         this._oCreateListBinding = null;
+                        this._oViewModel.setProperty("/leaveOk", true);   // saved: leave without asking
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
+                        this._oViewModel.setProperty("/editMode", false);
                         oCtx.requestObject().then(function (oData) {
                             if (oData) { this._refreshHeader(oData); }
                         }.bind(this));
@@ -768,10 +1012,16 @@ sap.ui.define([
         },
 
         onCancel: function () {
+            // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+            if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
             var fnGoBack = function () {
                 this.getOwnerComponent().getModel().resetChanges("bpRoleUpdate");
                 this._oViewModel.setProperty("/isDirty", false);
-                this.onNavBack();
+                this._aPendingFields = [];
+                if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
+                // existing record: discard the changes and go back to the read-only view
+                var oArgs = this._oRouteArgs;
+                this._onRouteMatched({ getParameter: function () { return oArgs; } });
             }.bind(this);
             if (this._oViewModel.getProperty("/isDirty")) {
                 MessageBox.confirm("Discard unsaved changes?", {
@@ -790,7 +1040,7 @@ sap.ui.define([
                 var oModel = this.getOwnerComponent().getModel();
                 var oListBinding = oModel.bindList("/BPRoles", null, [], [], { $$updateGroupId: "bpRoleUpdate" });
                 var oNewCtx = oListBinding.create({
-                    role_id                             : "",
+                    technical_name                      : "",
                     description                         : oData.description + " (Copy)",
                     master_data_type_master_data_type_id: oData.master_data_type_master_data_type_id || "BUSINESS PARTNER",
                     account_scope                       : oData.account_scope || "CUSTOMER",
@@ -804,17 +1054,29 @@ sap.ui.define([
                 // setBindingContext, otherwise the copy never appears.
                 this.getView().unbindObject();
                 this.getView().setBindingContext(oNewCtx);
+                this._aPendingFields = [];
+                this.getView().getModel("assigned").setProperty("/items", []);
+                this._oViewModel.setProperty("/fieldCount", "0");
                 this._oViewModel.setProperty("/isNew",   true);
+                this._oViewModel.setProperty("/editMode", true);
                 this._oViewModel.setProperty("/isDirty", true);
                 this.byId("selMDT").setSelectedIndex(this.formatScopeIndex(oData.account_scope || "CUSTOMER"));
                 this._refreshHeader({ role_id: "", description: oData.description + " (Copy)", active: false });
                 this.byId("detailTabs").setSelectedKey("general");
-                MessageToast.show("Role copied — enter a new Role Name and press Save.");
+                MessageToast.show("Role copied — enter a new Technical Name and press Save.");
             }.bind(this));
         },
 
         onNavBack: function () {
-            this.getOwnerComponent().getRouter().navTo("bpRoles");
+            var oComp = this.getOwnerComponent();
+            var oBack = oComp._oReturnTo;
+            oComp._oReturnTo = null;
+            // opened from a field's Usage tab: go back to that field, not the role list
+            if (oBack && oBack.route) {
+                oComp.getRouter().navTo(oBack.route, oBack.args);
+                return;
+            }
+            oComp.getRouter().navTo("bpRoles");
         }
     }));
 });

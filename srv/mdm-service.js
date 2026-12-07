@@ -4,6 +4,7 @@
 
 const cds = require('@sap/cds');
 const { v4: uuid } = require('uuid');
+const integration = require('./integration-service');
 
 // Width of the zero-padded running sequence used for CR IDs, e.g. "0000000001".
 // 10 digits comfortably supports up to 9,999,999,999 requests; the column
@@ -51,6 +52,11 @@ async function generateNextCrId(db) {
 class MDMPortalService extends cds.ApplicationService {
     async init() {
 
+        // Connects to SAP Build Process Automation using the binding set up
+        // via `cds bind` locally (Destination service instance), and via the
+        // deployed service binding once running on BTP.
+        this.workflow = await cds.connect.to('workflow');
+
         // =====================================================================
         //  CHANGE REQUEST ACTIONS
         // =====================================================================
@@ -77,11 +83,11 @@ class MDMPortalService extends cds.ApplicationService {
         // =====================================================================
         this.on('SaveCRAttachments', async (req) => {
             const { cr_id, attachments = [] } = req.data;
-            if (!cr_id)              { return req.error(400, 'cr_id is required'); }
+            if (!cr_id) { return req.error(400, 'cr_id is required'); }
             if (!attachments.length) { return { success: true, message: 'No attachments to save.', saved: 0 }; }
 
             const actor = req.user?.id || 'system';
-            const dNow  = new Date().toISOString();
+            const dNow = new Date().toISOString();
 
             // Verify CR exists
             const cr = await SELECT.one.from('mdm.portal.CRHeader').where({ cr_id });
@@ -92,25 +98,28 @@ class MDMPortalService extends cds.ApplicationService {
             await DELETE.from('mdm.portal.CRAttachment').where({ cr_cr_id: cr_id });
 
             const aRows = attachments.map(a => ({
-                attachment_id    : uuid(),       // uses the uuid package imported at top of file
-                cr_cr_id         : cr_id,
-                file_name        : a.file_name        || 'unknown',
-                mime_type        : a.mime_type        || 'application/octet-stream',
-                size_bytes       : a.size_bytes       || 0,
-                object_store_uri : a.object_store_uri || '',
-                description      : a.description      || '',
-                uploaded_by      : actor,
-                uploaded_at      : dNow,
-                createdAt        : dNow,
-                createdBy        : actor,
-                modifiedAt       : dNow,
-                modifiedBy       : actor
+                attachment_id: uuid(),       // uses the uuid package imported at top of file
+                cr_cr_id: cr_id,
+                file_name: a.file_name || 'unknown',
+                mime_type: a.mime_type || 'application/octet-stream',
+                size_bytes: a.size_bytes || 0,
+                object_store_uri: a.object_store_uri || '',
+                description: a.description || '',
+                uploaded_by: actor,
+                uploaded_at: dNow,
+                createdAt: dNow,
+                createdBy: actor,
+                modifiedAt: dNow,
+                modifiedBy: actor
             }));
 
             await INSERT.into('mdm.portal.CRAttachment').entries(aRows);
             console.log(`[SaveCRAttachments] saved ${aRows.length} row(s) for ${cr_id}`);
             return { success: true, message: `${aRows.length} attachment(s) saved.`, saved: aRows.length };
         });
+
+        // Value Tables and Search Helps (validations, upload, save search help)
+        require('./value-tables')(this);
 
         this.on('DeleteChangeRequest', async (req) => {
             const { cr_id, reason } = req.data;
@@ -150,10 +159,22 @@ class MDMPortalService extends cds.ApplicationService {
                 await UPDATE('mdm.portal.CRHeader')
                     .set({ status: 'CANCELLED' })
                     .where({ cr_id: cr_id });
+                // Keep CRReleaseStrategy.overall_status in sync with the
+                // real outcome — see the matching note in
+                // _applyStepDecision. A no-op (0 rows) if this CR was
+                // cancelled before ever being submitted, so no
+                // CRReleaseStrategy row exists yet.
+                await db.update('mdm.portal.CRReleaseStrategy')
+                    .where({ cr_cr_id: cr_id })
+                    .set({ overall_status: 'CANCELLED' });
                 return { success: true, message: `Request ${cr_id} cancelled.` };
             }
 
             return req.error(400, `Cannot remove a request with status ${status}`);
+        });
+
+        this.on('getCurrentUser', async (req) => {
+            return { user_id: (req.user && req.user.id) || 'anonymous' };
         });
 
         this.on('submitChangeRequest', async (req) => {
@@ -172,21 +193,29 @@ class MDMPortalService extends cds.ApplicationService {
                 }
 
                 // Validate required fields
-                if (!cr.scenario_code || !cr.master_data_type_id) {
+                if (!cr.scenario_code || !cr.master_data_type_master_data_type_id) {
                     return req.error(400, 'Scenario Code and Master Data Type are required');
                 }
 
-                // Fetch field values to determine strategy
-                const fieldValues = await db.read('mdm.portal.CRFieldValue', (q) =>
-                    q.where({ cr_id })
-                );
+                // Fetch field values to determine strategy. CRFieldValue.cr
+                // (Association to CRHeader) flattens to cr_cr_id, and its
+                // field association flattens to field_field_id — confirmed
+                // via `cds compile ... --to sql`. Also: db.read(entity, fn)
+                // with a callback calling q.where(...) inside is NOT valid
+                // here and throws a confusing "where not found in the
+                // elements of ..." error — the working form is
+                // db.read(entity).where(...), chained directly (see
+                // ValidateField/GetFieldsByMasterDataType above for the
+                // already-correct usage of this same pattern).
+                const fieldValues = await db.read('mdm.portal.CRFieldValue')
+                    .where({ cr_cr_id: cr_id });
 
                 // Call function to determine strategy
                 const strategyResult = await this.determineReleaseStrategy(
-                    cr.master_data_type_id,
+                    cr.master_data_type_master_data_type_id,
                     cr.scenario_code,
                     fieldValues.map((fv) => ({
-                        characteristic_id: fv.field_id,
+                        field_id: fv.field_field_id,
                         value: fv.new_value,
                     }))
                 );
@@ -195,11 +224,21 @@ class MDMPortalService extends cds.ApplicationService {
                     return req.error(400, 'No matching release strategy found');
                 }
 
-                // Update CR status
-                await db.update('mdm.portal.CRHeader', cr_id).set({
+                // Update CR status. CRHeader.strategy is an association to
+                // ReleaseStrategy, which has a COMPOSITE key (strategy_id +
+                // master_data_type) — there is no plain "strategy_id" column
+                // to set directly. Set both flattened key parts instead,
+                // using the CR's own master_data_type as the strategy's
+                // scope (a strategy is defined per master data type).
+                // NOTE: db.update(entity, scalarValue) only works when the
+                // entity's key is literally named "ID" — CRHeader's key is
+                // "cr_id", so an explicit .where() is required (same gotcha
+                // already flagged in DeleteChangeRequest above).
+                await db.update('mdm.portal.CRHeader').where({ cr_id }).set({
                     status: 'IN_APPROVAL',
                     submitted_at: new Date(),
-                    strategy_id: strategyResult.strategy_id,
+                    strategy_strategy_id: strategyResult.strategy_id,
+                    strategy_master_data_type_master_data_type_id: cr.master_data_type_master_data_type_id,
                 });
 
                 // Create release strategy snapshot
@@ -207,6 +246,19 @@ class MDMPortalService extends cds.ApplicationService {
                     cr_id,
                     strategyResult.strategy_id
                 );
+
+                // Notify SAP Build Process Automation so the first stage's
+                // approver(s) get a task in their Inbox — a stage can be
+                // more than one step if they're marked Parallel. This does
+                // NOT replace the CRReleaseStep tracking above —
+                // CRReleaseStep/CRHeader.status remain the source of truth
+                // for the Fiori UI. If any of this fails, don't block the
+                // CR submission; _triggerApprovalWorkflow logs and swallows
+                // its own errors per step.
+                const aStages = await this._computeApprovalStages(cr_id);
+                if (aStages.length > 0) {
+                    await this._triggerStage(cr_id, strategyResult.strategy_id, aStages[0], req.user.id);
+                }
 
                 // Audit log
                 await this.createAuditLog('CR_HEADER', cr_id, 'SUBMIT', req.user.id);
@@ -227,162 +279,111 @@ class MDMPortalService extends cds.ApplicationService {
          */
         this.on('approveReleaseStep', async (req) => {
             const { cr_id, step_number, comment, action } = req.data;
-            const db = cds.db;
-
             try {
-                // Fetch CR Release Strategy
-                const crReleaseStrat = await db.read(
-                    'mdm.portal.CRReleaseStrategy',
-                    cr_id
-                );
-
-                if (!crReleaseStrat) {
-                    return req.error(404, `No release strategy for CR ${cr_id}`);
-                }
-
-                // Fetch the step
-                const step = await db.read('mdm.portal.CRReleaseStep', (q) =>
-                    q.where({ cr_id, step_number })
-                );
-
-                if (!step) {
-                    return req.error(404, `Step ${step_number} not found`);
-                }
-
-                const validActions = ['APPROVE', 'REJECT', 'SEND_BACK'];
-                if (!validActions.includes(action)) {
-                    return req.error(400, `Invalid action: ${action}`);
-                }
-
-                // Update step
-                await db.update('mdm.portal.CRReleaseStep').set({
-                    status:
-                        action === 'APPROVE'
-                            ? 'APPROVED'
-                            : action === 'REJECT'
-                                ? 'REJECTED'
-                                : 'SENT_BACK',
-                    acted_by: req.user.id,
-                    acted_at: new Date(),
-                    comment,
-                });
-
-                // Record decision
-                await db.run(
-                    INSERT.into('mdm.portal.CRApprovalDecision').entries([
-                        {
-                            decision_id: uuid(),
-                            cr_id,
-                            step_number,
-                            sequence_within_step: 1,
-                            release_code_id: step.release_code_id,
-                            action,
-                            acted_by: req.user.id,
-                            acted_at: new Date(),
-                            comment,
-                        },
-                    ])
-                );
-
-                // Update CR status based on action
-                if (action === 'REJECT') {
-                    await db.update('mdm.portal.CRHeader', cr_id).set({
-                        status: 'REJECTED',
-                    });
-                } else if (action === 'SEND_BACK') {
-                    await db.update('mdm.portal.CRHeader', cr_id).set({
-                        status: 'SENT_BACK',
-                    });
-                } else if (action === 'APPROVE') {
-                    // Check if all steps are approved
-                    const remainingSteps = await db.read(
-                        'mdm.portal.CRReleaseStep',
-                        (q) =>
-                            q.where({
-                                cr_id,
-                                status: { '!=': 'APPROVED' },
-                            })
-                    );
-
-                    if (remainingSteps.length === 0) {
-                        await db.update('mdm.portal.CRHeader', cr_id).set({
-                            status: 'APPROVED',
-                        });
-                    }
-                }
-
-                // Audit log
-                await this.createAuditLog(
-                    'CR_RELEASE_STEP',
-                    `${cr_id}#${step_number}`,
-                    action,
-                    req.user.id
-                );
-
+                const result = await this._applyStepDecision(cr_id, step_number, action, comment, req.user.id);
                 return {
-                    success: true,
-                    message: `Step ${step_number} ${action.toLowerCase()}ed`,
+                    success: result.success,
+                    message: result.message,
                     next_step: step_number + 1,
+                    fullyApproved: result.fullyApproved,
+                    postingAttempted: result.postingAttempted,
+                    postingSuccess: result.postingSuccess,
+                    postingMessage: result.postingMessage,
+                    postedObjectNo: result.postedObjectNo,
                 };
             } catch (error) {
                 console.error('approveReleaseStep error:', error);
-                return req.error(500, `Failed to approve step: ${error.message}`);
+                return req.error(error.status || 500, error.status === 400 ? error.message : `Failed to approve step: ${error.message}`);
+            }
+        });
+
+        // BPA-facing callback — called by a Connector/Service step added
+        // to the CR_Approval process's Approve and Reject branches, so
+        // that a decision made in BPA's Inbox actually updates this app's
+        // own CRReleaseStep/CRHeader state, and (via _applyStepDecision)
+        // automatically triggers the next stage's approver(s) on approval.
+        // Shares its core logic with approveReleaseStep — see
+        // _applyStepDecision above.
+        //
+        // This action is marked `@(requires: 'any')` in mdm-service.cds —
+        // deliberately public at the XSUAA layer, because BPA's Connector
+        // step is a technical caller, not a logged-in user, and reliably
+        // getting a client-credentials token to carry a custom app scope
+        // is its own significant setup (see chat for the two paths). The
+        // shared-secret header below is the actual protection for this one
+        // endpoint instead.
+        this.on('recordApprovalDecision', async (req) => {
+            // Only enforced once BPA_CALLBACK_SECRET is actually set (e.g.
+            // via `cf set-env mdm-portal-srv BPA_CALLBACK_SECRET ...` in
+            // production) — skipped when unset so local `cds watch` keeps
+            // working without extra setup. Configure the SAME value as a
+            // custom header on BPA's Destination for this callback.
+            const sExpectedSecret = process.env.BPA_CALLBACK_SECRET;
+            if (sExpectedSecret) {
+                const sProvidedSecret = req.http && req.http.req && req.http.req.headers
+                    && req.http.req.headers['x-bpa-callback-secret'];
+                if (sProvidedSecret !== sExpectedSecret) {
+                    console.error('[recordApprovalDecision] Rejected — missing or wrong x-bpa-callback-secret header');
+                    return req.error(401, 'Unauthorized');
+                }
+            } else {
+                console.warn('[recordApprovalDecision] BPA_CALLBACK_SECRET is not set — accepting calls unauthenticated. Set this before going to production.');
+            }
+
+            const { cr_id, step_number, decision, comment, actor } = req.data;
+            try {
+                const result = await this._applyStepDecision(
+                    cr_id, step_number, decision, comment || '', actor || 'BPA'
+                );
+                return result;
+            } catch (error) {
+                console.error('recordApprovalDecision error:', error);
+                return req.error(error.status || 500, error.status === 400 ? error.message : `Failed to record approval decision: ${error.message}`);
             }
         });
 
         /**
-         * Post an approved change request to SAP
+         * Post an approved change request to SAP.
+         *
+         * Posting normally happens automatically as soon as the last
+         * approval is recorded (see _applyStepDecision). This action is the
+         * manual retry for a CR whose automatic posting failed, or one that
+         * was approved before automatic posting existed.
          */
         this.on('postChangeRequest', async (req) => {
             const { cr_id } = req.data;
-            const db = cds.db;
 
-            try {
-                const cr = await SELECT.one.from('mdm.portal.CRHeader').where({ cr_id: cr_id });
+            const cr = await SELECT.one.from('mdm.portal.CRHeader').where({ cr_id: cr_id });
 
-                if (!cr) {
-                    return req.error(404, `CR ${cr_id} not found`);
-                }
-
-                if (cr.status !== 'APPROVED') {
-                    return req.error(
-                        400,
-                        `Cannot post CR in ${cr.status} status. Must be APPROVED.`
-                    );
-                }
-
-                // TODO: Call SAP RFC / API to post the change request
-                const postedObjectNo = await this.postToSAP(cr);
-
-                if (!postedObjectNo) {
-                    return req.error(500, 'Failed to post to SAP');
-                }
-
-                // Update CR
-                await db.update('mdm.portal.CRHeader', cr_id).set({
-                    status: 'POSTED',
-                    posted_object_no: postedObjectNo,
-                    posted_at: new Date(),
-                });
-
-                // Audit log
-                await this.createAuditLog('CR_HEADER', cr_id, 'POST', req.user.id);
-
-                return {
-                    success: true,
-                    message: `Change Request posted successfully`,
-                    posted_object_no: postedObjectNo,
-                };
-            } catch (error) {
-                console.error('postChangeRequest error:', error);
-
-                // Update CR status to POSTING_FAILED
-                await db
-                    .update('mdm.portal.CRHeader', cr_id)
-                    .set({ status: 'POSTING_FAILED' });
-
-                return req.error(500, `Failed to post CR: ${error.message}`);
+            if (!cr) {
+                return req.error(404, `CR ${cr_id} not found`);
             }
+
+            if (cr.status !== 'APPROVED' && cr.status !== 'POSTING_FAILED') {
+                return req.error(
+                    400,
+                    `Cannot post CR in ${cr.status} status. Must be APPROVED or POSTING_FAILED.`
+                );
+            }
+
+            if (cr.request_type !== 'CREATE' && !cr.reference_object_no) {
+                return req.error(
+                    400,
+                    `CR ${cr_id} is a ${cr.request_type} request but has no Business Partner number (reference_object_no).`
+                );
+            }
+
+            // A failed posting is reported through success=false rather than
+            // req.error(): req.error() rolls back this request's transaction,
+            // which would also undo the POSTING_FAILED status and the
+            // requester notification _postApprovedCr has just written.
+            const oResult = await this._postApprovedCr(cr_id, req.user.id);
+
+            return {
+                success: oResult.success,
+                message: oResult.message,
+                posted_object_no: oResult.posted_object_no || null,
+            };
         });
 
         this.on('ValidateField', async (req) => {
@@ -610,17 +611,156 @@ class MDMPortalService extends cds.ApplicationService {
         //  HELPER FUNCTIONS
         // =====================================================================
 
+        // Evaluates one ReleaseStrategyValue condition row against one of
+        // the CR's actual submitted values for that characteristic's field.
+        // sDataType comes from StrategyCharacteristic.data_type (STRING or
+        // INTEGER) so BETWEEN compares numerically when appropriate rather
+        // than lexicographically (e.g. "9" vs "10").
+        this._evaluateStrategyCondition = function (oCondition, sCrValue, sDataType) {
+            const bNumeric = sDataType === 'INTEGER';
+            const norm = (v) => bNumeric ? Number(v) : String(v);
+
+            const sVal = norm(sCrValue);
+            const sFrom = norm(oCondition.value_from);
+            const sTo = norm(oCondition.value_to);
+
+            switch (oCondition.operator) {
+                case 'EQ': return sVal === sFrom;
+                case 'NE': return sVal !== sFrom;
+                case 'BETWEEN': return sVal >= sFrom && sVal <= sTo;
+                // IN has no dedicated list column in the schema — treat
+                // value_from as a comma-separated list as a reasonable
+                // interpretation until confirmed otherwise.
+                case 'IN': return String(oCondition.value_from || '')
+                    .split(',').map(s => s.trim()).includes(String(sCrValue));
+                // ANY = "don't care" — this condition row always matches,
+                // acting as a wildcard within its OR group.
+                case 'ANY': return true;
+                default: return false;
+            }
+        };
+
+        // Determines the release strategy for a submitted request by
+        // matching its field values against each active strategy's
+        // ReleaseStrategyValue conditions — per the design: rows sharing a
+        // characteristic are OR'd together, different characteristics are
+        // AND'd. Strategies are tried in priority order (lowest first); the
+        // first one whose full condition set the CR satisfies wins. A
+        // strategy with NO condition rows at all (the "Fallback" pattern in
+        // the seed data) matches unconditionally.
         this.determineReleaseStrategy = async function (
             masterDataTypeId,
             scenarioCode,
             values
         ) {
-            // TODO: Implement logic to find matching strategy
-            // based on master data type, scenario, and field values
+            const strategies = await SELECT.from('mdm.portal.ReleaseStrategy')
+                .where({ master_data_type_master_data_type_id: masterDataTypeId, active: true })
+                .orderBy('priority');
+
+            if (!strategies.length) {
+                return null;
+            }
+
+            // Group the CR's own submitted values by field_id. A field can
+            // have more than one value if the BP is being extended to
+            // multiple instances at once (e.g. two sales orgs in the same
+            // request) — keep every distinct value, not just one.
+            const oCrValuesByField = {};
+            (values || []).forEach((v) => {
+                const sFieldId = v.field_id;
+                if (!sFieldId || v.value === undefined || v.value === null || v.value === '') { return; }
+                if (!oCrValuesByField[sFieldId]) { oCrValuesByField[sFieldId] = new Set(); }
+                oCrValuesByField[sFieldId].add(String(v.value));
+            });
+
+            for (const oStrategy of strategies) {
+                const aConditions = await SELECT.from('mdm.portal.ReleaseStrategyValue')
+                    .where({
+                        strategy_strategy_id: oStrategy.strategy_id,
+                        strategy_master_data_type_master_data_type_id: oStrategy.master_data_type_master_data_type_id
+                    });
+
+                if (!aConditions.length) {
+                    // No conditions defined — unconditional match (Fallback),
+                    // but only a REAL match if it actually has steps. A
+                    // fallback strategy with zero ReleaseStrategyStep rows
+                    // is a placeholder, not a usable approval chain — fall
+                    // through and keep evaluating remaining strategies
+                    // instead of silently matching to something that can
+                    // never notify an approver.
+                    const oResult = await this._finalizeStrategyMatch(oStrategy);
+                    if (oResult) { return oResult; }
+                    continue;
+                }
+
+                // Group condition rows by characteristic (OR within a group).
+                const oByCharacteristic = {};
+                aConditions.forEach((c) => {
+                    const sKey = c.characteristic_characteristic_id;
+                    if (!oByCharacteristic[sKey]) { oByCharacteristic[sKey] = []; }
+                    oByCharacteristic[sKey].push(c);
+                });
+
+                let bStrategyMatches = true;
+                for (const sCharacteristicId of Object.keys(oByCharacteristic)) {
+                    const oChar = await SELECT.one.from('mdm.portal.StrategyCharacteristic')
+                        .where({ characteristic_id: sCharacteristicId, master_data_type_master_data_type_id: masterDataTypeId });
+
+                    // Characteristic no longer exists/active — treat as
+                    // unsatisfiable rather than silently skipping it.
+                    if (!oChar) { bStrategyMatches = false; break; }
+
+                    const oCrValues = oCrValuesByField[oChar.field_field_id] || new Set();
+
+                    const bCharacteristicSatisfied = oByCharacteristic[sCharacteristicId].some((oCond) =>
+                        Array.from(oCrValues).some((sCrVal) =>
+                            this._evaluateStrategyCondition(oCond, sCrVal, oChar.data_type)
+                        )
+                    );
+
+                    if (!bCharacteristicSatisfied) {
+                        bStrategyMatches = false;
+                        break; // AND across characteristics — one miss disqualifies this strategy
+                    }
+                }
+
+                if (bStrategyMatches) {
+                    const oResult = await this._finalizeStrategyMatch(oStrategy);
+                    if (oResult) { return oResult; }
+                    // Matched on conditions but has zero steps configured —
+                    // same reasoning as the unconditional branch above:
+                    // don't treat it as usable, keep looking.
+                }
+            }
+
+            // Nothing matched, or every candidate that matched had zero
+            // approval steps configured — either way there is no usable
+            // strategy for this CR. The caller (submitChangeRequest) turns
+            // this into a clear 400 error instead of letting the CR move to
+            // IN_APPROVAL with no approver ever notified.
+            return null;
+        };
+
+        this._finalizeStrategyMatch = async function (oStrategy) {
+            const steps = await SELECT.from('mdm.portal.ReleaseStrategyStep')
+                .where({
+                    strategy_strategy_id: oStrategy.strategy_id,
+                    strategy_master_data_type_master_data_type_id: oStrategy.master_data_type_master_data_type_id
+                });
+
+            if (!steps.length) {
+                console.error(
+                    `[workflow] Release strategy ${oStrategy.strategy_id} matched this CR but has ZERO steps ` +
+                    `configured in ReleaseStrategyStep — treating it as not usable. Add at least one step to ` +
+                    `this strategy in Release Strategies config, or fix the underlying data gap.`
+                );
+                return null;
+            }
+
             return {
-                strategy_id: 'STRAT-001',
-                steps_count: 2,
-                estimated_duration_hours: 24,
+                strategy_id: oStrategy.strategy_id,
+                steps_count: steps.length,
+                estimated_duration_hours: null // not computed yet — would need to sum each step's release code SLA
             };
         };
 
@@ -630,12 +770,33 @@ class MDMPortalService extends cds.ApplicationService {
 
             if (!strategy) return;
 
-            // Create CRReleaseStrategy record
+            const sMdt = strategy.master_data_type_master_data_type_id;
+
+            // A resubmitted CR (e.g. corrected after a failed S/4HANA
+            // posting) already has a snapshot from its previous approval
+            // round. CRReleaseStrategy is keyed by the CR alone, so the
+            // INSERT below would hit a duplicate key — and the old steps
+            // are all APPROVED, which would skip the new round entirely.
+            // Drop the old snapshot; the previous round's decisions stay
+            // in CRApprovalDecision as history.
+            await db.run(DELETE.from('mdm.portal.CRReleaseStep').where({ cr_cr_cr_id: crId }));
+            await db.run(DELETE.from('mdm.portal.CRReleaseStrategy').where({ cr_cr_id: crId }));
+
+            // Column names below are the ACTUAL flattened foreign keys
+            // generated from the CDS associations (confirmed via
+            // `cds compile db/data-model.cds --to sql --dialect sqlite`) —
+            // NOT the plain "cr_id" / "strategy_id" used here previously,
+            // which don't exist as real columns:
+            //   CRReleaseStrategy.cr        (Association to CRHeader)        -> cr_cr_id
+            //   CRReleaseStrategy.strategy  (Association to ReleaseStrategy,
+            //                                 composite key) -> strategy_strategy_id
+            //                                 + strategy_master_data_type_master_data_type_id
             await db.run(
                 INSERT.into('mdm.portal.CRReleaseStrategy').entries([
                     {
-                        cr_id: crId,
-                        strategy_id: strategyId,
+                        cr_cr_id: crId,
+                        strategy_strategy_id: strategyId,
+                        strategy_master_data_type_master_data_type_id: sMdt,
                         determined_at: new Date(),
                         overall_status: 'IN_PROGRESS',
                         current_step: 1,
@@ -643,19 +804,31 @@ class MDMPortalService extends cds.ApplicationService {
                 ])
             );
 
-            // Create steps
-            const steps = await db.read('mdm.portal.ReleaseStrategyStep', (q) =>
-                q.where({ strategy_id: strategyId })
-            );
+            // ReleaseStrategyStep.strategy is the same composite association,
+            // so both key parts are needed in the filter too. db.read(entity, fn)
+            // with a callback isn't valid here (same issue fixed in
+            // submitChangeRequest/approveReleaseStep) — chain .where() on
+            // the return value instead.
+            const steps = await db.read('mdm.portal.ReleaseStrategyStep')
+                .where({
+                    strategy_strategy_id: strategyId,
+                    strategy_master_data_type_master_data_type_id: sMdt
+                });
 
             for (const step of steps) {
+                // CRReleaseStep.cr (Association to CRReleaseStrategy, whose
+                // own key "cr" is itself an association to CRHeader.cr_id)
+                // flattens two levels deep to cr_cr_cr_id. The step's own
+                // release_code association flattens to
+                // release_code_release_code_id, not "release_code_id".
                 await db.run(
                     INSERT.into('mdm.portal.CRReleaseStep').entries([
                         {
-                            cr_id: crId,
+                            cr_cr_cr_id: crId,
                             step_number: step.step_number,
                             sequence_within_step: 1,
-                            release_code_id: step.release_code_id,
+                            release_code_release_code_id: step.release_code_release_code_id,
+                            parallel: step.parallel || false,
                             status: 'PENDING',
                         },
                     ])
@@ -663,11 +836,501 @@ class MDMPortalService extends cds.ApplicationService {
             }
         };
 
-        this.postToSAP = async function (cr) {
-            // TODO: Implement SAP posting logic
-            // - Call RFC or REST API
-            // - Handle errors
-            return `BP-${Date.now()}`;
+        // Which integration-service.js function posts each request type,
+        // and how its outcome is worded in notifications.
+        const S4_POSTING = {
+            CREATE: { post: integration.createBusinessPartner,          done: 'created',             doing: 'creating' },
+            CHANGE: { post: integration.updateBusinessPartner,          done: 'updated',             doing: 'updating' },
+            EXTEND: { post: integration.updateBusinessPartner,          done: 'extended',            doing: 'extending' },
+            DELETE: { post: integration.markBusinessPartnerForDeletion, done: 'marked for deletion', doing: 'marking for deletion' }
+        };
+
+        // Posts one fully approved CR to S/4HANA and writes the outcome
+        // back to the CR: POSTED + the BP number on success (the new number
+        // for CREATE, the CR's reference_object_no otherwise),
+        // POSTING_FAILED on failure, with an IN_APP notification to the
+        // requester either way. Called automatically from
+        // _applyStepDecision the moment the last approval is recorded, and
+        // from postChangeRequest as the manual retry.
+        //
+        // Never throws — same philosophy as _triggerApprovalWorkflow: by
+        // the time this runs the approval decision is already recorded, and
+        // an S/4 outage must not roll that back. A failed posting stays
+        // visible as POSTING_FAILED and can be retried.
+        this._postApprovedCr = async function (crId, actorId) {
+            const db = cds.db;
+            let cr;
+            let oPosted;
+            let oPosting = S4_POSTING.CREATE;
+
+            try {
+                cr = await SELECT.one.from('mdm.portal.CRHeader').where({ cr_id: crId });
+                if (!cr) {
+                    return { success: false, message: `CR ${crId} not found` };
+                }
+                if (cr.status === 'POSTED' || cr.posted_object_no) {
+                    // Already posted — never send the same request twice
+                    // (for CREATE that would be a duplicate BP).
+                    return {
+                        success: true,
+                        message: `Change Request ${crId} was already posted for Business Partner ${cr.posted_object_no}`,
+                        posted_object_no: cr.posted_object_no
+                    };
+                }
+                if (cr.status !== 'APPROVED' && cr.status !== 'POSTING_FAILED') {
+                    return { success: false, message: `CR ${crId} is ${cr.status} — only an approved request can be posted` };
+                }
+                oPosting = S4_POSTING[cr.request_type];
+                if (!oPosting) {
+                    console.log(`[s4] CR ${crId} has request type ${cr.request_type}, which has no S/4HANA posting — left APPROVED`);
+                    return { success: false, message: `Request type ${cr.request_type} cannot be posted to S/4HANA` };
+                }
+
+                oPosted = await oPosting.post(cr);
+            } catch (error) {
+                const sReason = integration.extractS4Error(error);
+                console.error(`[s4] Posting CR ${crId} to S/4HANA failed:`, sReason);
+
+                try {
+                    await db.update('mdm.portal.CRHeader').where({ cr_id: crId }).set({
+                        status: 'POSTING_FAILED',
+                        posting_error: String(sReason).slice(0, 5000)
+                    });
+                    await this.createAuditLog('CR_HEADER', crId, 'POST', actorId, null,
+                        { status: 'POSTING_FAILED', error: sReason });
+                    if (cr && cr.requester) {
+                        await db.run(
+                            INSERT.into('mdm.portal.Notification').entries([{
+                                notification_id: uuid(),
+                                cr_cr_id: crId,
+                                event_type: 'POSTING_FAILED',
+                                recipient: cr.requester,
+                                channel: 'IN_APP',
+                                subject: `Change Request ${crId} could not be posted to S/4HANA`,
+                                body: `Your change request ${crId} was approved, but ${oPosting.doing} the Business Partner in S/4HANA failed: ${sReason}`,
+                                status: 'SENT',
+                                sent_at: new Date()
+                            }])
+                        );
+                    }
+                } catch (statusError) {
+                    console.error(`[s4] Failed to record POSTING_FAILED for CR ${crId}:`, statusError.message);
+                }
+
+                return { success: false, message: `Failed to post CR to S/4HANA: ${sReason}` };
+            }
+
+            // S/4 has accepted the request — from here on nothing may turn
+            // this into a "failed" posting, or a retry of a CREATE would
+            // create a duplicate BP.
+            const sBpNumber = oPosted.bpNumber;
+            try {
+                // CRHeader's key is "cr_id", not the default "ID" that
+                // db.update(entity, scalarValue) assumes, so an explicit
+                // .where() is required.
+                await db.update('mdm.portal.CRHeader').where({ cr_id: crId }).set({
+                    status: 'POSTED',
+                    posted_object_no: sBpNumber,
+                    posted_at: new Date(),
+                    posting_error: null
+                });
+            } catch (updateError) {
+                console.error(
+                    `[s4] Business Partner ${sBpNumber} WAS ${oPosting.done} in S/4HANA for CR ${crId}, but writing ` +
+                    'that back to the CR failed — set status/posted_object_no manually, do NOT re-post:',
+                    updateError.message
+                );
+                return {
+                    success: false,
+                    message: `Business Partner ${sBpNumber} was ${oPosting.done} in S/4HANA, but CR ${crId} could not be updated: ${updateError.message}`,
+                    posted_object_no: sBpNumber
+                };
+            }
+
+            try {
+                await this.createAuditLog('CR_HEADER', crId, 'POST', actorId, null, {
+                    status: 'POSTED',
+                    posted_object_no: sBpNumber,
+                    changes: oPosted.changes,
+                    warnings: oPosted.warnings
+                });
+                if (cr.requester) {
+                    await db.run(
+                        INSERT.into('mdm.portal.Notification').entries([{
+                            notification_id: uuid(),
+                            cr_cr_id: crId,
+                            event_type: 'POSTED',
+                            recipient: cr.requester,
+                            channel: 'IN_APP',
+                            subject: `Change Request ${crId} posted — Business Partner ${sBpNumber}`,
+                            body: `Your change request ${crId} was posted to S/4HANA. Business Partner ${sBpNumber} has been ${oPosting.done}.` +
+                                (oPosted.warnings.length ? ` Notes: ${oPosted.warnings.join(' ')}` : ''),
+                            status: 'SENT',
+                            sent_at: new Date()
+                        }])
+                    );
+                }
+            } catch (notifyError) {
+                console.error(`[notify] Failed to write POSTED audit/notification for CR ${crId}:`, notifyError.message);
+            }
+
+            return {
+                success: true,
+                message: `Change Request ${crId} posted — Business Partner ${sBpNumber} ${oPosting.done}`,
+                posted_object_no: sBpNumber
+            };
+        };
+
+        // Groups a CR's CRReleaseStep rows into "stages" — the SAME
+        // grouping algorithm as the "Resulting Approval Flow" diagram in
+        // ReleaseStrategyDetail.controller.js: a step marked Sequential
+        // always starts a new stage; a step marked Parallel joins whichever
+        // stage came immediately before it. Steps within one stage are
+        // notified/act simultaneously; stages run one after another.
+        this._computeApprovalStages = async function (crId) {
+            const steps = await SELECT.from('mdm.portal.CRReleaseStep')
+                .where({ cr_cr_cr_id: crId })
+                .orderBy('step_number');
+
+            const aStages = [];
+            steps.forEach((step) => {
+                if (step.parallel && aStages.length > 0) {
+                    aStages[aStages.length - 1].push(step);
+                } else {
+                    aStages.push([step]);
+                }
+            });
+            return aStages;
+        };
+
+        // Looks up the real approver for ONE specific release step, via
+        // ReleaseCodeUser (the users/groups actively assigned to that
+        // step's release code). Falls back to fallbackId if no active
+        // approver exists. If a release code has multiple active users
+        // assigned, this just takes the first one — a real design might
+        // notify all of them, or define a single "primary" approver concept.
+        this._lookupApproverForStep = async function (step, fallbackId) {
+            try {
+                if (!step || !step.release_code_release_code_id) { return fallbackId; }
+
+                const approver = await SELECT.one.from('mdm.portal.ReleaseCodeUser')
+                    .where({
+                        release_code_release_code_id: step.release_code_release_code_id,
+                        active: true
+                    });
+
+                return approver ? approver.user_id : fallbackId;
+            } catch (e) {
+                console.error(`[workflow] Approver lookup failed for step ${step && step.step_number}, falling back:`, e.message);
+                return fallbackId;
+            }
+        };
+
+        // Convenience used at CR-submission time — looks up the approver
+        // for the CR's very first step. Covers SaveBPChangeRequest's submit
+        // path if ever called before any CRReleaseStep rows exist yet
+        // (falls back to fallbackId).
+        this._lookupApproverForCr = async function (crId, fallbackId) {
+            const step = await SELECT.one.from('mdm.portal.CRReleaseStep')
+                .where({ cr_cr_cr_id: crId })
+                .orderBy('step_number');
+            return this._lookupApproverForStep(step, fallbackId);
+        };
+
+        // Starts ONE workflow instance in SAP Build Process Automation for
+        // ONE specific step's approver. Never throws — a failure here (e.g.
+        // the workflow definition isn't published, or destination/
+        // credentials are wrong) must never block CR submission or a later
+        // approval decision; CRReleaseStep/CRHeader.status remain the
+        // actual source of truth for this app's own approval state
+        // regardless of whether BPA managed to notify anyone.
+        //
+        // The definitionId below is BPA's own generated ID for the
+        // "CR_Approval" process (confirmed via the workflow-definitions
+        // API) — NOT a name you choose yourself. It's tied to this specific
+        // BTP tenant/project (us10.mdm-portal-nd2mtjke.mdmportalapproval),
+        // so it WILL need updating if this project is ever redeployed to a
+        // different subaccount, or released as a new major version.
+        //
+        // IMPORTANT: this sends a "step_number" context field that does
+        // NOT exist yet in the BPA workflow's Context type — it needs to be
+        // added in BPA Studio (Trigger node → Outputs/Context, same way
+        // Strategy_id/approverEmail were added) before the callback step
+        // (still to be built in BPA) can read it back.
+        this._triggerApprovalWorkflow = async function (crId, stepNumber, strategyId, approverEmail) {
+            // In-app notification for the approver — written independently
+            // of the BPA call below (own try/catch) so a temporarily broken
+            // destination/BPA definition still leaves a visible, queryable
+            // record that this step is now theirs to act on.
+            try {
+                await cds.db.run(
+                    INSERT.into('mdm.portal.Notification').entries([{
+                        notification_id: uuid(),
+                        cr_cr_id: crId,
+                        event_type: 'ASSIGNED',
+                        recipient: approverEmail,
+                        channel: 'IN_APP',
+                        subject: `Change Request ${crId} — step ${stepNumber} needs your approval`,
+                        body: `You've been assigned to review step ${stepNumber} of change request ${crId}.`,
+                        status: 'SENT',
+                        sent_at: new Date()
+                    }])
+                );
+            } catch (notifyError) {
+                console.error(
+                    `[notify] Failed to write ASSIGNED notification for CR ${crId} step ${stepNumber}:`,
+                    notifyError.message
+                );
+            }
+
+
+            try {
+                await this.workflow.send({
+                    method: 'POST',
+                    path: '/public/workflow/rest/v1/workflow-instances',
+                    data: {
+                        definitionId: 'us10.mdm-portal-nd2mtjke.mdmportalapproval.cR_Approval',
+                        context: {
+                            cr_id: crId,
+                            step_number: stepNumber,
+                            Strategy_id: strategyId,
+                            approverEmail: approverEmail
+                        }
+                    }
+                });
+                console.log(`[workflow] Started BPA workflow instance for CR ${crId}, step ${stepNumber} (approver: ${approverEmail})`);
+            } catch (workflowError) {
+                console.error(
+                    `[workflow] Failed to start BPA workflow for ${crId} step ${stepNumber}:`,
+                    workflowError.message,
+                    workflowError.response?.status,
+                    workflowError.response?.data
+                );
+            }
+        };
+
+        // Triggers a workflow instance for EVERY step in one "stage" (a
+        // stage has more than one step when they're marked Parallel — e.g.
+        // SMG + FIN running together) — each gets notified simultaneously.
+        this._triggerStage = async function (crId, strategyId, stage, fallbackApproverId) {
+            for (const step of (stage || [])) {
+                const sApprover = await this._lookupApproverForStep(step, fallbackApproverId);
+                await this._triggerApprovalWorkflow(crId, step.step_number, strategyId, sApprover);
+            }
+        };
+
+        // Shared core for recording one approve/reject/send-back decision
+        // on a CR's release step — used by BOTH the manual approveReleaseStep
+        // action and the BPA-facing recordApprovalDecision callback, so the
+        // two stay consistent instead of duplicating logic that could drift
+        // apart. On APPROVE, if this step's whole STAGE is now fully
+        // approved, this also triggers the NEXT stage's workflow
+        // instance(s) — or marks the CR fully APPROVED if this was the
+        // last stage. This is the actual mechanism behind "approving
+        // notifies the next approver".
+        this._applyStepDecision = async function (crId, stepNumber, decision, comment, actorId) {
+            const db = cds.db;
+
+            const step = await SELECT.one.from('mdm.portal.CRReleaseStep')
+                .where({ cr_cr_cr_id: crId, step_number: stepNumber });
+
+            if (!step) {
+                throw new Error(`Step ${stepNumber} not found for CR ${crId}`);
+            }
+
+            const validDecisions = ['APPROVE', 'REJECT', 'SEND_BACK'];
+            if (!validDecisions.includes(decision)) {
+                throw new Error(`Invalid decision: ${decision}`);
+            }
+
+            // Final approval: run the SAP checks again (SAP data may have changed since
+            // the request was submitted). E / T stop the approval before anything is written.
+            if (decision === 'APPROVE') {
+                const aStagesPre = await this._computeApprovalStages(crId);
+                const iIdx = aStagesPre.findIndex(st => st.some(s => s.step_number === stepNumber));
+                if (iIdx >= 0 && iIdx === aStagesPre.length - 1) {
+                    const aOthers = await SELECT.from('mdm.portal.CRReleaseStep')
+                        .where({ cr_cr_cr_id: crId, step_number: { in: aStagesPre[iIdx].map(s => s.step_number) } });
+                    const bLast = aOthers.every(s => s.step_number === stepNumber || s.status === 'APPROVED');
+                    if (bLast) { await this._runSapChecksForCr(crId); }
+                }
+            }
+
+            await db.update('mdm.portal.CRReleaseStep')
+                .where({
+                    cr_cr_cr_id: crId,
+                    step_number: stepNumber,
+                    sequence_within_step: step.sequence_within_step
+                })
+                .set({
+                    status: decision === 'APPROVE' ? 'APPROVED' : decision === 'REJECT' ? 'REJECTED' : 'SENT_BACK',
+                    acted_by: actorId,
+                    acted_at: new Date(),
+                    comment
+                });
+
+            await db.run(
+                INSERT.into('mdm.portal.CRApprovalDecision').entries([{
+                    decision_id: uuid(),
+                    cr_cr_id: crId,
+                    step_number: stepNumber,
+                    sequence_within_step: step.sequence_within_step,
+                    release_code_release_code_id: step.release_code_release_code_id,
+                    action: decision,
+                    acted_by: actorId,
+                    acted_at: new Date(),
+                    comment
+                }])
+            );
+
+            let bTriggeredNextStage = false;
+            let bFullyApproved = false;
+
+            // NOTE: CRReleaseStrategy.overall_status / .current_step used to
+            // be written once at submit time (createReleaseStrategySnapshot)
+            // and never touched again here, which left them permanently
+            // stale ('IN_PROGRESS' / 1) no matter how far the actual
+            // approval progressed — CRReleaseStep.status and CRHeader.status
+            // were always the real source of truth. The UI has been fixed
+            // to derive everything from those instead of trusting this
+            // entity, but these updates keep CRReleaseStrategy itself
+            // honest too, for any other consumer (reports, future
+            // integrations, direct queries) that might read it.
+            if (decision === 'REJECT') {
+                await db.update('mdm.portal.CRHeader').where({ cr_id: crId }).set({ status: 'REJECTED' });
+                await db.update('mdm.portal.CRReleaseStrategy').where({ cr_cr_id: crId }).set({ overall_status: 'REJECTED' });
+            } else if (decision === 'SEND_BACK') {
+                await db.update('mdm.portal.CRHeader').where({ cr_id: crId }).set({ status: 'SENT_BACK' });
+                // overall_status intentionally left untouched: the
+                // OverallApprovalStatus enum (IN_PROGRESS/APPROVED/
+                // REJECTED/CANCELLED) has no SENT_BACK value — unlike a
+                // Reject, a Send Back isn't a final outcome, so leaving it
+                // at IN_PROGRESS (its existing value) is the closest
+                // accurate state rather than forcing it into one of the
+                // other three, which would misrepresent it as final.
+            } else if (decision === 'APPROVE') {
+                const aStages = await this._computeApprovalStages(crId);
+                const iCurrentStageIdx = aStages.findIndex((stage) =>
+                    stage.some((s) => s.step_number === stepNumber)
+                );
+                const aCurrentStage = iCurrentStageIdx >= 0 ? aStages[iCurrentStageIdx] : [];
+
+                // Re-read the current stage's steps fresh — the update
+                // above only changed the one we just acted on; the others
+                // (if this is a Parallel, multi-step stage) are whatever
+                // they already were.
+                const aCurrentStageFresh = aCurrentStage.length
+                    ? await SELECT.from('mdm.portal.CRReleaseStep')
+                        .where({ cr_cr_cr_id: crId, step_number: { in: aCurrentStage.map((s) => s.step_number) } })
+                    : [];
+
+                const bStageFullyApproved = aCurrentStageFresh.length > 0 &&
+                    aCurrentStageFresh.every((s) => s.status === 'APPROVED');
+
+                if (bStageFullyApproved) {
+                    const oNextStage = aStages[iCurrentStageIdx + 1];
+                    if (oNextStage) {
+                        const cr = await SELECT.one.from('mdm.portal.CRHeader').where({ cr_id: crId });
+                        await this._triggerStage(crId, cr ? cr.strategy_strategy_id : null, oNextStage, actorId);
+                        bTriggeredNextStage = true;
+                        // current_step tracks the lowest step_number in the
+                        // newly-active stage — same "stage anchor" convention
+                        // already used client-side (e.g. ApprovalDetail's
+                        // _iCurrentStageNumber = aCurrentStage[0].step_number).
+                        await db.update('mdm.portal.CRReleaseStrategy').where({ cr_cr_id: crId })
+                            .set({ current_step: oNextStage[0].step_number });
+                    } else {
+                        // No more stages — every step across the whole CR is approved.
+                        await db.update('mdm.portal.CRHeader').where({ cr_id: crId }).set({ status: 'APPROVED' });
+                        await db.update('mdm.portal.CRReleaseStrategy').where({ cr_cr_id: crId })
+                            .set({ overall_status: 'APPROVED' });
+                        bFullyApproved = true;
+                    }
+                }
+            }
+
+            await this._notifyRequesterOfDecision(crId, stepNumber, decision, comment, bFullyApproved);
+
+            await this.createAuditLog('CR_RELEASE_STEP', `${crId}#${stepNumber}`, decision, actorId);
+
+            // Last approval recorded — create / update / mark for deletion
+            // the Business Partner in S/4HANA straight away (depending on
+            // the request type) and write the BP number back to the CR.
+            // _postApprovedCr never throws, so an S/4 problem leaves the
+            // decision above intact and the CR in POSTING_FAILED (retry via
+            // postChangeRequest).
+            // The outcome goes back to the approver so the screen can tell
+            // them right away whether it was posted or failed.
+            let oPostResult = null;
+            if (bFullyApproved) {
+                oPostResult = await this._postApprovedCr(crId, actorId);
+            }
+
+            return {
+                success: true,
+                message: `Step ${stepNumber} ${decision.toLowerCase()}ed`,
+                nextStageTriggered: bTriggeredNextStage,
+                fullyApproved: bFullyApproved,
+                postingAttempted: !!oPostResult,
+                postingSuccess: oPostResult ? !!oPostResult.success : false,
+                postingMessage: oPostResult ? (oPostResult.message || '') : '',
+                postedObjectNo: oPostResult ? (oPostResult.posted_object_no || null) : null
+            };
+        };
+
+        // Writes an IN_APP Notification for the CR's requester every time
+        // ANY approver makes a decision on ANY of their steps — this is
+        // what "share the response with the creator of the request" means
+        // in the required flow: the requester hears about each individual
+        // step's outcome as it happens, not just the final approve/reject.
+        // Never throws — same philosophy as _triggerApprovalWorkflow: a
+        // notification failure must never roll back or block the decision
+        // that was already committed to CRReleaseStep/CRHeader above.
+        this._notifyRequesterOfDecision = async function (crId, stepNumber, decision, comment, bFullyApproved) {
+            try {
+                const cr = await SELECT.one.from('mdm.portal.CRHeader').where({ cr_id: crId });
+                if (!cr || !cr.requester) { return; }
+
+                const mEvent = { APPROVE: 'APPROVED', REJECT: 'REJECTED', SEND_BACK: 'SENT_BACK' };
+                const sEvent = mEvent[decision] || 'APPROVED';
+
+                var sSubject, sBody;
+                if (decision === 'REJECT') {
+                    sSubject = `Change Request ${crId} was rejected`;
+                    sBody = `Step ${stepNumber} of your change request ${crId} was rejected.` +
+                        (comment ? ` Comment: ${comment}` : '');
+                } else if (decision === 'SEND_BACK') {
+                    sSubject = `Change Request ${crId} was sent back`;
+                    sBody = `Step ${stepNumber} of your change request ${crId} was sent back for changes.` +
+                        (comment ? ` Comment: ${comment}` : '');
+                } else if (bFullyApproved) {
+                    sSubject = `Change Request ${crId} fully approved`;
+                    sBody = `Your change request ${crId} has been approved by all required approvers.`;
+                } else {
+                    sSubject = `Change Request ${crId} — step ${stepNumber} approved`;
+                    sBody = `Step ${stepNumber} of your change request ${crId} was approved and has moved to the next approver.` +
+                        (comment ? ` Comment: ${comment}` : '');
+                }
+
+                await cds.db.run(
+                    INSERT.into('mdm.portal.Notification').entries([{
+                        notification_id: uuid(),
+                        cr_cr_id: crId,
+                        event_type: sEvent,
+                        recipient: cr.requester,
+                        channel: 'IN_APP',
+                        subject: sSubject,
+                        body: sBody,
+                        status: 'SENT',
+                        sent_at: new Date()
+                    }])
+                );
+            } catch (notifyError) {
+                console.error(
+                    `[notify] Failed to notify requester for CR ${crId} step ${stepNumber}:`,
+                    notifyError.message
+                );
+            }
         };
 
         this.createAuditLog = async function (
@@ -682,14 +1345,14 @@ class MDMPortalService extends cds.ApplicationService {
             await db.run(
                 INSERT.into('mdm.portal.AuditLog').entries([
                     {
-                        audit_id    : uuid(),
-                        entity_name : entityName,
-                        entity_key  : entityKey,
+                        audit_id: uuid(),
+                        entity_name: entityName,
+                        entity_key: entityKey,
                         action,
                         actor,
-                        acted_at    : new Date(),
+                        acted_at: new Date(),
                         before_value: beforeValue ? JSON.stringify(beforeValue) : null,
-                        after_value : afterValue  ? JSON.stringify(afterValue)  : null
+                        after_value: afterValue ? JSON.stringify(afterValue) : null
                     },
                 ])
             );
@@ -707,16 +1370,216 @@ class MDMPortalService extends cds.ApplicationService {
         // =====================================================================
 
         const AUDIT_ENTITIES = [
-            { entity: 'FieldMasters',  name: 'FieldMaster',  key: 'field_id'         },
-            { entity: 'FieldGroups',   name: 'FieldGroup',   key: 'group_id'         },
-            { entity: 'BPCategories',  name: 'BPCategory',   key: 'category_id'      },
-            { entity: 'BPRoles',       name: 'BPRole',       key: 'role_id'          },
-            { entity: 'ReleaseCodes',  name: 'ReleaseCode',  key: 'release_code_id'  },
-            { entity: 'StrategyCharacteristics', name: 'StrategyCharacteristic',
-              key: ['characteristic_id', 'master_data_type_master_data_type_id'] },
-            { entity: 'ReleaseStrategies', name: 'ReleaseStrategy',
-              key: ['strategy_id', 'master_data_type_master_data_type_id'] },
+            { entity: 'FieldMasters', name: 'FieldMaster', key: 'field_id' },
+            { entity: 'FieldGroups', name: 'FieldGroup', key: 'group_id' },
+            { entity: 'BPCategories', name: 'BPCategory', key: 'category_id' },
+            { entity: 'BPRoles', name: 'BPRole', key: 'role_id' },
+            { entity: 'ReleaseCodes', name: 'ReleaseCode', key: 'release_code_id' },
+            { entity: 'ValueTables', name: 'ValueTable', key: 'value_table_id' },
+            {
+                entity: 'StrategyCharacteristics', name: 'StrategyCharacteristic',
+                key: ['characteristic_id', 'master_data_type_master_data_type_id']
+            },
+            {
+                entity: 'ReleaseStrategies', name: 'ReleaseStrategy',
+                key: ['strategy_id', 'master_data_type_master_data_type_id']
+            },
         ];
+
+        // ── Field Group change log: record field assignments ──────────────
+        // Assigning a field to a group is saved as a change to the FIELD
+        // (its main_group / sub_group), so it only reached the Field Master log.
+        // Write a matching entry into the Field Group's own log as well.
+        const FG_LEVELS = [
+            ['main_group_group_id', 'Main Group'],
+            ['sub_group_group_id',  'Sub Group']
+        ];
+        const logGroupAssignments = async (before, after, actor) => {
+            const sField = (after && after.field_id) || (before && before.field_id);
+            if (!sField) { return; }
+            for (const [col, level] of FG_LEVELS) {
+                const was = before ? before[col] : null;
+                const now = after ? after[col] : null;
+                if ((was || null) === (now || null)) { continue; }
+                if (was) {
+                    await this.createAuditLog('FieldGroup', was, 'UPDATE', actor,
+                        { field_removed: sField, level }, null);
+                }
+                if (now) {
+                    await this.createAuditLog('FieldGroup', now, 'UPDATE', actor,
+                        null, { field_assigned: sField, level });
+                }
+            }
+        };
+        this.after('CREATE', 'FieldMasters', async (data, req) => {
+            try {
+                const o = Array.isArray(data) ? data[0] : data;
+                if (!o || !o.field_id) { return; }
+                const aRow = await cds.db.read('mdm.portal.FieldMaster')
+                    .where({ field_id: o.field_id });
+                await logGroupAssignments(null, aRow && aRow[0], req.user?.id || 'system');
+            } catch (e) { console.error('[audit] field-group assignment (create):', e.message); }
+        });
+        this.after('UPDATE', 'FieldMasters', async (data, req) => {
+            try {
+                const o = Array.isArray(data) ? data[0] : data;
+                const sFieldId = (o && o.field_id) || req._auditKey;
+                if (!sFieldId) { return; }
+                const aRow = await cds.db.read('mdm.portal.FieldMaster').where({ field_id: sFieldId });
+                await logGroupAssignments(req._auditBefore || null, aRow && aRow[0], req.user?.id || 'system');
+            } catch (e) { console.error('[audit] field-group assignment (update):', e.message); }
+        });
+
+        // ── Field Master change log: record BP role assignments (Usage tab) ──
+        // Assigning a field to a BP role / removing / changing it is saved on the
+        // role-field link, not on the field itself, so it never reached the
+        // field's Change Log. Write a matching entry under the field.
+        const roleLinkKey = (req, o) => {
+            const p0 = req.params && req.params[0]; console.log('DBG del', JSON.stringify(req.data), JSON.stringify(req.params), JSON.stringify(req.query));
+            const src = (p0 && typeof p0 === 'object') ? p0 : {};
+            return {
+                role_role_id: (o && o.role_role_id) || src.role_role_id || (req.data && req.data.role_role_id),
+                field_field_id: (o && o.field_field_id) || src.field_field_id || (req.data && req.data.field_field_id)
+            };
+        };
+        const roleLinkRead = async (k) => {
+            if (!k.role_role_id || !k.field_field_id) { return null; }
+            const a = await cds.db.read('mdm.portal.BPRoleField').where(k);
+            return a && a[0] ? a[0] : null;
+        };
+        // keys carry the role, so an edit still says which role it was about
+        const roleLinkText = (r) => ({
+            [`${r.role_role_id} field_status`]: r.field_status,
+            [`${r.role_role_id} sequence`]: r.sequence
+        });
+        this.after('CREATE', 'BPRoleFields', async (data, req) => {
+            try {
+                const o = Array.isArray(data) ? data[0] : data;
+                const row = await roleLinkRead(roleLinkKey(req, o));
+                if (!row) { return; }
+                await this.createAuditLog('FieldMaster', row.field_field_id, 'UPDATE',
+                    req.user?.id || 'system', null, { role_assigned: row.role_role_id, field_status: row.field_status, sequence: row.sequence });
+            } catch (e) { console.error('[audit] role assignment (create):', e.message); }
+        });
+        this.before('UPDATE', 'BPRoleFields', async (req) => {
+            try { req._roleLinkBefore = await roleLinkRead(roleLinkKey(req)); } catch (e) { /* no before image */ }
+        });
+        this.after('UPDATE', 'BPRoleFields', async (data, req) => {
+            try {
+                const o = Array.isArray(data) ? data[0] : data;
+                const k = roleLinkKey(req, o);
+                const row = await roleLinkRead(k);
+                if (!row) { return; }
+                await this.createAuditLog('FieldMaster', row.field_field_id, 'UPDATE',
+                    req.user?.id || 'system',
+                    req._roleLinkBefore ? roleLinkText(req._roleLinkBefore) : null, roleLinkText(row));
+            } catch (e) { console.error('[audit] role assignment (update):', e.message); }
+        });
+        this.before('DELETE', 'BPRoleFields', async (req) => {
+            try { req._roleLinkBefore = await roleLinkRead(roleLinkKey(req)); } catch (e) { /* no before image */ }
+        });
+        this.after('DELETE', 'BPRoleFields', async (data, req) => {
+            try {
+                const b = req._roleLinkBefore;
+                if (!b) { return; }
+                await this.createAuditLog('FieldMaster', b.field_field_id, 'UPDATE',
+                    req.user?.id || 'system', { role_removed: b.role_role_id, field_status: b.field_status, sequence: b.sequence }, null);
+            } catch (e) { console.error('[audit] role assignment (delete):', e.message); }
+        });
+
+        // ── Block deleting a Validation Rule that is still linked to fields ──
+        this.before('DELETE', 'ValidationRules', async (req) => {
+            const sId = req.data && req.data.validation_id;
+            if (!sId) { return; }
+            const aFields = await SELECT.from('mdm.portal.FieldMaster')
+                .columns('field_id').where({ validation_validation_id: sId });
+            const aCols = await SELECT.from('mdm.portal.GridColumn')
+                .columns('field_field_id').where({ validation_validation_id: sId });
+            const aLinked = [...new Set(
+                aFields.map(f => f.field_id).concat(aCols.map(c => c.field_field_id))
+            )];
+            if (aLinked.length) {
+                return req.reject(409,
+                    `Validation rule "${sId}" is linked to field(s): ${aLinked.join(', ')}. ` +
+                    `Remove the rule from those fields first, then delete it.`);
+            }
+        });
+
+        // ── Block deleting a Field Master entry that is still assigned to BP roles ──
+        this.before('DELETE', 'FieldMasters', async (req) => {
+            const sFieldId = req.data && req.data.field_id;
+            if (!sFieldId) { return; }
+
+            const aAssigned = await SELECT.from('mdm.portal.BPRoleField')
+                .columns('role_role_id').where({ field_field_id: sFieldId });
+            const aPrereq = await SELECT.from('mdm.portal.BPRolePrereqField')
+                .columns('role_role_id').where({ field_field_id: sFieldId });
+
+            const aRoles = [...new Set(
+                aAssigned.concat(aPrereq).map(r => r.role_role_id)
+            )];
+
+            if (aRoles.length) {
+                return req.reject(409,
+                    `Field "${sFieldId}" is assigned to BP role(s): ${aRoles.join(', ')}. ` +
+                    `Please remove it from those roles first, then delete it.`);
+            }
+
+            // dropdown values belong to the field
+            await DELETE.from('mdm.portal.FieldOption').where({ field_field_id: sFieldId });
+            await DELETE.from('mdm.portal.GridColumnOption').where({ field_field_id: sFieldId });
+        });
+
+        // =====================================================================
+        //  SECTIONS (Maintain Section = FieldGroup in HANA) ARE THE ONLY SOURCE
+        //  for a field's main / sub group. A field may only point to a section
+        //  that exists there, and a section can't be deleted while fields use it.
+        // =====================================================================
+        const SECTION_COLS = ['main_group_group_id', 'sub_group_group_id'];
+        this.before(['CREATE', 'UPDATE'], 'FieldMasters', async (req) => {
+            const aRows = Array.isArray(req.data) ? req.data : [req.data || {}];
+            const aIds = [...new Set(aRows.flatMap(o => SECTION_COLS.map(c => o[c]).filter(Boolean)))];
+            if (!aIds.length) { return; }
+            const aFound = await SELECT.from('mdm.portal.FieldGroup')
+                .columns('group_id', 'parent_group_id_group_id').where({ group_id: { in: aIds } });
+            const mFound = new Map(aFound.map(g => [g.group_id, g]));
+            const aMissing = aIds.filter(id => !mFound.has(id));
+            if (aMissing.length) {
+                return req.reject(400, `Section(s) ${aMissing.join(', ')} do not exist in Maintain Section. ` +
+                    `Choose a main group and sub group maintained there.`);
+            }
+            for (const o of aRows) {
+                const sMain = o.main_group_group_id, sSub = o.sub_group_group_id;
+                const oSub = sSub && mFound.get(sSub);
+                const sParent = oSub && oSub.parent_group_id_group_id;
+                if (sMain && sParent && sParent !== sMain) {
+                    return req.reject(400, `Sub group ${sSub} belongs to main group ${sParent}, not ${sMain}.`);
+                }
+            }
+        });
+
+        this.before('DELETE', 'FieldGroups', async (req) => {
+            // the section(s) this DELETE hits, whatever form the request has
+            const aIds = (await SELECT.from(req.subject).columns('group_id')).map(g => g.group_id);
+            for (const sId of aIds) {
+                const aUsed = await SELECT.from('mdm.portal.FieldMaster').columns('field_id')
+                    .where('main_group_group_id =', sId, 'or sub_group_group_id =', sId);
+                if (aUsed.length) {
+                    const aShow = aUsed.slice(0, 10).map(f => f.field_id);
+                    return req.reject(409, `Section "${sId}" is used by ${aUsed.length} field(s): ` +
+                        `${aShow.join(', ')}${aUsed.length > 10 ? ', …' : ''}. Move those fields to another section first.`);
+                }
+            }
+        });
+
+        // a field that is no longer a grid keeps no grid columns (or their dropdown values)
+        this.after('UPDATE', 'FieldMasters', async (_res, req) => {
+            if (!req.data || req.data.grid !== false) { return; }
+            const sFieldId = req.data.field_id;
+            if (!sFieldId) { return; }
+            await DELETE.from('mdm.portal.GridColumnOption').where({ field_field_id: sFieldId });
+            await DELETE.from('mdm.portal.GridColumn').where({ field_field_id: sFieldId });
+        });
 
         function auditKeyFields(cfg) {
             return Array.isArray(cfg.key) ? cfg.key : [cfg.key];
@@ -769,7 +1632,7 @@ class MDMPortalService extends cds.ApplicationService {
             // AFTER CREATE
             this.after('CREATE', cfg.entity, async (data, req) => {
                 const oData = auditNormalizeData(data);
-                const sKey  = auditBuildKey(cfg, oData);
+                const sKey = auditBuildKey(cfg, oData);
                 if (!sKey) return;
                 // The raw event payload can be key-fields-only (confirmed
                 // via live testing) rather than the full created record —
@@ -809,7 +1672,7 @@ class MDMPortalService extends cds.ApplicationService {
             // AFTER UPDATE
             this.after('UPDATE', cfg.entity, async (data, req) => {
                 const oData = auditNormalizeData(data) || req.data;
-                const sKey  = req._auditKey || auditBuildKey(cfg, auditKeySource(cfg, req, oData));
+                const sKey = req._auditKey || auditBuildKey(cfg, auditKeySource(cfg, req, oData));
                 if (!sKey) return;
                 // Same reasoning as CREATE — re-read the full record so the
                 // "after" snapshot isn't just the (possibly partial) PATCH
@@ -857,7 +1720,7 @@ class MDMPortalService extends cds.ApplicationService {
         //  Called by both "Save Draft" (submit=false) and "Save & Create" (submit=true).
         // =====================================================================
         this.on('SaveBPChangeRequest', async (req) => {
-            const db  = cds.db;
+            const db = cds.db;
             const {
                 cr_id: existingCrId,
                 request_type,
@@ -868,11 +1731,11 @@ class MDMPortalService extends cds.ApplicationService {
                 business_justification,
                 priority,
                 submit,
-                bp_roles     = [],
+                bp_roles = [],
                 field_values = []
             } = req.data;
 
-            const actor   = req.user?.id || 'system';
+            const actor = req.user?.id || 'system';
 
             // BP Account Group is marked required on the Create BP screen
             // (red asterisk) precisely because everything downstream —
@@ -888,11 +1751,11 @@ class MDMPortalService extends cds.ApplicationService {
                 return req.error(400, 'BP Account Group is required.');
             }
 
-            const isNew   = !existingCrId;
-            let sCrId     = isNew
+            const isNew = !existingCrId;
+            let sCrId = isNew
                 ? await generateNextCrId(cds.db)
                 : existingCrId;
-            const sStatus   = submit ? 'IN_APPROVAL' : 'DRAFT';
+            const sStatus = submit ? 'IN_APPROVAL' : 'DRAFT';
             // CRHeader.priority is a CRPriority enum (NORMAL | HIGH) — guard
             // against anything else coming in from the client and fall back
             // to the schema default.
@@ -906,6 +1769,10 @@ class MDMPortalService extends cds.ApplicationService {
             // set explicitly here (this previously left "Created On" blank
             // in My Requests for every CR saved through this action).
             const dNow = new Date();
+            // Set below when an existing POSTING_FAILED CR is being
+            // corrected and resubmitted — its previous status/error are
+            // kept for the audit log.
+            let oResubmitOf = null;
 
             try {
                 if (isNew) {
@@ -918,23 +1785,23 @@ class MDMPortalService extends cds.ApplicationService {
                     for (let iAttempt = 0; iAttempt < 2 && !bInserted; iAttempt++) {
                         try {
                             await INSERT.into('mdm.portal.CRHeader').entries({
-                                cr_id                             : sCrId,
-                                cr_group_id                       : sCrId,        // group = CR itself for now
-                                request_type                      : request_type || 'CREATE',
+                                cr_id: sCrId,
+                                cr_group_id: sCrId,        // group = CR itself for now
+                                request_type: request_type || 'CREATE',
                                 master_data_type_master_data_type_id: 'BUSINESS PARTNER',
-                                scenario_code                     : 'BP_CREATE',
-                                bp_category_category_id           : bp_category    || null,
-                                account_group_account_group_id    : account_group  || null,
-                                reference_object_no               : reference_object_no || null,
-                                requester                         : actor,
-                                priority                          : sPriority,
-                                business_justification            : business_justification || null,
-                                status                            : sStatus,
-                                submitted_at                      : submit ? dNow : null,
-                                createdAt                         : dNow,
-                                createdBy                         : actor,
-                                modifiedAt                        : dNow,
-                                modifiedBy                        : actor
+                                scenario_code: 'BP_CREATE',
+                                bp_category_category_id: bp_category || null,
+                                account_group_account_group_id: account_group || null,
+                                reference_object_no: reference_object_no || null,
+                                requester: actor,
+                                priority: sPriority,
+                                business_justification: business_justification || null,
+                                status: sStatus,
+                                submitted_at: submit ? dNow : null,
+                                createdAt: dNow,
+                                createdBy: actor,
+                                modifiedAt: dNow,
+                                modifiedBy: actor
                             });
                             bInserted = true;
                         } catch (eInsert) {
@@ -954,12 +1821,38 @@ class MDMPortalService extends cds.ApplicationService {
                     if (!existing) {
                         return req.error(404, `Change request ${sCrId} not found`);
                     }
-                    if (existing.status !== 'DRAFT') {
+                    // DRAFT: normal edit. POSTING_FAILED: the request was
+                    // fully approved but S/4HANA rejected the posting —
+                    // the requester corrects the data and it goes through
+                    // the whole approval process again (the approvers
+                    // never saw the corrected values). It can only be
+                    // resubmitted, not parked as a draft: a DRAFT is
+                    // hard-deleted on cancel, which must not happen to a
+                    // request that already carries approval history.
+                    const bPostingFailed = existing.status === 'POSTING_FAILED';
+                    if (existing.status !== 'DRAFT' && !bPostingFailed) {
                         return req.error(400, `Cannot update CR ${sCrId} — status is ${existing.status}`);
+                    }
+                    if (bPostingFailed && !submit) {
+                        return req.error(400,
+                            `CR ${sCrId} failed posting to S/4HANA — it can only be corrected and resubmitted for approval, not saved as a draft.`);
+                    }
+                    if (bPostingFailed && existing.posted_object_no) {
+                        // Should not happen (a successful post sets POSTED),
+                        // but never let a CR that reached S/4 be re-approved
+                        // and re-posted — for CREATE that's a duplicate BP.
+                        return req.error(400,
+                            `CR ${sCrId} already has Business Partner ${existing.posted_object_no} in S/4HANA and cannot be resubmitted.`);
+                    }
+                    if (bPostingFailed) {
+                        oResubmitOf = { status: existing.status, posting_error: existing.posting_error };
                     }
 
                     // ── UPDATE header ────────────────────────────────────
                     await UPDATE('mdm.portal.CRHeader').where({ cr_id: sCrId }).set({
+                        // A draft on an existing BP turns from CHANGE into
+                        // EXTEND (or back) as roles/combinations are added
+                        request_type                   : request_type || existing.request_type,
                         bp_category_category_id        : bp_category   || null,
                         account_group_account_group_id : account_group || null,
                         reference_object_no            : reference_object_no || null,
@@ -967,6 +1860,9 @@ class MDMPortalService extends cds.ApplicationService {
                         priority                        : sPriority,
                         status                         : sStatus,
                         submitted_at                   : submit ? dNow : null,
+                        // The old S/4 error no longer applies to the
+                        // corrected data — a new failure will set it again.
+                        ...(oResubmitOf ? { posting_error: null } : {}),
                         modifiedAt                      : dNow,
                         modifiedBy                      : actor
                     });
@@ -980,10 +1876,10 @@ class MDMPortalService extends cds.ApplicationService {
                 if (bp_roles.length) {
                     await INSERT.into('mdm.portal.CRBPRole').entries(
                         bp_roles.map(r => ({
-                            cr_cr_id    : sCrId,
+                            cr_cr_id: sCrId,
                             role_role_id: r.role_id,
-                            instance_no : r.instance_no || 1,
-                            auto_pulled : r.auto_pulled  || false
+                            instance_no: r.instance_no || 1,
+                            auto_pulled: r.auto_pulled || false
                         }))
                     );
                 }
@@ -998,31 +1894,102 @@ class MDMPortalService extends cds.ApplicationService {
                 if (aFvRows.length) {
                     await INSERT.into('mdm.portal.CRFieldValue').entries(
                         aFvRows.map(fv => ({
-                            cr_cr_id        : sCrId,
-                            role_id         : fv.role_id          || '',
-                            instance_no     : fv.instance_no      || 1,
-                            field_field_id  : fv.field_id,
-                            old_value       : null,
-                            new_value       : String(fv.new_value),
-                            source_level    : fv.source_level     || 'ROLE',
+                            cr_cr_id: sCrId,
+                            role_id: fv.role_id || '',
+                            instance_no: fv.instance_no || 1,
+                            field_field_id: fv.field_id,
+                            // '' / 0 for ordinary single-value fields; only
+                            // populated when field_id refers to a grid-type
+                            // FieldMaster (fv.column_name / fv.counter come
+                            // from the grid widget row/column the user edited).
+                            column_name: fv.column_name || '',
+                            counter: fv.counter || 0,
+                            old_value: null,
+                            new_value: String(fv.new_value),
+                            source_level: fv.source_level || 'ROLE',
                             prereq_indicator: fv.prereq_indicator === true
                         }))
                     );
+                }
+
+                // ── Determine release strategy + create snapshot ─────────
+                // (submit only). Mirrors submitChangeRequest's own logic —
+                // this action never called determineReleaseStrategy before,
+                // so CRs submitted through the real Create BP screen never
+                // got a strategy assigned or any CRReleaseStep rows created,
+                // even when the data perfectly matched one (confirmed with
+                // a real test CR — 0000000013 — before this fix).
+                let sMatchedStrategyId = null;
+                if (submit) {
+                    let strategyResult;
+                    try {
+                        strategyResult = await this.determineReleaseStrategy(
+                            'BUSINESS PARTNER', // this action always creates BP requests — see the INSERT above
+                            'BP_CREATE',
+                            aFvRows.map(fv => ({ field_id: fv.field_id, value: fv.new_value }))
+                        );
+                    } catch (eStrategy) {
+                        console.error(`[SaveBPChangeRequest] Failed to determine release strategy for CR ${sCrId}:`, eStrategy.message);
+                        // strategyResult stays undefined — handled by the
+                        // same "no usable strategy" branch below, so a
+                        // thrown error and a null match both block
+                        // submission the same way.
+                    }
+
+                    if (!strategyResult || !strategyResult.strategy_id) {
+                        // Previously this only logged to the console and let
+                        // the save continue, returning a fake "submitted for
+                        // approval" success message — the CR ended up
+                        // IN_APPROVAL with no strategy, no CRReleaseStep
+                        // rows, and no approver ever notified (confirmed
+                        // with CR 0000000004). req.error() here rolls back
+                        // this whole request's transaction — including the
+                        // CRHeader/CRBPRole/CRFieldValue inserts already
+                        // done above in this same call — so nothing
+                        // half-created is left behind.
+                        return req.error(400,
+                            'No matching release strategy found for this request. Check that the ' +
+                            'submitted field values (e.g. Sales Org, Company Code) match a configured ' +
+                            'Release Strategy, or that a usable fallback strategy exists.'
+                        );
+                    }
+
+                    sMatchedStrategyId = strategyResult.strategy_id;
+
+                    await UPDATE('mdm.portal.CRHeader').where({ cr_id: sCrId }).set({
+                        strategy_strategy_id: sMatchedStrategyId,
+                        strategy_master_data_type_master_data_type_id: 'BUSINESS PARTNER'
+                    });
+
+                    await this.createReleaseStrategySnapshot(sCrId, sMatchedStrategyId);
+                }
+
+                // Notify SAP Build Process Automation on submit — same
+                // stage-based trigger used by submitChangeRequest.
+                if (submit) {
+                    const aStages = await this._computeApprovalStages(sCrId);
+                    if (aStages.length > 0) {
+                        await this._triggerStage(sCrId, sMatchedStrategyId, aStages[0], actor);
+                    }
                 }
 
                 // ── Audit log ─────────────────────────────────────────────
                 await this.createAuditLog(
                     'CRHeader', sCrId,
                     isNew ? 'CREATE' : (submit ? 'SUBMIT' : 'UPDATE'),
-                    actor
+                    actor,
+                    oResubmitOf,
+                    oResubmitOf ? { status: sStatus, resubmitted_after_posting_failure: true } : null
                 );
 
                 return {
                     cr_id  : sCrId,
                     status : sStatus,
-                    message: submit
-                        ? `Change request ${sCrId} submitted for approval.`
-                        : `Change request ${sCrId} saved as draft.`
+                    message: oResubmitOf
+                        ? `Change request ${sCrId} corrected and resubmitted for approval.`
+                        : submit
+                            ? `Change request ${sCrId} submitted for approval.`
+                            : `Change request ${sCrId} saved as draft.`
                 };
 
             } catch (err) {
@@ -1032,192 +1999,497 @@ class MDMPortalService extends cds.ApplicationService {
             }
         });
 
-        /**
-         * SearchExistingBPs — lightweight search across posted CRHeaders that
-         * have a reference_object_no (= posted BP number).  In a real landscape
-         * this would call an SAP OData / RFC to search BP master data.
-         * Here we query CRHeader rows whose status = 'POSTED' as a proxy.
-         */
+        // ─────────────────────────────────────────────────────────────────
+        //  EXISTING BP SEARCH / DISPLAY — read live from S/4HANA through
+        //  integration-service.js (destination DOX_SBX). A failed S/4 call
+        //  is reported as 502 with S/4's own message; the Create BP screen
+        //  treats all three as non-fatal.
+        // ─────────────────────────────────────────────────────────────────
+
         this.on('SearchExistingBPs', async (req) => {
             const { query = '', country = '', category = '' } = req.data;
-            const db = cds.db;
-
-            // Pull every posted CR that has a BP number
-            let rows = await db.run(
-                SELECT.from('mdm.portal.CRHeader')
-                    .columns('reference_object_no', 'bp_category_category_id',
-                             'account_group_account_group_id', 'requester')
-                    .where({ status: 'POSTED' })
-                    .and('reference_object_no IS NOT NULL')
-            );
-
-            // De-duplicate by BP number (keep first occurrence)
-            const seen = new Set();
-            const unique = [];
-            for (const r of rows) {
-                const bp = r.reference_object_no;
-                if (!seen.has(bp)) { seen.add(bp); unique.push(r); }
+            try {
+                return await integration.searchBusinessPartners({ query, country, category });
+            } catch (err) {
+                const sReason = integration.extractS4Error(err);
+                console.error('[s4] SearchExistingBPs failed:', sReason);
+                return req.error(502, `Business Partner search in S/4HANA failed: ${sReason}`);
             }
-
-            // Client-side filter (small dataset in dev/sandbox)
-            const q = query.toLowerCase();
-            const filtered = unique.filter(r => {
-                if (q && !r.reference_object_no.toLowerCase().includes(q) &&
-                    !(r.requester || '').toLowerCase().includes(q)) { return false; }
-                if (country && !(r.requester || '').toLowerCase().includes(country.toLowerCase())) {
-                    // country filter is best-effort without a proper BP table
-                }
-                if (category && r.bp_category_category_id !== category) { return false; }
-                return true;
-            });
-
-            return filtered.map(r => ({
-                bp_number    : r.reference_object_no,
-                name         : r.requester || r.reference_object_no,
-                category     : r.bp_category_category_id || '',
-                account_group: r.account_group_account_group_id || '',
-                country      : '',
-                city         : '',
-                status       : 'Active'
-            }));
         });
 
-        /**
-         * GetExistingBPData — return general header data for one BP.
-         * In production this calls the SAP BP OData API.  In the sandbox we
-         * reconstruct it from the latest POSTED CRFieldValue rows for that BP.
-         */
         this.on('GetExistingBPData', async (req) => {
             const { bp_number } = req.data;
             if (!bp_number) return req.error(400, 'bp_number is required');
-            const db = cds.db;
-
-            // Find the CR that posted this BP number
-            const cr = await db.run(
-                SELECT.one.from('mdm.portal.CRHeader')
-                    .where({ reference_object_no: bp_number, status: 'POSTED' })
-            );
-
-            if (!cr) {
-                // Return a minimal stub so the UI can still work
-                return {
-                    bp_number,
-                    name         : bp_number,
-                    name2        : '',
-                    category     : '',
-                    account_group: '',
-                    country      : '',
-                    city         : '',
-                    street       : '',
-                    telephone    : '',
-                    email        : '',
-                    existing_roles: []
-                };
+            try {
+                return await integration.readBusinessPartnerSummary(bp_number);
+            } catch (err) {
+                const sReason = integration.extractS4Error(err);
+                console.error(`[s4] GetExistingBPData ${bp_number} failed:`, sReason);
+                return req.error(502, `Reading Business Partner ${bp_number} from S/4HANA failed: ${sReason}`);
             }
-
-            // Read field values from the posting CR
-            const fvRows = await db.run(
-                SELECT.from('mdm.portal.CRFieldValue')
-                    .where({ cr_id: cr.cr_id })
-            );
-            const fv = {};
-            fvRows.forEach(r => { fv[r.field_field_id] = r.new_value || ''; });
-
-            // Read which roles that CR covered
-            const roleRows = await db.run(
-                SELECT.from('mdm.portal.CRBPRole')
-                    .columns('role_role_id')
-                    .where({ cr_id: cr.cr_id })
-            );
-
-            return {
-                bp_number,
-                name         : fv['NAME1'] || bp_number,
-                name2        : fv['NAME2'] || '',
-                category     : cr.bp_category_category_id || '',
-                account_group: cr.account_group_account_group_id || '',
-                country      : fv['COUNTRY'] || '',
-                city         : fv['CITY'] || '',
-                street       : fv['STREET'] || '',
-                telephone    : fv['TELEPHONE'] || '',
-                email        : fv['EMAIL'] || '',
-                existing_roles: roleRows.map(r => r.role_role_id)
-            };
         });
 
-        /**
-         * GetBPRoleInstances — returns each saved prerequisite-field combination
-         * for a given BP number + role.  In production this reads from the SAP
-         * company-code / sales-area extension tables.  In the sandbox we read the
-         * CRFieldValue rows grouped by instance_no for matching POSTED CRs.
-         */
         this.on('GetBPRoleInstances', async (req) => {
             const { bp_number, role_id } = req.data;
             if (!bp_number || !role_id) return req.error(400, 'bp_number and role_id are required');
-            const db = cds.db;
+            try {
+                return await integration.readBPRoleInstances(bp_number, role_id);
+            } catch (err) {
+                const sReason = integration.extractS4Error(err);
+                console.error(`[s4] GetBPRoleInstances ${bp_number}/${role_id} failed:`, sReason);
+                return req.error(502, `Reading role ${role_id} data of Business Partner ${bp_number} from S/4HANA failed: ${sReason}`);
+            }
+        });
 
-            // Find all POSTED CRs that covered this BP number and this role
-            const crRows = await db.run(
-                SELECT.from('mdm.portal.CRHeader')
-                    .where({ reference_object_no: bp_number, status: 'POSTED' })
-            );
-            if (!crRows.length) return [];
+        // =====================================================================
+        //  GENERATED IDS — FieldMaster, FieldGroup, BPRole, AccountGroup
+        //  ID = prefix + running number of at least 3 digits (BPF001, BPG001,
+        //  ACG001), The next number is the highest stored one + 1, per prefix.
+        //  The prefix of a field / field group / role comes from its master data
+        //  type (Business Partner → BPF / BPG / BPR, Material → MTF / MTG / MTR,
+        //  other → first 2 letters + F / G / R). Without one it is FLD / FLG / ROL.
+        //  technical_name holds the S/4HANA reference and is unique.
+        // =====================================================================
+        const prefixFor = (sObjClass, sSuffix, sFallback) => {
+            const c = String(sObjClass || '').toUpperCase().replace(/[^A-Z]/g, '');
+            if (!c) { return sFallback; }
+            if (/^(BP|BUSINESSPARTNER)/.test(c)) { return 'BP' + sSuffix; }
+            if (/^MATERIAL/.test(c))             { return 'MT' + sSuffix; }
+            return c.slice(0, 2) + sSuffix;
+        };
+        const loadObjectClasses = async () => {
+            const aMdt = await SELECT.from('mdm.portal.MasterDataType')
+                .columns('master_data_type_id', 'object_class');
+            const mCls = {};
+            aMdt.forEach(m => { mCls[m.master_data_type_id] = m.object_class; });
+            return (sMdt) => mCls[sMdt] || sMdt;
+        };
 
-            const crIds = crRows.map(r => r.cr_id);
-
-            // Verify those CRs actually included this role
-            const roleMatches = await db.run(
-                SELECT.from('mdm.portal.CRBPRole')
-                    .where({ role_role_id: role_id })
-                    .and({ cr_id: { in: crIds } })
-            );
-            const matchedCrIds = roleMatches.map(r => r.cr_id);
-            if (!matchedCrIds.length) return [];
-
-            // Fetch prereq field definitions for this role (to know the key fields)
-            const prereqDefs = await db.run(
-                SELECT.from('mdm.portal.BPRolePrereqField')
-                    .columns('field_field_id', 'sequence')
-                    .where({ role_role_id: role_id })
-                    .orderBy('sequence')
-            );
-            const prereqFieldIds = prereqDefs.map(p => p.field_field_id);
-
-            // Fetch all field values for these CRs, grouped by (cr_id, instance_no)
-            const fvRows = await db.run(
-                SELECT.from('mdm.portal.CRFieldValue')
-                    .where({ cr_id: { in: matchedCrIds } })
-                    .and({ role_id })
-                    .orderBy('cr_id', 'instance_no', 'field_field_id')
-            );
-
-            // Build one instance per unique (cr_id, instance_no) combination
-            const instanceMap = new Map();
-            fvRows.forEach(fv => {
-                const key = `${fv.cr_id}::${fv.instance_no}`;
-                if (!instanceMap.has(key)) {
-                    instanceMap.set(key, { cr_id: fv.cr_id, instance_no: fv.instance_no, fields: {} });
+        const GENERATED_IDS = [
+            {
+                entity: 'FieldMasters', table: 'mdm.portal.FieldMaster', key: 'field_id', label: 'Field ID', genDigits: 4,
+                prefixes: async () => {
+                    const objectClass = await loadObjectClasses();
+                    const aGrp = await SELECT.from('mdm.portal.FieldGroup')
+                        .columns('group_id', 'master_data_type_master_data_type_id');
+                    const mGrp = {};
+                    aGrp.forEach(g => { mGrp[g.group_id] = g.master_data_type_master_data_type_id; });
+                    return (o) => prefixFor(objectClass(o.master_data_type_master_data_type_id || mGrp[o.main_group_group_id]), 'F', 'FLD');
                 }
-                instanceMap.get(key).fields[fv.field_field_id] = fv.new_value || '';
+            },
+            {
+                entity: 'FieldGroups', table: 'mdm.portal.FieldGroup', key: 'group_id', label: 'Field Group ID',
+                prefixes: async () => {
+                    const objectClass = await loadObjectClasses();
+                    return (o) => prefixFor(objectClass(o.master_data_type_master_data_type_id), 'G', 'FLG');
+                }
+            },
+            {
+                entity: 'BPRoles', table: 'mdm.portal.BPRole', key: 'role_id', label: 'BP Role ID',
+                prefixes: async () => {
+                    const objectClass = await loadObjectClasses();
+                    return (o) => prefixFor(objectClass(o.master_data_type_master_data_type_id), 'R', 'ROL');
+                }
+            },
+            {
+                entity: 'AccountGroups', table: 'mdm.portal.AccountGroup', key: 'account_group_id', label: 'Account Group ID',
+                prefixes: async () => () => 'ACG'
+            }
+        ];
+
+        GENERATED_IDS.forEach(({ entity, table, key, label, prefixes, digits = 3, genDigits = digits }) => {
+            const oIdFormat = new RegExp(`^[A-Z]+\\d{${digits},}$`);
+            this.before('CREATE', entity, async (req) => {
+                const aData = Array.isArray(req.data) ? req.data : [req.data];
+                for (const o of aData) {
+                    if (typeof o.technical_name === 'string') { o.technical_name = o.technical_name.trim(); }
+                    if (o.technical_name) {
+                        const oDup = await SELECT.one.from(table).columns(key)
+                            .where({ technical_name: o.technical_name });
+                        if (oDup) {
+                            return req.reject(409, `Technical Name "${o.technical_name}" already exists (${label} ${oDup[key]}).`);
+                        }
+                    }
+                    // an ID supplied by the caller (e.g. a bulk upload) is kept,
+                    // as long as it follows the numbering format
+                    if (o[key]) {
+                        if (!oIdFormat.test(o[key])) {
+                            return req.reject(400, `${label} "${o[key]}" must be letters followed by at least ${digits} digits. Leave it empty to have it generated.`);
+                        }
+                        const oDupId = await SELECT.one.from(table).columns('technical_name').where({ [key]: o[key] });
+                        if (oDupId) {
+                            return req.reject(409, `${label} "${o[key]}" is already used by ${oDupId.technical_name}.`);
+                        }
+                    }
+                }
+                if (aData.every(o => o[key])) { return; }
+
+                const prefixOf = await prefixes();
+                const mCnt = {};
+                const count = (sId) => {
+                    const x = /^([A-Z]+)(\d+)$/.exec(sId || '');
+                    if (x) { mCnt[x[1]] = Math.max(mCnt[x[1]] || 0, parseInt(x[2], 10)); }
+                };
+                (await SELECT.from(table).columns(key)).forEach(r => count(r[key]));
+                aData.forEach(o => count(o[key]));
+                aData.filter(o => !o[key]).forEach(o => {
+                    const sPre = prefixOf(o);
+                    mCnt[sPre] = (mCnt[sPre] || 0) + 1;
+                    o[key] = sPre + String(mCnt[sPre]).padStart(genDigits, '0');
+                });
             });
 
-            const instances = Array.from(instanceMap.values());
-            let instanceNo = 1;
-
-            return instances.map(inst => {
-                const keyObj = {};
-                prereqFieldIds.forEach(fid => { keyObj[fid] = inst.fields[fid] || ''; });
-                const keyLabel = prereqFieldIds.map(fid => inst.fields[fid] || '—').join(' / ');
-                return {
-                    instance_no : instanceNo++,
-                    key_label   : keyLabel,
-                    key_values  : JSON.stringify(keyObj),
-                    field_values: JSON.stringify(inst.fields)
-                };
+            // technical_name can be changed later, but must stay unique
+            this.before('UPDATE', entity, async (req) => {
+                const o = req.data;
+                // a field's Master Data Type is fixed once it is created
+                if (entity === 'FieldMasters' && o.master_data_type_master_data_type_id !== undefined) {
+                    const oCur = await SELECT.one.from(table).columns('master_data_type_master_data_type_id')
+                        .where({ [key]: o[key] || (req.params && req.params[0] && (req.params[0][key] || req.params[0])) });
+                    if (oCur && oCur.master_data_type_master_data_type_id
+                        && oCur.master_data_type_master_data_type_id !== o.master_data_type_master_data_type_id) {
+                        return req.reject(400, 'Master Data Type cannot be changed after the field is created.');
+                    }
+                }
+                if (typeof o.technical_name !== 'string') { return; }
+                o.technical_name = o.technical_name.trim();
+                if (!o.technical_name) {
+                    return req.reject(400, 'Technical Name is required.');
+                }
+                const oDup = await SELECT.one.from(table).columns(key)
+                    .where({ technical_name: o.technical_name, [key]: { '!=': o[key] } });
+                if (oDup) {
+                    return req.reject(409, `Technical Name "${o.technical_name}" already exists (${label} ${oDup[key]}).`);
+                }
             });
         });
 
+        // SAP Level Validation: the check registry is read live from SAP
+        this.on('READ', 'SapCheckRegistry', req => this._readCheckRegistry(req));
+
+        // SAP Level Validation on Save & Create: one POST with every mapped check
+        this.on('RunSapChecks', async (req) => {
+            const { cr_id, field_values = [] } = req.data;
+            const aChecks = await this._buildSapChecks(field_values);
+            // RequestId = the CR number; a request not saved yet has none
+            const sReqId = cr_id || ('NEW-' + new Date().toISOString().replace(/\D/g, '').slice(0, 14));
+            const aRes = await this._sendSapChecks(sReqId, aChecks, 'SUBMIT');
+            return aRes.map(r => ({
+                check_id: r.CheckId, field_ref: r.FieldRef, role_id: r._role, instance_no: r._inst,
+                field_id: r._field, status: r.Status, message: r.Message
+            }));
+        });
+
+        // Local SQLite only: bring an existing db.sqlite up to the current model for the
+        // Max/Min Length + SAP Level Validation change, without a full redeploy that
+        // would drop data. HANA gets these through the normal HDI deploy.
+        if (cds.env.requires.db && cds.env.requires.db.kind === 'sqlite') {
+            try { await this._migrateSqliteSapCheck(); }
+            catch (e) { console.warn('SQLite migration (SAP check / min length) skipped:', e.message); }
+        }
+
+        // fields created before they carried their own Master Data Type take the one of their main group
+        try {
+            await cds.run(`UPDATE mdm_portal_FieldMaster SET master_data_type_master_data_type_id =
+                (SELECT g.master_data_type_master_data_type_id FROM mdm_portal_FieldGroup g
+                  WHERE g.group_id = mdm_portal_FieldMaster.main_group_group_id)
+                WHERE master_data_type_master_data_type_id IS NULL AND main_group_group_id IS NOT NULL`);
+        } catch (e) { console.warn('FieldMaster master data type backfill skipped:', e.message); }
+
         await super.init();
+    }
+
+    // ── SAP check registry (ZMDM_VALIDATION_SRV/CheckRegistrySet) ───────────
+    // SAP owns the check IDs and their parameters (ZMDM_CHECK_REG, SM30); the
+    // query is passed straight through to SAP via the S4_MDM destination.
+    // Outside production, when SAP cannot be reached (no destination bound
+    // locally), the rows come from srv/external/mock/CheckRegistrySet.json so the
+    // screens can be used; after the first failure the mock is used directly.
+    async _readCheckRegistry(req) {
+        if (!(this._bCheckRegMock && !cds.env.production)) {
+            try {
+                const s4 = await cds.connect.to('ZMDM_VALIDATION_SRV');
+                return await s4.run(req.query);
+            } catch (e) {
+                if (cds.env.production) {
+                    console.error('[MDM] CheckRegistrySet read failed:', e.message);
+                    return req.reject(502, `SAP check registry could not be read (ZMDM_VALIDATION_SRV): ${e.message}`);
+                }
+                console.warn(`[MDM] CheckRegistrySet: SAP not reachable (${e.message}) — using the local mock data`);
+                this._bCheckRegMock = true;
+            }
+        }
+        return this._mockCheckRegistry(req);
+    }
+
+    // Mock CheckRegistrySet (guide v2): one row per active check, sorted by CheckId.
+    // A key read (/SapCheckRegistry('BP_TAX_NUMBER')) and an equality filter on
+    // CheckId from req.data are honoured; anything else is filtered on the client.
+    _mockCheckRegistry(req) {
+        const aRows = this._mockRegistryRows();
+        const oKeys = (req && req.data) || {};
+        if (oKeys.CheckId) {
+            const oRow = aRows.find(r => r.CheckId === oKeys.CheckId);
+            return oRow || req.reject(404);
+        }
+        aRows.$count = aRows.length;
+        return aRows;
+    }
+
+    _mockRegistryRows() {
+        const path = require('path'), fs = require('fs');
+        const sFile = path.join(cds.root, 'srv', 'external', 'mock', 'CheckRegistrySet.json');
+        const aRows = fs.existsSync(sFile) ? JSON.parse(fs.readFileSync(sFile, 'utf8')) : [];
+        return aRows.filter(r => r.Active === 'X').sort((a, b) => a.CheckId.localeCompare(b.CheckId));
+    }
+
+    // ── SAP checks at runtime (ZMDM_VALIDATION_SRV/ValidationRequestSet) ─────
+    // Built from the stored mapping only (no registry read, as the guide asks):
+    //   FieldValue   = value of the field that carries the Check ID (FieldMaster.sap_check_id)
+    //   Param1–5     = values of SapCheck.param1_field … param5_field
+    //   FieldRef     = <role>.<field id>[#instance], so the screen can show the message there
+    // aFv: [{ role_id, instance_no, field_id, column_name, new_value }] (grid cells are skipped).
+    // Returns [{ CheckId, FieldRef, FieldValue, Param1..5, _role, _inst, _field }].
+    async _buildSapChecks(aFv) {
+        const aSapFields = await SELECT.from('mdm.portal.FieldMaster')
+            .columns('field_id', 'sap_check_id')
+            .where({ sap_validation: true, sap_check_id: { '!=': null } });
+        if (!aSapFields.length) { return []; }
+        const mMap = {};
+        (await SELECT.from('mdm.portal.SapCheck')).forEach(m => { mMap[m.check_id] = m; });
+
+        // values per role + instance, and a fallback per field (first value on any role)
+        const mGroup = {}, mAny = {};
+        (aFv || []).forEach(fv => {
+            if (fv.column_name) { return; }
+            const v = fv.new_value === null || fv.new_value === undefined ? '' : String(fv.new_value);
+            if (!v.trim()) { return; }
+            const sKey = (fv.role_id || '') + '|' + (fv.instance_no || 1);
+            (mGroup[sKey] = mGroup[sKey] || {})[fv.field_id] = v;
+            if (!(fv.field_id in mAny)) { mAny[fv.field_id] = v; }
+        });
+
+        const aChecks = [];
+        Object.keys(mGroup).forEach(sKey => {
+            const [sRole, sInst] = sKey.split('|');
+            const mVals = mGroup[sKey];
+            aSapFields.forEach(f => {
+                const sValue = mVals[f.field_id];
+                if (!sValue) { return; }   // only filled fields are checked
+                const oMap = mMap[f.sap_check_id] || {};
+                const oCheck = {
+                    CheckId: f.sap_check_id,
+                    FieldRef: (sRole + '.' + f.field_id + (Number(sInst) > 1 ? '#' + sInst : '')).slice(0, 60),
+                    FieldValue: sValue,
+                    _role: sRole, _inst: Number(sInst) || 1, _field: f.field_id
+                };
+                for (let i = 1; i <= 5; i++) {
+                    const sParamField = oMap['param' + i + '_field_field_id'];
+                    if (!sParamField) { continue; }   // unused slot: left out
+                    // the parameter's value from the same role/instance, else from any role
+                    const v = mVals[sParamField] !== undefined ? mVals[sParamField] : mAny[sParamField];
+                    oCheck['Param' + i] = v === undefined ? '' : v;
+                }
+                aChecks.push(oCheck);
+            });
+        });
+        return aChecks;
+    }
+
+    // Sends the checks (max 50 per call) and stores every result against sRequestId.
+    // Outside production, when SAP cannot be reached, a local mock answers instead.
+    // In production an unreachable SAP gives Status T for every check.
+    // Returns the checks with Status / MsgClass / MsgNo / Message filled.
+    async _sendSapChecks(sRequestId, aChecks, sMoment) {
+        if (!aChecks.length) { return []; }
+        const aOut = [];
+        let bMock = false;
+        for (let i = 0; i < aChecks.length; i += 50) {
+            const aChunk = aChecks.slice(i, i + 50);
+            const aSend = aChunk.map(c => {
+                const o = { CheckId: c.CheckId, FieldRef: c.FieldRef, FieldValue: String(c.FieldValue) };
+                for (let s = 1; s <= 5; s++) {
+                    if (c['Param' + s] !== undefined) { o['Param' + s] = String(c['Param' + s]); }
+                }
+                return o;
+            });
+            let aRes = null;
+            if (!(this._bSapValMock && !cds.env.production)) {
+                try {
+                    const s4 = await cds.connect.to('ZMDM_VALIDATION_SRV');
+                    const res = await s4.send({
+                        method: 'POST',
+                        path: '/ValidationRequestSet',
+                        data: { RequestId: String(sRequestId).slice(0, 40), ToChecks: aSend }
+                    });
+                    // CAP removes the "d" wrapper; ToChecks may still be { results: [...] }
+                    aRes = (res && res.ToChecks && (res.ToChecks.results || res.ToChecks)) || [];
+                } catch (e) {
+                    if (cds.env.production) {
+                        console.error('[MDM] ValidationRequestSet failed:', e.message);
+                        aRes = aSend.map(c => ({ ...c, Status: 'T', MsgClass: '', MsgNo: '',
+                            Message: 'SAP validation could not be reached (ZMDM_VALIDATION_SRV): ' + e.message }));
+                    } else {
+                        console.warn(`[MDM] ValidationRequestSet: SAP not reachable (${e.message}) — using the local mock`);
+                        this._bSapValMock = true;
+                    }
+                }
+            }
+            if (!aRes) { aRes = this._mockValidate(aSend); bMock = true; }
+            // one result per check, in the order sent
+            aChunk.forEach((c, j) => {
+                const r = aRes[j] || {};
+                aOut.push({ ...c, Status: r.Status || 'T', MsgClass: r.MsgClass || '', MsgNo: r.MsgNo || '',
+                    Message: r.Message || (r.Status ? '' : 'No result returned by SAP for this check.') });
+            });
+        }
+
+        // SAP keeps no log of these calls: store them. Written in its own transaction so a
+        // blocked approval (which rolls back) still leaves the record.
+        const aRows = aOut.map(r => ({
+            request_id: String(sRequestId).slice(0, 40), moment: sMoment,
+            check_id: r.CheckId, field_ref: r.FieldRef, field_value: String(r.FieldValue).slice(0, 255),
+            params: JSON.stringify([1, 2, 3, 4, 5].reduce((o, s) => {
+                if (r['Param' + s] !== undefined) { o['Param' + s] = r['Param' + s]; } return o; }, {})).slice(0, 1000),
+            status: r.Status, msg_class: r.MsgClass, msg_no: r.MsgNo, message: String(r.Message || '').slice(0, 500),
+            mock: bMock
+        }));
+        cds.spawn({ user: cds.User.privileged }, async () => {
+            await INSERT.into('mdm.portal.SapCheckResult').entries(aRows);
+        }).on('failed', e => console.error('[MDM] SapCheckResult not stored:', e.message));
+        return aOut;
+    }
+
+    // Local stand-in for ValidationRequestSet: unknown / inactive check -> T,
+    // no value -> E 007, a named input slot left blank -> E 001, else OK.
+    _mockValidate(aSend) {
+        const mReg = {};
+        this._mockRegistryRows().forEach(r => { mReg[r.CheckId] = r; });
+        return aSend.map(c => {
+            const reg = mReg[c.CheckId];
+            const fnRes = (Status, MsgNo, Message) => ({ ...c, Status, MsgClass: MsgNo ? 'ZMDM' : '', MsgNo, Message });
+            if (!reg) { return fnRes('T', '', `Check ${c.CheckId} is not registered or not active (mock)`); }
+            if (!String(c.FieldValue || '').trim()) { return fnRes('E', '007', 'No value sent to validate (mock)'); }
+            for (let s = 1; s <= 5; s++) {
+                if (reg['Param' + s] && !String(c['Param' + s] || '').trim()) {
+                    return fnRes('E', '001', `Input ${reg['Param' + s]} is missing (mock)`);
+                }
+            }
+            return fnRes('OK', '', '');
+        });
+    }
+
+    // Final approval: the same POST again, from the values stored on the CR, because SAP
+    // data may have changed since Save & Create. Throws (status 400) on E / T.
+    async _runSapChecksForCr(crId) {
+        const aFv = (await SELECT.from('mdm.portal.CRFieldValue')
+            .columns('role_id', 'instance_no', 'field_field_id', 'column_name', 'new_value')
+            .where({ cr_cr_id: crId }))
+            .map(r => ({ role_id: r.role_id, instance_no: r.instance_no, field_id: r.field_field_id,
+                         column_name: r.column_name, new_value: r.new_value }));
+        const aChecks = await this._buildSapChecks(aFv);
+        const aRes = await this._sendSapChecks(crId, aChecks, 'FINAL_APPROVAL');
+        const aBlock = aRes.filter(r => r.Status === 'E' || r.Status === 'T');
+        if (aBlock.length) {
+            const mDesc = {};
+            (await SELECT.from('mdm.portal.FieldMaster').columns('field_id', 'description')
+                .where({ field_id: { in: [...new Set(aBlock.map(r => r._field))] } }))
+                .forEach(f => { mDesc[f.field_id] = f.description; });
+            const err = new Error('SAP validation failed, the request cannot be finally approved:\n' +
+                aBlock.map(r => `• ${mDesc[r._field] || r._field} (${r._role}): ${r.Message || r.Status}`).join('\n'));
+            err.status = 400;
+            throw err;
+        }
+        return aRes;
+    }
+
+    async _migrateSqliteSapCheck() {
+        const has = async (sType, sName) => (await cds.run(
+            `SELECT name FROM sqlite_master WHERE type = '${sType}' AND name = '${sName}'`)).length > 0;
+        const colsOf = async (sTable) => (await cds.run(`SELECT name FROM pragma_table_info('${sTable}')`))
+            .map(c => c.name);
+        const aCols = await colsOf('mdm_portal_FieldMaster');
+        let bChanged = false;
+        const mAdd = {
+            min_length:     'INTEGER',
+            sap_validation: 'BOOLEAN NOT NULL DEFAULT FALSE',
+            sap_check_id:   'NVARCHAR(30)'
+        };
+        for (const [sCol, sDef] of Object.entries(mAdd)) {
+            if (!aCols.includes(sCol)) {
+                await cds.run(`ALTER TABLE mdm_portal_FieldMaster ADD COLUMN ${sCol} ${sDef}`);
+                bChanged = true;
+            }
+        }
+
+        // compiled from the source files: the runtime cds.model is already linked for
+        // serving and no longer compiles to SQL
+        const aDdl = cds.compile.to.sql(await cds.load('*'));
+        const ddlFor = (sPrefix) => aDdl.find(s => s.startsWith(sPrefix + ' ') || s.startsWith(sPrefix + '\n') || s.startsWith(sPrefix + '('));
+
+        // SapCheck of guide v1 (one row per check + parameter name): convert to one row
+        // per check with param1_field … param5_field. The slot of each old parameter name
+        // is taken from the mock registry; names it does not know are dropped (logged).
+        let aOldMap = null;
+        if (await has('table', 'mdm_portal_SapCheck') &&
+            (await colsOf('mdm_portal_SapCheck')).includes('sap_parameter')) {
+            aOldMap = await cds.run('SELECT check_id, sap_parameter, ref_field_field_id FROM mdm_portal_SapCheck');
+            if (await has('view', 'MDMPortalService_SapChecks')) { await cds.run('DROP VIEW MDMPortalService_SapChecks'); }
+            await cds.run('DROP TABLE mdm_portal_SapCheck');
+        }
+
+        if (!(await has('table', 'mdm_portal_SapCheck'))) {
+            await cds.run(ddlFor('CREATE TABLE mdm_portal_SapCheck'));
+            let aRows = [];
+            if (aOldMap) {
+                const mReg = {};
+                this._mockRegistryRows().forEach(r => { mReg[r.CheckId] = r; });
+                const mByCheck = {};
+                aOldMap.forEach(o => {
+                    const reg = mReg[o.check_id];
+                    const iSlot = reg ? [1, 2, 3, 4, 5].find(s => reg['Param' + s] === o.sap_parameter) : null;
+                    if (!iSlot || !o.ref_field_field_id) {
+                        console.warn(`[MDM] SapCheck migration: ${o.check_id} / ${o.sap_parameter} has no slot in the registry, dropped`);
+                        return;
+                    }
+                    const r = mByCheck[o.check_id] = mByCheck[o.check_id] || { check_id: o.check_id };
+                    r['param' + iSlot + '_field_field_id'] = o.ref_field_field_id;
+                });
+                aRows = Object.values(mByCheck);
+            } else {
+                // seed from the CSV that a full deploy would load
+                const path = require('path'), fs = require('fs');
+                const sCsv = path.join(cds.root, 'db', 'data', 'mdm.portal-SapCheck.csv');
+                if (fs.existsSync(sCsv)) {
+                    const aLines = fs.readFileSync(sCsv, 'utf8').split(/\r?\n/).filter(Boolean);
+                    const aHead = aLines.shift().split(',');
+                    aRows = aLines.map(l => {
+                        const a = l.split(','), o = {};
+                        aHead.forEach((h, i) => { o[h] = a[i] === '' || a[i] === undefined ? null : a[i]; });
+                        return o;
+                    });
+                }
+            }
+            if (aRows.length) { await INSERT.into('mdm.portal.SapCheck').entries(aRows); }
+            bChanged = true;
+        }
+
+        if (!(await has('table', 'mdm_portal_SapCheckResult'))) {
+            await cds.run(ddlFor('CREATE TABLE mdm_portal_SapCheckResult'));
+            bChanged = true;
+        }
+
+        // service views list their columns explicitly: rebuild them so the new columns show up
+        for (const sView of ['MDMPortalService_FieldMasters', 'MDMPortalService_SapChecks', 'MDMPortalService_SapCheckResults']) {
+            const bExists = await has('view', sView);
+            if (bExists && !bChanged) { continue; }
+            if (!bExists && !(await has('view', 'MDMPortalService_FieldMasters'))) { continue; }  // no service views in this db
+            const sDdl = ddlFor('CREATE VIEW ' + sView);
+            if (!sDdl) { continue; }
+            if (bExists) { await cds.run(`DROP VIEW ${sView}`); }
+            await cds.run(sDdl);
+        }
+        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / SAP check columns, SapCheck (slots), SapCheckResult'); }
     }
 }
 

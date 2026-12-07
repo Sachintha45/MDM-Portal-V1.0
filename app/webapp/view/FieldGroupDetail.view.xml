@@ -4,11 +4,12 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.FieldGroupDetail"
     displayBlock="true">
 
-    <Page busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
 
         <content>
             <!-- ── Shell-style top bar with breadcrumb ──────────────── -->
@@ -19,8 +20,8 @@
                         <Breadcrumbs id="pageBreadcrumb"
                                      separatorStyle="Slash"
                                      class="sapUiTinyMarginBegin">
-                            <Link text="{i18n>breadcrumb.configuration}" press=".onNavBack"/>
-                            <Link text="{i18n>breadcrumb.fieldGroups}"  press=".onNavBack"/>
+                            <Link text="Screen Setup" press=".onNavBack"/>
+                            <Link text="Section"  press=".onNavBack"/>
                             <!-- current item rendered as plain text by control -->
                         </Breadcrumbs>
                     </contentLeft>
@@ -28,10 +29,10 @@
             </VBox>
 
             <!-- ── Page heading ─────────────────────────────────────── -->
-            <VBox class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop">
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
 
                 <HBox alignItems="Center">
-                    <core:Icon id="groupIcon" src="{path: 'icon', mode: 'OneWay', formatter: '.formatIcon'}" size="2rem"
+                    <core:Icon id="groupIcon" src="{path: 'icon', mode: 'OneWay', formatter: '.formatIcon'}" size="2rem" visible="false"
                                color="Default" class="sapUiSmallMarginEnd"/>
                     <VBox>
                         <Title id="pageTitle" text="" level="H2" wrapping="false"/>
@@ -41,21 +42,17 @@
               
             </VBox>
 
-            <HBox class="sapUiTinyMarginTop sapUiMediumMarginBeginEnd">
-                <core:HTML content="&lt;hr style='border:none;border-top:1px solid var(--sapGroup_TitleBorderColor);margin:0 0 0.5rem 0;width:100%'/&gt;"/>
-            </HBox>
-
             <!-- ── Icon Tab Bar ─────────────────────────────────────── -->
-            <IconTabBar id="detailTabs" select=".onTabSelect" expanded="true"
-                        class="sapUiResponsiveContentPadding">
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true"
+                        class="sapUiResponsiveContentPadding mdmDetailTabs">
                 <items>
 
                     <!-- ── TAB 1 · General ── -->
-                    <IconTabFilter text="{i18n>tab.general}" key="general" icon="sap-icon://hint">
+                    <IconTabFilter text="{i18n>tab.general}" key="general">
                         <VBox class="sapUiMediumMarginBeginEnd">
 
-                            <Title text="{i18n>fieldGroupDetail.groupDetails}" level="H4"
-                                   class="sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="{i18n>fieldGroupDetail.groupDetails}" level="H4"/></Toolbar></headerToolbar><content>
 
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
@@ -64,22 +61,30 @@
                                     <VBox>
                                         <Label text="{i18n>lbl.masterDataType}" required="true"
                                                labelFor="selMasterDataType"/>
-                                        <Select id="selMasterDataType" width="100%"
-                                                change=".onFieldChange"
+                                        <mdm:SearchComboBox editable="{view>/editMode}" id="selMasterDataType" width="100%"
+                                                selectionChange=".onFieldChange"
                                                 items="{path: 'lookups>/masterDataTypes'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                                     </VBox>
 
                                     <!-- Group ID -->
                                     <VBox>
-                                        <Label text="{i18n>lbl.fieldGroupName}" required="true" labelFor="inGroupId"/>
+                                        <Label text="Field Group ID" labelFor="inGroupId"/>
                                         <Input id="inGroupId"
-                                               value="{group_id}"
+                                               value="{path: 'group_id', mode: 'OneWay'}"
+                                               placeholder="Generated on save"
+                                               editable="false"/>
+                                    </VBox>
+
+                                    <!-- Technical Name -->
+                                    <VBox>
+                                        <Label text="Technical Name" required="true" labelFor="inTechnicalName"/>
+                                        <Input id="inTechnicalName"
+                                               value="{technical_name}"
                                                placeholder="e.g. GRP_COCD"
-                                               editable="{view>/isNew}"
-                                               maxLength="20"
-                                               liveChange=".onFieldChange"/>
+                                               maxLength="100"
+                                               liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
 
                                     <!-- Description -->
@@ -89,84 +94,62 @@
                                                value="{description}"
                                                placeholder="e.g. Company Code Data"
                                                maxLength="100"
-                                               liveChange=".onFieldChange"/>
-                                    </VBox>
-
-                                    <!-- Icon -->
-                                    <VBox>
-                                        <Label text="{i18n>lbl.icon}" labelFor="inIcon"/>
-                                        <HBox alignItems="Center">
-                                            <core:Icon id="iconPreview" src="{path: 'icon', mode: 'OneWay', formatter: '.formatIcon'}"
-                                                       size="1.5rem" color="Default"
-                                                       class="sapUiSmallMarginEnd"/>
-                                            <Input id="inIcon"
-                                                   value="{icon}"
-                                                   placeholder="sap-icon://building"
-                                                   width="100%"
-                                                   liveChange=".onIconLiveChange"/>
-                                        </HBox>
+                                               liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
 
                                     <!-- Parent Group -->
                                     <VBox>
                                         <Label text="{i18n>filter.parentGroup}" labelFor="selParentGroup"/>
-                                        <Select id="selParentGroup" width="100%"
-                                                change=".onParentGroupChange"
-                                                forceSelection="false"
+                                        <mdm:SearchComboBox editable="{view>/editMode}" id="selParentGroup" width="100%"
+                                                selectionChange=".onParentGroupChange"
                                                 items="{path: 'lookups>/parentGroups'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
-                                        </Select>
+                                        </mdm:SearchComboBox>
                         
                                     </VBox>
 
-                                    <!-- Sequence -->
+                                    <!-- Active (next to Parent Group) -->
                                     <VBox>
-                                        <Label text="{i18n>lbl.sequence}" required="true" labelFor="inSequence"/>
-                                        <Input id="inSequence"
-                                               value="{sequence}"
-                                               type="Number"
-                                               placeholder="e.g. 1"
-                                               liveChange=".onFieldChange"/>
+                                        <Label text="{i18n>lbl.active}" labelFor="swActive"/>
+                                        <Switch id="swActive"
+                                                state="{active}"
+                                                customTextOn="Yes"
+                                                customTextOff="No"
+                                                change=".onFieldChange" enabled="{view>/editMode}"/>
                                     </VBox>
 
                                 </l:content>
                             </l:Grid>
 
-                            <!-- Active switch -->
-                            <HBox alignItems="Center" class="sapUiSmallMarginTop">
-                                <Label text="{i18n>lbl.active}" labelFor="swActive"
-                                       class="sapUiSmallMarginEnd" width="8rem"/>
-                                <Switch id="swActive"
-                                        state="{active}"
-                                        customTextOn="Yes"
-                                        customTextOff="No"
-                                        change=".onFieldChange"/>
-                            </HBox>
-
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- ── TAB 2 · Sub Groups ── -->
                     <IconTabFilter id="tabSubGroups" text="{i18n>tab.subGroups}" key="subGroups"
-                                   count="{view>/subGroupCount}"
-                                   icon="sap-icon://add-subfolder">
+                                   visible="{= !${view>/isSub} }"
+                                   count="{view>/subGroupCount}">
                         <VBox>
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="{i18n>tab.subGroups}" level="H4"/>
                                 <ToolbarSpacer/>
                                 <Button text="{i18n>fieldGroupDetail.addSubGroup}" icon="sap-icon://add"
                                         type="Emphasized" press=".onAddSubGroup"
-                                        enabled="{= !${view>/isNew}}"/>
-                            </Toolbar>
+                                        enabled="{= !${view>/isNew}}" visible="{view>/editMode}"/>
+                            </Toolbar></headerToolbar><content>
 
-                            <Table id="subGroupTable"
+                            <Table id="subGroupTable" class="sapMDMFormalTable mdmCompactRows"
                                    noDataText="{= ${view>/isNew} ? 'Save the group first to add sub-groups.' : 'No sub-groups defined yet.'}"
                                    fixedLayout="true"
                                    alternateRowColors="true"
                                    items="{subGroups>/items}">
                                 <columns>
-                                    <Column width="7rem">
-                                        <Label text="{i18n>lbl.fieldGroupName}" design="Bold"/>
+                                    <Column width="8rem">
+                                        <Label text="Field Group ID" design="Bold"/>
+                                    </Column>
+                                    <Column width="14rem">
+                                        <Label text="Technical Name" design="Bold"/>
                                     </Column>
                                     <Column>
                                         <Label text="{i18n>lbl.description}" design="Bold"/>
@@ -177,51 +160,58 @@
                                     <Column width="5rem" hAlign="Center">
                                         <Label text="{i18n>lbl.status}" design="Bold"/>
                                     </Column>
-                                    <Column width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onSubGroupRowPress">
+                                    <ColumnListItem>
                                         <cells>
-                                            <Link text="{subGroups>group_id}"
-                                                  press=".onSubGroupLinkPress" wrapping="false"/>
+                                            <Text text="{subGroups>group_id}" wrapping="false" class="mdmBoldText"/>
+                                            <Text text="{subGroups>technical_name}" wrapping="false"/>
                                             <Text text="{subGroups>description}" wrapping="false"/>
                                             <Text text="{subGroups>sequence}" wrapping="false"/>
                                             <ObjectStatus
                                                 text="{= ${subGroups>active} ? 'Active' : 'Inactive'}"
                                                 state="{= ${subGroups>active} ? 'Success' : 'Error'}"/>
-                                            <Button icon="sap-icon://slim-arrow-right"
-                                                    type="Transparent"
-                                                    press=".onSubGroupRowPress"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- ── TAB 3 · Assigned Fields ── -->
                     <IconTabFilter id="tabAssignedFields" text="{i18n>fieldGroupDetail.assignedFields}" key="assignedFields"
-                                   count="{view>/assignedFieldCount}"
-                                   icon="sap-icon://form">
+                                   count="{view>/assignedFieldCount}">
                         <VBox>
-                            <Toolbar class="sapUiSmallMarginTop">
+                            
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="{i18n>fieldGroupDetail.assignedFieldsDesc}" level="H4"/>
                                 <ToolbarSpacer/>
                                 <Button icon="sap-icon://add"
                                         text="Assign Fields"
                                         type="Emphasized"
                                         press=".onAssignFieldsToGroup"
-                                        enabled="{= !${view>/isNew} }"/>
-                            </Toolbar>
+                                        enabled="{= !${view>/isNew} }" visible="{view>/editMode}"/>
+                            </Toolbar></headerToolbar><content>
 
-                            <Table id="fieldsTable"
+                            <Table id="fieldsTable" class="sapMDMFormalTable mdmCompactRows"
                                    noDataText="No fields assigned to this group yet."
                                    fixedLayout="true"
                                    alternateRowColors="true"
-                                   items="{assignedFields>/items}">
+                                   groupHeaderFactory=".getFieldGroupHeader"
+                                   items="{
+                                       path: 'assignedFields>/items',
+                                       sorter: [
+                                           {path: 'group_key', group: true},
+                                           {path: 'field_id'}
+                                       ]
+                                   }">
                                 <columns>
                                     <Column width="8rem">
                                         <Label text="{i18n>col.fieldId}" design="Bold"/>
+                                    </Column>
+                                    <Column width="10rem">
+                                        <Label text="Technical Name" design="Bold"/>
                                     </Column>
                                     <Column>
                                         <Label text="{i18n>lbl.description}" design="Bold"/>
@@ -235,13 +225,13 @@
                                     <Column width="5rem" hAlign="Center">
                                         <Label text="{i18n>lbl.status}" design="Bold"/>
                                     </Column>
-                                    <Column width="3rem" hAlign="End"/>
+                                    <Column visible="{view>/editMode}" width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onFieldRowPress">
+                                    <ColumnListItem>
                                         <cells>
-                                            <Link text="{assignedFields>field_id}"
-                                                  press=".onFieldLinkPress" wrapping="false"/>
+                                            <Text text="{assignedFields>field_id}" wrapping="false" class="mdmBoldText"/>
+                                            <Text text="{assignedFields>technical_name}" wrapping="false"/>
                                             <Text text="{assignedFields>description}" wrapping="false"/>
                                             <Text text="{assignedFields>data_type}"   wrapping="false"/>
                                             <Text text="{assignedFields>display_type}" wrapping="false"/>
@@ -251,64 +241,42 @@
                                             <Button icon="sap-icon://decline"
                                                     type="Transparent"
                                                     tooltip="Remove from group"
-                                                    press=".onRemoveFieldFromGroup"/>
+                                                    press=".onRemoveFieldFromGroup" visible="{view>/editMode}"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
                             </Table>
-                        </VBox>
+                        </content></Panel>
+</VBox>
                     </IconTabFilter>
 
                     <!-- ── TAB 4 · Change Log ── -->
-                                        <IconTabFilter text="{i18n>tab.changeLog}" key="changelog" icon="sap-icon://history">
-                        <VBox class="sapUiSmallMarginBeginEnd sapUiSmallMarginTop sapUiSmallMarginBottom">
-                            <Title text="{i18n>lbl.recordInfo}" level="H5" class="sapUiTinyMarginBottom"/>
-                            <HBox wrap="Wrap">
-                                <VBox width="12rem" class="sapUiTinyMarginEnd">
-                                    <Label text="{i18n>lbl.createdOn}" design="Bold"/>
-                                    <Text id="clCreatedAt" text="{view>/clCreatedAt}" wrapping="false"/>
-                                </VBox>
-                                <VBox width="12rem" class="sapUiTinyMarginEnd">
-                                    <Label text="{i18n>lbl.createdBy}" design="Bold"/>
-                                    <Text id="clCreatedBy" text="{view>/clCreatedBy}" wrapping="false"/>
-                                </VBox>
-                                <VBox width="12rem" class="sapUiTinyMarginEnd">
-                                    <Label text="{i18n>lbl.modifiedOn}" design="Bold"/>
-                                    <Text id="clModifiedAt" text="{view>/clModifiedAt}" wrapping="false"/>
-                                </VBox>
-                                <VBox width="12rem">
-                                    <Label text="{i18n>lbl.modifiedBy}" design="Bold"/>
-                                    <Text id="clModifiedBy" text="{view>/clModifiedBy}" wrapping="false"/>
-                                </VBox>
-                            </HBox>
-                        </VBox>
-                        <Table id="logTable"
-                               noDataText="No changes recorded yet."
-                               alternateRowColors="true"
-                               items="{path: '/AuditLogs', suspended: true}">
+                    <IconTabFilter text="Change History" key="changelog">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change History" level="H4"/></Toolbar></headerToolbar><content>
+                        <Table id="logTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No changes recorded yet." fixedLayout="true"
+                               alternateRowColors="true" items="{history>/items}">
                             <columns>
-                                <Column width="11rem"><Label text="{i18n>col.timestamp}" design="Bold"/></Column>
-                                <Column width="9rem"><Label text="{i18n>col.user}" design="Bold"/></Column>
-                                <Column width="7rem"><Label text="{i18n>col.action}" design="Bold"/></Column>
-                                <Column><Label text="{i18n>lbl.triggerBefore}" design="Bold"/></Column>
-                                <Column><Label text="{i18n>lbl.triggerAfter}" design="Bold"/></Column>
+                                <Column width="11rem"><Label text="Date / Time" design="Bold"/></Column>
+                                <Column width="9rem"><Label text="User" design="Bold"/></Column>
+                                <Column width="6rem"><Label text="Action" design="Bold"/></Column>
+                                <Column width="14rem"><Label text="Changed Field" design="Bold"/></Column>
+                                <Column><Label text="Old Value" design="Bold"/></Column>
+                                <Column><Label text="New Value" design="Bold"/></Column>
                             </columns>
                             <items>
                                 <ColumnListItem>
                                     <cells>
-                                        <Text text="{acted_at}" wrapping="false"/>
-                                        <Text text="{actor}"    wrapping="false"/>
-                                        <ObjectStatus
-                                            text="{action}"
-                                            state="{= ${action} === 'CREATE' ? 'Success' :
-                                                   ${action} === 'DELETE' ? 'Error'   :
-                                                   ${action} === 'UPDATE' ? 'Warning' : 'None'}"/>
-                                        <Text text="{before_value}" maxLines="3"/>
-                                        <Text text="{after_value}"  maxLines="3"/>
+                                        <Text text="{= ${history>first} ? ${history>on} : '' }" wrapping="false"/>
+                                        <Text text="{= ${history>first} ? ${history>by} : '' }" wrapping="false"/>
+                                        <ObjectStatus text="{= ${history>first} ? ${history>action} : '' }" state="{history>state}"/>
+                                        <Text text="{history>param}" class="mdmBoldText"/>
+                                        <Text text="{history>oldv}" maxLines="3"/>
+                                        <Text text="{history>newv}" maxLines="3"/>
                                     </cells>
                                 </ColumnListItem>
                             </items>
                         </Table>
+                    </content></Panel>
                     </IconTabFilter>
 
                 </items>
@@ -318,10 +286,9 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
-                <Button id="btnCopy"   text="{i18n>btn.copy}"   icon="sap-icon://copy"
-                        type="Transparent" press=".onCopy"/>
-                <Button id="btnCancel" text="{i18n>btn.cancel}" type="Default" press=".onCancel"/>
-                <Button id="btnSave"   text="{i18n>btn.save}"   type="Emphasized" press=".onSave"/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnCancel" text="{i18n>btn.cancel}" type="Default" press=".onCancel" visible="{view>/editMode}"/>
+                <Button id="btnSave"   text="{i18n>btn.save}"   type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>
         </footer>
 

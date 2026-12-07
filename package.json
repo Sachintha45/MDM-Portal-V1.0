@@ -4,7 +4,7 @@
   "description": "MDM Portal CAP Application",
   "main": "srv/server.js",
   "scripts": {
-    "start": "node srv/server.js",
+    "start": "cds run",
     "dev": "cds watch --exclude db/*.sqlite*,db/*.db,*.log",
     "build": "cds build --production"
   },
@@ -12,15 +12,69 @@
   "author": "",
   "license": "UNLICENSED",
   "dependencies": {
-    "@cap-js/hana": "^2",
+    "@cap-js/hana": "^2.8.1",
     "@cap-js/sqlite": "^2",
+    "@sap-cloud-sdk/connectivity": "^4.8.0",
+    "@sap-cloud-sdk/http-client": "^4.8.0",
+    "@sap-cloud-sdk/resilience": "^4.8.0",
     "@sap/cds": "^9.9.1",
-    "@sap/cds-dk": "^9.9.3",
-    "@sap/hana-client": "^2",
-    "@sap/xssec": "^4",
     "express": "^4.18.2",
-    "passport": "^0",
     "uuid": "^14.0.0"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "@cap-js/sqlite": "^2",
+    "@sap/cds-dk": "latest"
+  },
+  "cds": {
+    "server": {
+      "body_parser": {
+        "limit": "10mb"
+      }
+    },
+    "requires": {
+      "db": {
+        "kind": "sqlite",
+        "credentials": {
+          "url": "db.sqlite"
+        }
+      },
+      "workflow": {
+        "kind": "rest",
+        "credentials": {
+          "destination": "MDM_Workflow_Dest"
+        }
+      },
+      "API_BUSINESS_PARTNER": {
+        "kind": "odata-v2",
+        "csrf": true,
+        "credentials": {
+          "destination": "DOX_SBX",
+          "path": "/sap/opu/odata/sap/API_BUSINESS_PARTNER"
+        }
+      },
+      "ZMDM_VALIDATION_SRV": {
+        "kind": "odata-v2",
+        "model": "srv/external/ZMDM_VALIDATION_SRV",
+        "csrf": true,
+        "credentials": {
+          "destination": "DOX_SBX",
+          "path": "/sap/opu/odata/sap/ZMDM_VALIDATION_SRV"
+        }
+      }
+    },
+    "[development]": {
+      "requires": {
+        "auth": {
+          "kind": "dummy"
+        }
+      }
+    },
+    "[production]": {
+      "requires": {
+        "db": {
+          "kind": "hana"
+        }
+      }
+    }
+  }
 }

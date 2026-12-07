@@ -1,0 +1,12 @@
+/* ================================================================
+   AUTO-HIDE MENU — slim icon rail that opens on hover.
+   When it opens the page moves over (see _adjustContentWidth in
+   App.controller.js), so nothing is hidden behind the menu.
+   ================================================================ */
+.sapTntToolPage.mdmAutoHide .sapTntToolPageAside,
+.sapTntToolPage.mdmAutoHide .sapTntToolPageSideContent {
+    transition: width 0.2s ease !important;
+}
+.sapTntToolPage.mdmAutoHide .sapTntToolPageMainContent {
+    transition: margin-left 0.2s ease, width 0.2s ease !important;
+}

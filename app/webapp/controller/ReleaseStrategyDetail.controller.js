@@ -10,6 +10,7 @@ sap.ui.define([
     "sap/m/Input",
     "sap/m/Label",
     "sap/m/Select",
+    "mdm/portal/control/SearchComboBox",
     "sap/m/Switch",
     "sap/m/Text",
     "sap/m/Title",
@@ -21,7 +22,7 @@ sap.ui.define([
     "sap/ui/layout/form/SimpleForm"
 ], function (
     Controller, JSONModel, Filter, FilterOperator,
-    MessageToast, MessageBox, Dialog, Button, Input, Label, Select, Switch,
+    MessageToast, MessageBox, Dialog, Button, Input, Label, Select, SearchComboBox, Switch,
     Text, Title, VBox, HBox, Avatar, Icon, Item, SimpleForm
 ) {
     "use strict";
@@ -294,7 +295,7 @@ sap.ui.define([
             var bEdit = !!oExistingCtx;
 
             if (!this._oValueDialog) {
-                var oCriteriaSelect = new Select({ forceSelection: false });
+                var oCriteriaSelect = new SearchComboBox({ width: "100%" });
                 var oOperatorSelect = new Select({
                     selectedKey: "EQ",
                     items: [
@@ -776,7 +777,7 @@ sap.ui.define([
             var bEdit = !!oExistingCtx;
 
             if (!this._oStepDialog) {
-                var oCodeSelect = new Select({ forceSelection: false });
+                var oCodeSelect = new SearchComboBox({ width: "100%" });
                 var oSeqInput   = new Input({ type: "Number", placeholder: "e.g. 1", maxLength: 3 });
                 var oFlowSelect = new Select({
                     selectedKey: "SEQ",
@@ -1038,6 +1039,8 @@ sap.ui.define([
 
                     if (bWasCreated) {
                         this._oCreateListBinding = null;
+                        this._oViewModel.setProperty("/leaveOk", true);   // saved: leave without asking
+
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
                         oCtx.requestObject().then(function (oData) {
@@ -1061,6 +1064,8 @@ sap.ui.define([
 
         // ── Cancel ───────────────────────────────────────────────────
         onCancel: function () {
+            // new record: going back to the list asks "discard?" once (util/LeaveGuard)
+            if (this._oViewModel.getProperty("/isNew")) { this.onNavBack(); return; }
             var fnGoBack = function () {
                 var oModel = this.getOwnerComponent().getModel();
                 oModel.resetChanges("releaseStrategyUpdate");

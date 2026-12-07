@@ -1,0 +1,150 @@
+search_help_search_help_id,position,technical_name,description,is_import,is_export,ref_field_field_id
+SH001,1,CODE,Country Key,false,true,BPF005
+SH002,1,CODE,Street Address Undeliverable Flag,false,true,BPF007
+SH003,1,CODE,PO box country,false,true,BPF018
+SH004,1,CODE,"Region for PO Box (Country, State, Provi",false,true,BPF021
+SH005,1,CODE,Region (State Province County),false,true,BPF024
+SH006,1,CODE,Address time zone,false,true,BPF031
+SH007,1,CODE,Transportation zone to or from which the,false,true,BPF032
+SH008,1,CODE,Country for telephone/fax number,false,true,BPF043
+SH009,1,CODE,Country for telephone/fax number,false,true,BPF046
+SH010,1,CODE,Country for telephone/fax number,false,true,BPF049
+SH011,1,CODE,Tax Jurisdiction,false,true,BPF054
+SH012,1,CODE,BP: Legal form of organization,false,true,BPF061
+SH013,1,CODE,Legal Entity of Organization,false,true,BPF062
+SH014,1,CODE,Industry,false,true,BPF068
+SH015,1,CODE,Tax Number Category,false,true,BPF070
+SH016,1,CODE,Identification Type,false,true,BPF073
+SH017,1,CODE,Country,false,true,BPF079
+SH018,1,CODE,Region,false,true,BPF080
+SH019,1,CODE,Business Partner Type,false,true,BPF081
+SH020,1,CODE,Authorization Group,false,true,BPF082
+SH021,1,CODE,Business Partner Print Format,false,true,BPF083
+SH022,1,CODE,Data Origin Types,false,true,BPF084
+SH023,1,CODE,Sales Organization,false,true,BPF087
+SH024,1,CODE,Distribution Channel,false,true,BPF088
+SH025,1,CODE,Division,false,true,BPF089
+SH026,1,CODE,Currency,false,true,BPF090
+SH027,1,CODE,Sales District,false,true,BPF091
+SH028,1,CODE,Customer Price Group,false,true,BPF092
+SH029,1,CODE,Customer Classification for Pricing Proc,false,true,BPF093
+SH030,1,CODE,Delivery Plant(Own or External),false,true,BPF094
+SH031,1,CODE,Incoterms(Part1),false,true,BPF095
+SH032,1,CODE,Terms of Payment key,false,true,BPF097
+SH033,1,CODE,Account Assigment Group for this custome,false,true,BPF098
+SH034,1,CODE,Tax classification for customer,false,true,BPF099
+SH035,1,CODE,Reconciliation Account in General Ledger,false,true,BPF101
+SH036,1,CODE,Terms of payment Key,false,true,BPF102
+SH037,1,CODE,Country Key,false,true,BPF104
+SH038,1,CODE,Country,false,true,BPF105
+SH039,1,CODE,"Region (State, Province, County)",false,true,BPF107
+SH040,1,CODE,Region,false,true,BPF108
+SH041,1,CODE,Description,false,true,BPF123
+SH042,1,CODE,Name:Business Partner Tax Number Categor,false,true,BPF124
+SH043,1,CODE,Description,false,true,BPF125
+SH044,1,CODE,Payment Card Type,false,true,BPF137
+SH045,1,CODE,Busimess Partner:Contact Permission,false,true,BPF145
+SH046,1,CODE,Message language,false,true,BPF149
+SH047,1,CODE,Reason for Undesirability,false,true,BPF165
+SH048,1,CODE,Factory calendar,false,true,BPF169
+SH049,1,CODE,Company ID of trading partner,false,true,BPF170
+SH050,1,CODE,Grouping Character,false,true,BPF171
+SH051,1,CODE,Target Group,false,true,BPF174
+SH052,1,CODE,Country of Organization's Registered Off,false,true,BPF175
+SH053,1,CODE,Region of Registered Office,false,true,BPF176
+SH054,1,CODE,Balance Sheet Currency,false,true,BPF178
+SH055,1,CODE,Balance Sheet Display,false,true,BPF179
+SH056,1,CODE,Customer Account Group,false,true,BPF182
+SH057,1,CODE,Account Number of Vendor or Creditor,false,true,BPF183
+SH058,1,CODE,Currency of sales figure,false,true,BPF193
+SH059,1,CODE,Account number of an alternative,false,true,BPF199
+SH060,1,CODE,Fiscal year Variant,false,true,BPF200
+SH061,1,CODE,Nielsen ID,false,true,BPF202
+SH062,1,CODE,Customer classification,false,true,BPF204
+SH063,1,CODE,Industry code 1,false,true,BPF205
+SH064,1,CODE,Industry code 2,false,true,BPF206
+SH065,1,CODE,Industry code 3,false,true,BPF207
+SH066,1,CODE,Industry code 4,false,true,BPF208
+SH067,1,CODE,Industry code 5,false,true,BPF209
+SH068,1,CODE,Account number of the master record with,false,true,BPF222
+SH069,1,CODE,CRT Number,false,true,BPF237
+SH070,1,CODE,Attribute 1,false,true,BPF243
+SH071,1,CODE,Attribute 2,false,true,BPF244
+SH072,1,CODE,Attribute 3,false,true,BPF245
+SH073,1,CODE,Attribute 4,false,true,BPF246
+SH074,1,CODE,Attribute 5,false,true,BPF247
+SH075,1,CODE,Attribute 6,false,true,BPF248
+SH076,1,CODE,Attribute 7,false,true,BPF249
+SH077,1,CODE,Attribute 8,false,true,BPF250
+SH078,1,CODE,Attribute 9,false,true,BPF251
+SH079,1,CODE,Attribute 10,false,true,BPF252
+SH080,1,CODE,Customer condition group 1,false,true,BPF253
+SH081,1,CODE,Customer condition group 2,false,true,BPF254
+SH082,1,CODE,Customer condition group 3,false,true,BPF255
+SH083,1,CODE,Customer condition group 4,false,true,BPF256
+SH084,1,CODE,Customer condition group 5,false,true,BPF257
+SH085,1,CODE,Unloading Point,false,true,BPF259
+SH086,1,CODE,Customer's factory calendar,false,true,BPF261
+SH087,1,CODE,Object Text,false,true,BPF262
+SH088,1,CODE,Description,false,true,BPF265
+SH089,1,CODE,Department number,false,true,BPF270
+SH090,1,CODE,Business Partner Number,false,true,BPF271
+SH091,1,CODE,Customer Group,false,true,BPF275
+SH092,1,CODE,Sales Office,false,true,BPF276
+SH093,1,CODE,Sales Group,false,true,BPF277
+SH094,1,CODE,Customer procedure for product proposal,false,true,BPF285
+SH095,1,CODE,Exchange rate Type,false,true,BPF286
+SH096,1,CODE,Price List Type,false,true,BPF287
+SH097,1,CODE,Customer Statistics Group,false,true,BPF288
+SH098,1,CODE,Delivery Priority,false,true,BPF290
+SH099,1,CODE,Shipping Condition,false,true,BPF292
+SH100,1,CODE,Partial delivery at item level,false,true,BPF297
+SH101,1,CODE,Invoice Dates(Calender identification),false,true,BPF304
+SH102,1,CODE,Invoice list schedule(calendar identific,false,true,BPF305
+SH103,1,CODE,Departure country(country from which the,false,true,BPF308
+SH104,1,CODE,"Tax category(sales tax,federal sales tax",false,true,BPF310
+SH105,1,CODE,Message transmission medium,false,true,BPF312
+SH106,1,CODE,Dispatch time,false,true,BPF314
+SH107,1,CODE,Partner Function,false,true,BPF317
+SH108,1,CODE,SD business partner identifier(number or,false,true,BPF319
+SH109,1,CODE,Central order block for customer,false,true,BPF328
+SH110,1,CODE,Customer order block(sales area),false,true,BPF329
+SH111,1,CODE,Central delivery block for the customer,false,true,BPF330
+SH112,1,CODE,Customer delivery block(sales area),false,true,BPF331
+SH113,1,CODE,Central billing block for customer,false,true,BPF332
+SH114,1,CODE,Billing block for customer(sales and dis,false,true,BPF333
+SH115,1,CODE,Head office acccount number,false,true,BPF337
+SH116,1,CODE,Key for sorting according to assignment ,false,true,BPF338
+SH117,1,CODE,Planning Group,false,true,BPF339
+SH118,1,CODE,Interest calculation indicator,false,true,BPF341
+SH119,1,CODE,Personel Number(Batch Input Field),false,true,BPF346
+SH120,1,CODE,Account Number of Buying Group,false,true,BPF347
+SH121,1,CODE,Tolerance Group for Business Partner/G/L,false,true,BPF348
+SH122,1,CODE,Terms of payment Key for Bill of exchang,false,true,BPF349
+SH123,1,CODE,Short Key for a house bank,false,true,BPF353
+SH124,1,CODE,Block Key for payment,false,true,BPF354
+SH125,1,CODE,Key for Payment Grouping,false,true,BPF356
+SH126,1,CODE,Acoount number of an alternative payer,false,true,BPF362
+SH127,1,CODE,Next payee,false,true,BPF363
+SH128,1,CODE,Accounts recevible pledging indicator,false,true,BPF364
+SH129,1,CODE,Reason Code Conversion Version,false,true,BPF366
+SH130,1,CODE,Selection Rule for Payment Adivices,false,true,BPF367
+SH131,1,CODE,Dunning procedure,false,true,BPF368
+SH132,1,CODE,Dunning Block,false,true,BPF369
+SH133,1,CODE,Account Number of the Dunning Recipient,false,true,BPF370
+SH134,1,CODE,Key for Dunning Notice Grouping,false,true,BPF376
+SH135,1,CODE,Indicator for Periodic Account Statement,false,true,BPF382
+SH136,1,CODE,Indicator for withholding Tax Type,false,true,BPF398
+SH137,1,CODE,CODE,false,true,
+SH138,1,CODE,CODE,false,true,
+SH139,1,CODE,CODE,false,true,
+SH140,1,CODE,CODE,false,true,
+SH141,1,CODE,CODE,false,true,
+SH142,1,CODE,CODE,false,true,
+SH143,1,CODE,CODE,false,true,
+SH144,1,CODE,CODE,false,true,
+SH145,1,CODE,CODE,false,true,
+SH146,1,CODE,CODE,false,true,
+SH147,1,CODE,CODE,false,true,
+SH148,1,CODE,CODE,false,true,
+SH149,1,CODE,CODE,false,true,

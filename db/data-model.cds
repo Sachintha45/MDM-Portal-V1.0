@@ -1,5 +1,5 @@
 namespace mdm.portal;
-using { managed } from '@sap/cds/common';
+using { managed, cuid } from '@sap/cds/common';
 using { mdm.portal } from '../db/data-model';
 
 
@@ -59,6 +59,8 @@ type DataType               : String(20) @assert.range enum { STRING; INTEGER; D
 type FieldStatus            : String(10) @assert.range enum { REQUIRED; OPTIONAL; SUPPRESS; };
 type ActiveStatus           : String(10) @assert.range enum { ACTIVE; INACTIVE; };
 type TriggerOn              : String(10) @assert.range enum { FIELD; SAVE; };
+type ValidationMode         : String(10) @assert.range enum { RULE; SAP; };
+type MessageType            : String(15) @assert.range enum { INFORMATION; WARNING; ERROR; };
 type AccountType            : String(10) @assert.range enum { CUSTOMER; VENDOR; };
 type AccountScope           : String(10) @assert.range enum { CUSTOMER; VENDOR; BOTH; };
 type AssignmentMode         : String(10) @assert.range enum { INTERNAL; EXTERNAL; };
@@ -75,7 +77,7 @@ type NotificationChannel    : String(10) @assert.range enum { EMAIL; IN_APP; };
 type NotificationStatus     : String(10) @assert.range enum { PENDING; SENT; FAILED; };
 type OperatorType           : String(10) @assert.range enum { EQ; NE; ![IN]; ![ANY]; BETWEEN; };
 
-type CRRequestType          : String(10) @assert.range enum { CREATE; CHANGE; EXTEND; };
+type CRRequestType          : String(10) @assert.range enum { CREATE; CHANGE; EXTEND; DELETE; };
 type CRPriority             : String(10) @assert.range enum { NORMAL; HIGH; };
 type CRStatus               : String(20) @assert.range enum { DRAFT; IN_APPROVAL; APPROVED; REJECTED; POSTED; POSTING_FAILED; CANCELLED; SENT_BACK; };
 
@@ -90,8 +92,14 @@ entity MasterDataType : managed {
         active              : Boolean               not null default true;
 }
 
+// IDs of FieldGroup, ValueTable, SearchHelp, FieldMaster, BPRole and AccountGroup are generated on create
+// (prefix + running number, e.g. BPG001). technical_name holds the S/4HANA
+// reference. It is @mandatory rather than NOT NULL so the column can be added
+// to HANA tables that already contain rows.
+@assert.unique.technicalName: [technical_name]
 entity FieldGroup : managed {
-    key group_id            : String(20);
+    key group_id            : String(100);           // e.g. BPG001
+        technical_name      : String(100) @mandatory;
         parent_group_id     : Association to FieldGroup;
         master_data_type    : Association to MasterDataType not null;
         description         : String(100) not null;
@@ -100,16 +108,65 @@ entity FieldGroup : managed {
         active              : Boolean     not null default true;
 }
 
+// ── Value Tables and Search Helps (design v2, Dec 2026) ─────────────────────
+// A Value Table holds the allowed values (data) for up to 4 fields, together
+// with the SAP technical name of each field. A Search Help says how a screen
+// field uses a value table: description of each field, which screen fields are
+// imported as filters and which are exported back to the screen.
+// IDs are generated: VH001... for value tables, SH001... for search helps.
 entity ValueTable : managed {
-    key value_table_id  : String(20);
-        description     : String(100) not null;
-        source_table    : String(60)  not null;
-        input_1         : String(40);
-        input_2         : String(40);
-        input_3         : String(40);
-        output_key      : String(40)  not null;
-        output_desc     : String(40)  not null;
-        status          : ActiveStatus not null;
+    key value_table_id    : String(30);              // e.g. VH001
+        description       : String(100) not null;
+        backend_table     : String(60);              // SAP reference table, e.g. TVTA + TVKO
+        source            : ValueTableSource not null default 'Manual';
+        field1_tech_name  : String(30);
+        field2_tech_name  : String(30);
+        field3_tech_name  : String(30);
+        field4_tech_name  : String(30);
+        field5_tech_name  : String(30);
+        field1_desc       : String(40);
+        field2_desc       : String(40);
+        field3_desc       : String(40);
+        field4_desc       : String(40);
+        field5_desc       : String(40);
+        is_active         : Boolean not null default true;
+        last_loaded_at    : Timestamp;
+        entries           : Composition of many ValueTableEntry on entries.value_table = $self;
+}
+
+type ValueTableSource : String(10) @assert.range enum { SAP; Manual; };
+
+// One value. Unique key: value_table + all fields that have a technical name (checked in the service).
+entity ValueTableEntry : managed {
+    key ID            : UUID;
+        value_table   : Association to ValueTable not null;
+        field1        : String(40);
+        field2        : String(40);
+        field3        : String(40);
+        field4        : String(40);
+        field5        : String(40);
+        text          : String(120);
+        is_active     : Boolean not null default true;
+}
+
+entity SearchHelp : managed {
+    key search_help_id : String(30);                 // e.g. SH001
+        description    : String(100) not null;
+        value_table    : Association to ValueTable not null;
+        max_results    : Integer not null default 500;
+        is_active      : Boolean not null default true;
+        fields         : Composition of many SearchHelpField on fields.search_help = $self;
+}
+
+// 4 rows per search help (one per position = Field1..Field4 of the value table).
+entity SearchHelpField : managed {
+    key search_help    : Association to SearchHelp;
+    key position       : Integer;                    // 1..5
+        technical_name : String(30);                 // copied from the value table
+        description    : String(40);
+        is_import      : Boolean not null default false;  // value of the ref screen field narrows the list
+        is_export      : Boolean not null default false;  // selected value is written back to the ref screen field
+        ref_field      : Association to FieldMaster;      // screen field (Screen Setup > Fields)
 }
 
 entity ValidationRule : managed {
@@ -123,16 +180,102 @@ entity ValidationRule : managed {
         error_message   : String(200) not null;
 }
 
+// NOTE (2026-12-01): technical_name is NOT unique on FieldMaster - the same S/4
+// field name legitimately appears in several field groups (e.g. NAME1, LOEVM, SPRAS).
 entity FieldMaster : managed {
-    key field_id        : String(40);
+    key field_id        : String(40);             // e.g. BPF001 – referenced by all other modules
+        technical_name  : String(40) @mandatory;  // S/4HANA field name, e.g. TITLE_MEDI
+        master_data_type : Association to MasterDataType;  // chosen when the field is created, not changeable
         description     : String(100)  not null;
         data_type       : DataType     not null;
-        length          : Integer;
+        length          : Integer;                // Max Length (required on the screen)
+        min_length      : Integer;                // Min Length (optional, <= length)
         decimals        : Integer;
         main_group      : Association to FieldGroup;
         sub_group       : Association to FieldGroup;
-        value_table     : Association to ValueTable;
+        search_help     : Association to SearchHelp;
         display_type    : DisplayType  not null;
+        validation      : Association to ValidationRule;
+        // Validation tab (Field Validation Setup spec): Input fields choose Rule or SAP;
+        // trigger / message type / message are kept on the field itself.
+        validation_mode    : ValidationMode default 'RULE';
+        validation_trigger : TriggerOn      default 'FIELD';
+        message_type       : MessageType    default 'ERROR';
+        message_text       : String(200);
+        // SAP Level Validation: the value is checked in SAP by the chosen Check ID
+        sap_validation     : Boolean        not null default false;
+        sap_check_id       : String(30);
+        source_table    : String(40);
+        source_field    : String(40);
+        active          : Boolean      not null default true;
+        grid            : Boolean      not null default false;
+        grid_columns    : Composition of many GridColumn on grid_columns.field_field_id = $self.field_id;
+}
+
+// SAP Level Validation — the portal's MAPPING for one SAP check (guide v2,
+// DataCheckMapping): which screen field supplies each input slot Param1–Param5.
+// The checks and the names of their slots are owned by SAP and read live from
+// ZMDM_VALIDATION_SRV/CheckRegistrySet (service entity SapCheckRegistry).
+// The value checked (FieldValue) is the field that carries the Check ID
+// (FieldMaster.sap_check_id); its messages are shown on that field (FieldRef).
+// e.g. BP_SALES_AREA: value = Division, Param1 (VKORG) -> BPF087, Param2 (VTWEG) -> BPF088
+entity SapCheck : managed {
+    key check_id     : String(30);                    // CheckRegistrySet.CheckId
+        param1_field : Association to FieldMaster;    // screen field for registry Param1
+        param2_field : Association to FieldMaster;
+        param3_field : Association to FieldMaster;
+        param4_field : Association to FieldMaster;
+        param5_field : Association to FieldMaster;
+}
+
+// Every SAP validation response, kept against the portal request number: SAP keeps
+// no log of these calls. One row per check sent.
+entity SapCheckResult : cuid, managed {
+    request_id  : String(40);     // RequestId sent (CR number, or NEW-... before the first save)
+    moment      : String(20);     // SUBMIT | FINAL_APPROVAL
+    check_id    : String(30);
+    field_ref   : String(60);     // <role>.<field id>[#instance]
+    field_value : String(255);
+    params      : String(1000);   // Param1–Param5 sent, as JSON
+    status      : String(2);      // OK | W | E | T
+    msg_class   : String(20);
+    msg_no      : String(3);
+    message     : String(500);
+    mock        : Boolean default false;   // answered by the local mock, not SAP
+}
+
+// Values offered by a field whose display_type is DROPDOWN.
+entity FieldOption : managed {
+    key field_field_id : String(40) not null;   // FieldMaster.field_id
+    key option_key     : String(60);
+        option_text    : String(100) not null;
+        sequence       : Integer;
+}
+
+// Values offered by a grid column whose display_type is DROPDOWN
+// (same idea as FieldOption for a normal field).
+entity GridColumnOption : managed {
+    key field_field_id : String(40) not null;   // GridColumn.field_field_id
+    key column_name    : String(40) not null;   // GridColumn.column_name
+    key option_key     : String(60);
+        option_text    : String(100) not null;
+        sequence       : Integer;
+}
+
+// Column definitions for a field whose display_type is maintained as a grid
+// (FieldMaster.grid = true). Each row is one column of that grid, carrying
+// its own data_type/display_type/validation the same way FIELD_MASTER does
+// for a normal single-value field.
+entity GridColumn : managed {
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
+    key column_name     : String(40);
+        data_type       : DataType     not null;
+        length          : Integer;
+        decimals        : Integer;
+        description     : String(100)  not null;
+        display_type    : DisplayType  not null;
+        search_help     : Association to SearchHelp;
         validation      : Association to ValidationRule;
         source_table    : String(40);
         source_field    : String(40);
@@ -150,15 +293,18 @@ entity BPCategory : managed {
 
 entity BPCategoryField : managed {
     key category        : Association to BPCategory  not null;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         field_status    : FieldStatus not null;
         sequence        : Integer     not null;
         default_value   : String(200);
         multiple_values : Boolean     not null default false;
 }
 
+@assert.unique.technicalName: [technical_name]
 entity BPRole : managed {
-    key role_id             : String(10);
+    key role_id             : String(10);            // e.g. BPR001
+        technical_name      : String(10) @mandatory; // S/4HANA BP role, e.g. FLCU01
         description         : String(100) not null;
         master_data_type    : Association to MasterDataType not null;
         account_scope       : AccountScope not null default 'CUSTOMER';
@@ -172,7 +318,8 @@ entity BPRole : managed {
 
 entity BPRoleField : managed {
     key role            : Association to BPRole      not null;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         field_status    : FieldStatus not null;
         sequence        : Integer     not null;
         default_value   : String(200);
@@ -181,7 +328,8 @@ entity BPRoleField : managed {
 
 entity BPRolePrereqField : managed {
     key role            : Association to BPRole      not null;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         sequence        : Integer not null;
 }
 
@@ -191,8 +339,10 @@ entity BPRoleDependency : managed {
         auto_pull           : Boolean not null default true;
 }
 
+@assert.unique.technicalName: [technical_name]
 entity AccountGroup : managed {
-    key account_group_id    : String(10);
+    key account_group_id    : String(10);            // e.g. ACG001
+        technical_name      : String(10) @mandatory; // S/4HANA BP grouping, e.g. 0001
         description         : String(100)    not null;
         type                : AccountType    not null;
         number_range_id     : String(10)     not null;
@@ -204,7 +354,8 @@ entity AccountGroup : managed {
 
 entity AccountGroupField : managed {
     key account_group   : Association to AccountGroup  not null;
-    key field           : Association to FieldMaster   not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
         field_status    : FieldStatus not null;
         sequence        : Integer     not null;
         default_value   : String(200);
@@ -286,7 +437,8 @@ entity StrategyCharacteristic : managed {
     key characteristic_id   : String(20);
     key master_data_type    : Association to MasterDataType not null;
         description         : String(100)     not null;
-        field               : Association to FieldMaster not null;
+        field_field_id      : String(40) not null;
+        field               : Association to FieldMaster on field.field_id = field_field_id;
         data_type           : StrategyDataType not null;
         active              : Boolean          not null default true;
         values              : Composition of many StrategyCharacteristicValue on values.characteristic = $self;
@@ -375,6 +527,9 @@ entity CRHeader : managed {
         strategy            : Association to ReleaseStrategy;
         posted_object_no    : String(20);
         posted_at           : Timestamp;
+        // Reason of the last failed S/4HANA posting (status POSTING_FAILED),
+        // shown to the requester; cleared again once posting succeeds.
+        posting_error       : String(5000);
         submitted_at        : Timestamp;
         bp_roles            : Composition of many CRBPRole on bp_roles.cr = $self;
         field_values        : Composition of many CRFieldValue on field_values.cr = $self;
@@ -392,7 +547,15 @@ entity CRFieldValue : managed {
     key cr              : Association to CRHeader    not null;
     key role_id         : String(10);
     key instance_no     : Integer not null default 1;
-    key field           : Association to FieldMaster not null;
+    key field_field_id : String(40) not null;
+        field          : Association to FieldMaster on field.field_id = field_field_id;
+    // Grid-type fields only (FieldMaster.grid = true): column_name identifies
+    // which GridColumn this value belongs to, and counter distinguishes rows
+    // when the grid holds more than one row for the same field. Both are ''/0
+    // for ordinary single-value fields, mirroring the role_id/instance_no
+    // pattern already used above for non-role-level rows.
+    key column_name     : String(20) default '';
+    key counter          : Integer   not null default 0;
         old_value       : String(2000);
         new_value       : String(2000);
         source_level    : String(20) not null @assert.range enum { CATEGORY; ROLE; ACCOUNT_GROUP; };
@@ -426,6 +589,12 @@ entity CRReleaseStep : managed {
     key step_number             : Integer not null;
     key sequence_within_step    : Integer not null default 1;
         release_code            : Association to ReleaseCode not null;
+        // Copied from ReleaseStrategyStep.parallel at snapshot time (see
+        // createReleaseStrategySnapshot) — this is what
+        // _computeApprovalStages actually groups stages by. Without this
+        // field, every step silently defaults to sequential regardless of
+        // how the Release Strategy itself was configured.
+        parallel                : Boolean not null default false;
         assigned_to             : String(80);
         status                  : StepStatus not null;
         due_at                  : Timestamp;
@@ -522,4 +691,3 @@ annotate ReleaseStrategy with @(title: 'Release Strategy');
 annotate StrategyCharacteristic with @(title: 'Release Criteria');
 annotate BPRole          with @(title: 'BP Role');
 annotate FieldMaster     with @(title: 'Field Master');
-

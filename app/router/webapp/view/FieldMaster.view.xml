@@ -1,0 +1,328 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mvc:View
+    xmlns:mvc="sap.ui.core.mvc"
+    xmlns="sap.m"
+    xmlns:f="sap.f"
+    xmlns:core="sap.ui.core"
+          xmlns:mdm="mdm.portal.control"
+    xmlns:l="sap.ui.layout"
+    controllerName="mdm.portal.controller.FieldMaster"
+    displayBlock="true">
+
+    <!--
+        sapUiSizeCondensed on DynamicPage: propagates to ALL children
+        (filter bar, toolbar buttons, table rows) for a dense professional look.
+        fitContent="true": aligns "Field Master" heading with the table left edge.
+    -->
+    <f:DynamicPage
+        id="fieldMasterPage"
+        fitContent="true"
+        toggleHeaderOnTitleClick="false" headerExpanded="true"
+        preserveHeaderStateOnScroll="false"
+        class="sapUiSizeCondensed sapMDMFieldMasterPage">
+
+        <!-- ── Title ─────────────────────────────────────── -->
+        <f:title>
+            <f:DynamicPageTitle>
+
+                <f:heading>
+                    <Title text="Fields - Maintain Fields" level="H2" wrapping="false"/>
+                </f:heading>
+
+                <f:snappedHeading>
+                    <Title text="Fields - Maintain Fields" level="H3" wrapping="false"/>
+                </f:snappedHeading>
+
+                <!--
+                    FIX: All actions in <f:actions> — NOT <f:navigationActions>.
+                    navigationActions renders controls in the shell header zone
+                    (top-right, alongside search/profile), which is wrong.
+                    f:actions renders them right-aligned below the heading.
+
+                    OverflowToolbar inside f:actions gives automatic collapse
+                    of Export/Import to ⋮ when the screen is narrow.
+                -->
+                <f:actions>
+                    <OverflowToolbar style="Clear" class="mdmTitleActions">
+                        <Button id="addFieldBtn"
+                                text="Create"
+                                icon="sap-icon://add"
+                                type="Emphasized"
+                                press=".onAdd">
+                            <layoutData>
+                                <OverflowToolbarLayoutData priority="NeverOverflow"/>
+                            </layoutData>
+                        </Button>
+                    </OverflowToolbar>
+                </f:actions>
+
+            </f:DynamicPageTitle>
+        </f:title>
+
+        <!-- ── Filter header ─────────────────────────────── -->
+        <f:header>
+            <f:DynamicPageHeader pinnable="false" backgroundDesign="Translucent">
+                <!--
+                    Grid XL3 L3 M6 S12: 4 columns on Large/XL, 2 on Medium,
+                    1 on Small — filters reflow cleanly without OverflowToolbar
+                    clipping. Each filter cell is a labelled VBox.
+                -->
+                <VBox>
+                <l:Grid defaultSpan="XL3 L3 M6 S12"
+                        hSpacing="1" vSpacing="0.5"
+                        class="sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom mdmFilterReserve">
+                    <l:content>
+                        <VBox>
+                            <Label text="Field" labelFor="filterSearch" design="Bold"/>
+                            <Input id="filterSearch" placeholder="Field ID, Technical Name or Description"
+                                   showClearIcon="true" width="100%"
+                                   liveChange=".onFilterLiveChange"/>
+                        </VBox>
+                    </l:content>
+                    <l:content>
+                        <VBox>
+                            <Label text="{i18n>filter.masterDataType}"
+                                   labelFor="filterMasterDataType" design="Bold"/>
+                            <mdm:SearchComboBox id="filterMasterDataType" width="100%"
+                                    selectionChange=".onFilterChange" selectedKey=""
+                                    items="{path: 'filters>/masterDataTypes'}">
+                                <core:ListItem key="{filters>key}" text="{filters>text}"/>
+                            </mdm:SearchComboBox>
+                        </VBox>
+                    </l:content>
+                    <!-- <l:content>
+                        <VBox>
+                            <Label text="{i18n>filter.mainGroup}"
+                                   labelFor="filterMainGroup" design="Bold"/>
+                            <mdm:SearchComboBox id="filterMainGroup" width="100%"
+                                    selectionChange=".onFilterChange" selectedKey=""
+                                    items="{path: 'filters>/mainGroups'}">
+                                <core:ListItem key="{filters>key}" text="{filters>text}"/>
+                            </mdm:SearchComboBox>
+                        </VBox>
+                    </l:content> -->
+                    <l:content>
+                        <VBox>
+                            <Label text="{i18n>lbl.status}" labelFor="filterActive" design="Bold"/>
+                            <Select id="filterActive" width="100%"
+                                    change=".onFilterChange" forceSelection="false">
+                                <core:Item key=""      text="{i18n>lbl.all}"/>
+                                <core:Item key="true"  text="{i18n>lbl.active}"/>
+                                <core:Item key="false" text="{i18n>lbl.inactive}"/>
+                            </Select>
+                        </VBox>
+                    </l:content>
+                </l:Grid>
+                </VBox>
+            </f:DynamicPageHeader>
+        </f:header>
+
+        <!-- ── Table ─────────────────────────────────────── -->
+        <f:content>
+            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
+
+                <MessageStrip id="pageMessageStrip" text="" type="Information"
+                              showCloseButton="true" visible="false"
+                              class="sapUiSmallMarginBegin sapUiSmallMarginEnd
+                                     sapUiSmallMarginTop"/>
+
+                <!--
+                    fixedLayout="true"  + explicit rem widths on every column:
+                    The browser respects the exact widths and clips overflowing
+                    text with an ellipsis — every row stays exactly one line tall.
+
+                    Main Group / Sub Group columns removed from display (2026-07) —
+                    their freed width (7rem + 6rem = 13rem) has been redistributed
+                    across Field ID, Description, Data Type, Length and Display Type
+                    below so the table still fills the same overall space.
+                    main_group/sub_group are still fetched via $expand/$select on
+                    the items binding below — (formerly used by the Export feature, now removed; the
+                    controller) still reads main_group/description and
+                    sub_group/description from each row's context even though the
+                    columns are no longer shown here.
+                -->
+                <Table
+                    id="fieldTable"
+                    items="{
+                        path: '/FieldMasters',
+                        startIndex: 0,
+                        length: 10,
+                        parameters: {
+                            $count: true,
+                            $expand: 'master_data_type($select=description),main_group($expand=master_data_type($select=description)),sub_group',
+                           $select: 'field_id,technical_name,description,data_type,length,display_type,search_help_code,validation_code,active,grid,master_data_type_master_data_type_id,master_data_type,main_group_group_id,sub_group_group_id,main_group,sub_group'
+                        }
+                    }"
+                    noDataText="{i18n>fieldMaster.noData}"
+                    mode="MultiSelect"
+                    fixedLayout="true"
+                    alternateRowColors="true"
+                    sticky="ColumnHeaders,HeaderToolbar"
+                    selectionChange=".onSelectionChange"
+                    class="sapMDMFormalTable mdmCompactRows">
+
+                    <headerToolbar>
+                        <OverflowToolbar id="tableToolbar" style="Clear">
+                            <Title id="tableTitle" text="{i18n>fieldMaster.tableTitle}" level="H3"/>
+                            <ToolbarSpacer/>
+                            <Button id="bulkActivateBtn" text="{i18n>btn.bulkActivate}"
+                                    icon="sap-icon://accept" type="Success"
+                                    visible="false" press=".onBulkActivate">
+                                <layoutData>
+                                    <OverflowToolbarLayoutData priority="NeverOverflow"/>
+                                </layoutData>
+                            </Button>
+                            <Button id="bulkDeleteBtn" text="{i18n>btn.delete}"
+                                    icon="sap-icon://delete" type="Negative"
+                                    visible="false" press=".onBulkDelete">
+                                <layoutData>
+                                    <OverflowToolbarLayoutData priority="NeverOverflow"/>
+                                </layoutData>
+                            </Button>
+                            <ToolbarSeparator id="bulkSeparator" visible="false"/>
+                            <Button icon="sap-icon://action-settings"
+                                    type="Transparent" tooltip="Column settings"
+                                    press=".onColumnSettings">
+                                <layoutData>
+                                    <OverflowToolbarLayoutData priority="Low"/>
+                                </layoutData>
+                            </Button>
+                        </OverflowToolbar>
+                    </headerToolbar>
+
+                    <!--
+                        Every column has an explicit width.
+                        fixedLayout="true" enforces them exactly.
+                        Text cells use wrapping="false" so the browser
+                        clips overflowing content — no multi-line rows.
+                    -->
+                    <columns>
+                        <Column id="colFieldCode"
+                                width="7rem" vAlign="Middle" importance="High">
+                            <Label text="Field ID" design="Bold"/>
+                        </Column>
+                        <Column id="colDescription"
+                                width="auto" vAlign="Middle" importance="High">
+                            <Label text="Description" design="Bold"/>
+                        </Column>
+                        <Column id="colFieldName"
+                                width="11rem" vAlign="Middle" importance="High">
+                            <Label text="Technical Name" design="Bold"/>
+                        </Column>
+                        <Column id="colDataType"
+                                width="5rem" vAlign="Middle" hAlign="Center"
+                                importance="Medium">
+                            <Label text="{i18n>col.dataType}" design="Bold"/>
+                        </Column>
+                        <Column id="colLength"
+                                width="4rem" vAlign="Middle" hAlign="End"
+                                importance="Low">
+                            <Label text="{i18n>col.length}" design="Bold"/>
+                        </Column>
+                        <Column id="colMasterDataType"
+                                width="9rem" vAlign="Middle" importance="Low">
+                            <Label text="{i18n>filter.masterDataType}" design="Bold"/>
+                        </Column>
+                        <Column id="colDisplayType"
+                                width="7rem" vAlign="Middle" importance="Low">
+                            <Label text="{i18n>filter.displayType}" design="Bold"/>
+                        </Column>
+                        <Column id="colValueTable"
+                                width="6rem" vAlign="Middle" hAlign="Center"
+                                importance="Low">
+                            <Label text="Search Help" design="Bold"/>
+                        </Column>
+                        <Column id="colValidation"
+                                width="5rem" vAlign="Middle" hAlign="Center"
+                                importance="Low">
+                            <Label text="{i18n>col.validation}" design="Bold"/>
+                        </Column>
+                        <Column id="colGrid"
+                                width="4rem" vAlign="Middle" hAlign="Center"
+                                importance="Low">
+                            <Label text="{i18n>col.grid}" design="Bold"/>
+                        </Column>
+                        <Column id="colStatus"
+                                width="5rem" vAlign="Middle" hAlign="Center"
+                                importance="High">
+                            <Label text="{i18n>lbl.status}" design="Bold"/>
+                        </Column>
+                        <Column id="colActions"
+                                width="2.5rem" vAlign="Middle" hAlign="End"
+                                importance="High"/>
+                    </columns>
+
+                    <items>
+                        <ColumnListItem type="Active" press=".onRowPress">
+                            <cells>
+
+                                <Link text="{field_id}"
+                                      press=".onFieldLinkPress"
+                                      wrapping="false"/>
+
+                                <Text text="{description}"
+                                      wrapping="false" maxLines="1"/>
+
+                                <Text text="{technical_name}"
+                                      wrapping="false"/>
+
+                                <Text text="{= ${data_type} ? ${data_type} : '—'}"
+                                      wrapping="false"/>
+
+                                <Text text="{= ${length} ? ${length} : '—'}"
+                                      wrapping="false"/>
+
+                                <Text text="{= ${master_data_type/description} ? ${master_data_type/description} : (${main_group/master_data_type/description} ? ${main_group/master_data_type/description} : '—')}"
+                                      wrapping="false"/>
+
+                                <!--
+                                    FIX: inline formatter function removed.
+                                    The XML binding parser rejects the 'function'
+                                    keyword — use a named controller method instead.
+                                    Controller must implement: formatDisplayType(c, m)
+                                -->
+                                <Text text="{
+                                    parts: [
+                                        {path: 'display_type'},
+                                        {path: 'filters>/displayTypeMap'},
+                                        {path: 'grid'}
+                                    ],
+                                    formatter: '.formatDisplayType'
+                                }" wrapping="false"/>
+
+                                <Text text="{= ${search_help_code} ? ${search_help_code} : '—'}"
+                                      wrapping="false"/>
+
+                                <Text text="{= ${validation_code} ? ${validation_code} : '—'}"
+                                      wrapping="false"/>
+
+                                <Text text="{path: 'grid', formatter: '.formatGridText'}"
+                                      wrapping="false"/>
+
+                                <!--
+                                    FIX: inverted="true" removed from ObjectStatus.
+                                    inverted="true" renders a solid filled colour block
+                                    (the large green/red badge seen in the screenshot).
+                                    Without inverted, ObjectStatus renders as a small
+                                    coloured text label — compact and professional.
+                                -->
+                                <ObjectStatus
+                                    text="{path: 'active', formatter: '.formatActiveText'}"
+                                    state="{path: 'active', formatter: '.formatActiveState'}"/>
+
+                                <Button icon="sap-icon://slim-arrow-right"
+                                        type="Transparent"
+                                        tooltip="{i18n>tooltip.openDetail}"
+                                        press=".onFieldLinkPress"/>
+
+                            </cells>
+                        </ColumnListItem>
+                    </items>
+
+                </Table>
+            </ScrollContainer>
+        </f:content>
+
+    </f:DynamicPage>
+
+</mvc:View>

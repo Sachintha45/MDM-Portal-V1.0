@@ -19,6 +19,7 @@ sap.ui.define([
             this._oViewModel = new JSONModel({
                 busy        : false,
                 isDirty     : false,
+                editMode    : false,
                 selectedTab : "general",
                 fieldCount  : "0"
             });
@@ -32,6 +33,7 @@ sap.ui.define([
         _onRouteMatched: function (oEvent) {
             var sId = decodeURIComponent(oEvent.getParameter("arguments").categoryId);
             this._oViewModel.setProperty("/isDirty", false);
+            this._oViewModel.setProperty("/editMode", false);
             this._oViewModel.setProperty("/selectedTab", "general");
             this.byId("detailTabs").setSelectedKey("general");
             this.getView().getModel("assigned").setProperty("/items", []);
@@ -137,12 +139,13 @@ sap.ui.define([
             oModel.bindList("/BPCategoryFields", null, [new Sorter("sequence")], [
                 new Filter("category_category_id", FilterOperator.EQ, sCat)
             ], {
-                $expand: "field($select=field_id,description,data_type,main_group_group_id,sub_group_group_id)",
+                $expand: "field($select=field_id,technical_name,description,data_type,main_group_group_id,sub_group_group_id)",
                 $select: "category_category_id,field_field_id,field_status,sequence,multiple_values"
             }).requestContexts(0, Infinity).then(function (aCtx) {
                 var aItems = aCtx.map(function (c) {
                     return {
                         field_id       : c.getProperty("field_field_id"),
+                        technical_name : c.getProperty("field/technical_name") || "",
                         description    : c.getProperty("field/description") || "",
                         data_type      : c.getProperty("field/data_type") || "",
                         main_group     : c.getProperty("field/main_group_group_id") || "\u2014",
@@ -232,6 +235,7 @@ sap.ui.define([
         },
 
         onFieldRowPress: function (oEvent) {
+            if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
             var sFieldId = oEvent.getSource().getBindingContext("assigned").getProperty("field_id");
             this._openFieldAssignmentEdit({
                 collection        : "/BPCategoryFields",
@@ -243,10 +247,6 @@ sap.ui.define([
                 showMultipleValues: true,
                 onDone            : this._loadFields.bind(this)
             });
-        },
-        onFieldLinkPress: function (oEvent) {
-            var sFieldId = oEvent.getSource().getBindingContext("assigned").getProperty("field_id");
-            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId.toLowerCase()) });
         },
 
         onAssignField: function () {
@@ -269,6 +269,8 @@ sap.ui.define([
             });
         },
 
+        onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
+
         // ── Save (description / icon / active only) ──────────────────
         onSave: function () {
             var sDesc = this.byId("inDescription").getValue().trim();
@@ -282,6 +284,7 @@ sap.ui.define([
                 .then(function () {
                     this._oViewModel.setProperty("/busy", false);
                     this._oViewModel.setProperty("/isDirty", false);
+                    this._oViewModel.setProperty("/editMode", false);
                     MessageToast.show("Category saved successfully.");
                     var oCtx = this.getView().getBindingContext();
                     if (oCtx) {
@@ -300,7 +303,7 @@ sap.ui.define([
             var fnGoBack = function () {
                 this.getOwnerComponent().getModel().resetChanges("bpCategoryUpdate");
                 this._oViewModel.setProperty("/isDirty", false);
-                this.onNavBack();
+                this._oViewModel.setProperty("/editMode", false);   // back to the read-only view
             }.bind(this);
             if (this._oViewModel.getProperty("/isDirty")) {
                 MessageBox.confirm("Discard unsaved changes?", {

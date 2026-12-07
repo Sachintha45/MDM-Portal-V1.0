@@ -1,0 +1,52 @@
+<core:FragmentDefinition
+    xmlns:core="sap.ui.core"
+    xmlns="sap.m"
+    xmlns:l="sap.ui.layout">
+
+    <Dialog id="fieldAssignmentEditDialog"
+            title="Field Assignment"
+            contentWidth="32rem"
+            resizable="true"
+            draggable="true"
+            busy="{fieldEdit>/busy}">
+
+        <content>
+            <VBox class="sapUiSmallMargin">
+
+                <!-- Field: technical name and description (view only); only Status and Sequence are edited -->
+                <HBox alignItems="Center" class="sapUiSmallMarginBottom">
+                    <core:Icon src="sap-icon://form" size="1.25rem" color="Default"
+                               class="sapUiTinyMarginEnd"/>
+                    <Title text="{fieldEdit>/technical_name}" level="H4" wrapping="false"/>
+                    <Text text="{= ${fieldEdit>/description} ? '&#8212; ' +${fieldEdit>/description} : '' }" class="sapUiTinyMarginBegin" wrapping="false"/>
+                </HBox>
+
+                <core:HTML content="&lt;hr style='border:none;border-top:1px solid var(--sapGroup_TitleBorderColor);margin:0 0 0.75rem 0;width:100%'/&gt;"/>
+
+                <!-- Editable assignment attributes -->
+                <Label text="Field Status" required="true" labelFor="selAssignStatus"/>
+                <Select id="selAssignStatus" width="100%" selectedKey="{fieldEdit>/field_status}">
+                    <core:Item key="REQUIRED" text="Required"/>
+                    <core:Item key="OPTIONAL" text="Optional"/>
+                    <core:Item key="SUPPRESS" text="Suppress"/>
+                </Select>
+
+                <Label text="Sequence" required="true" labelFor="inAssignSeq"
+                       class="sapUiSmallMarginTop"/>
+                <Input id="inAssignSeq" type="Number" value="{fieldEdit>/sequence}" width="100%"/>
+
+                <HBox alignItems="Center" class="sapUiSmallMarginTop"
+                      visible="{fieldEdit>/showMultipleValues}">
+                    <Label text="Is Multiple Value" class="sapUiTinyMarginEnd" width="8rem"/>
+                    <Switch state="{fieldEdit>/multiple_values}" customTextOn="Yes" customTextOff="No"/>
+                </HBox>
+
+            </VBox>
+        </content>
+
+        <buttons>
+            <Button text="Cancel" press=".onFieldAssignmentCancel"/>
+            <Button text="Save" type="Emphasized" press=".onFieldAssignmentSave"/>
+        </buttons>
+    </Dialog>
+</core:FragmentDefinition>

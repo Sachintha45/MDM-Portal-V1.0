@@ -1,0 +1,11 @@
+role_id,technical_name,description,master_data_type_master_data_type_id,account_scope,initial_bp_required,sequence,active
+BPR001,BUP001,General (Central),BUSINESS PARTNER,CUSTOMER,false,1,true
+BPR002,FLCU01,Customer (Fin. Accounting),BUSINESS PARTNER,CUSTOMER,false,2,true
+BPR003,2FCUSTX,FT Customer Master Main,BUSINESS PARTNER,CUSTOMER,false,3,true
+BPR004,FLVN01,Vendor (Fin. Accounting),BUSINESS PARTNER,VENDOR,true,4,true
+BPR005,FLVN00,Vendor (General),BUSINESS PARTNER,VENDOR,false,5,true
+BPR006,ZSALES,Customer (Sales),BUSINESS PARTNER,CUSTOMER,false,6,false
+BPR007,GEN_DATA,General Data,CUSTOMER,CUSTOMER,false,1,true
+BPR008,CUST_GEN,Customer General Data,CUSTOMER,CUSTOMER,false,2,true
+BPR009,CUST_SLS,Customer Sales Data,CUSTOMER,CUSTOMER,false,3,true
+BPR010,CUST_FI,Customer FI Data,CUSTOMER,CUSTOMER,false,4,true
