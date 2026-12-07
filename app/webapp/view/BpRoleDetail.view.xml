@@ -131,17 +131,15 @@
                                        ]
                                    }">
                                 <columns>
-                                    <Column width="22%"><Label text="Main ▸ Sub Group" design="Bold"/></Column>
-                                    <Column width="13%"><Label text="Field Name"   design="Bold"/></Column>
-                                    <Column width="42%"><Label text="Description"  design="Bold"/></Column>
+                                    <!-- Main ▸ Sub Group is shown once in each group header row, not on every field row -->
+                                    <Column width="20%"><Label text="Field Name"   design="Bold"/></Column>
+                                    <Column width="57%"><Label text="Description"  design="Bold"/></Column>
                                     <Column width="15%" hAlign="Center"><Label text="Field Status"  design="Bold"/></Column>
                                     <Column visible="{view>/editMode}" width="8%" hAlign="End"/>
                                 </columns>
                                 <items>
                                     <ColumnListItem type="Active" press=".onFieldRowPress">
                                         <cells>
-                                            <Text text="{assigned>group_path}" wrapping="false"
-                                                  class="mdmSubtitleText"/>
                                             <Link text="{= ${assigned>technical_name} || ${assigned>field_id} }" press=".onFieldLinkPress" wrapping="false"/>
                                             <Text text="{assigned>description}" wrapping="false"/>
                                             <ObjectStatus

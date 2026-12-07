@@ -257,7 +257,10 @@
                            Search Help  → reference table (read-only), no rule
                            others       → Validation Rule
                          Every kind carries a message type and a message. -->
-                    <IconTabFilter text="{i18n>tab.validation}" key="validation">
+                    <!-- Shown only for SAP Level Validation (General tab check box);
+                         portal-level fields have no Validation tab. -->
+                    <IconTabFilter text="{i18n>tab.validation}" key="validation"
+                                   visible="{= ${sap_validation} === true }">
                         <VBox class="sapUiMediumMarginBeginEnd">
 
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Validation" level="H4"/></Toolbar></headerToolbar><content>
@@ -280,8 +283,6 @@
                                               text="{view>/sapRegError}" visible="{= !!${view>/sapRegError} }"/>
                                 <MessageStrip type="Warning" showIcon="true" class="sapUiSmallMarginTop"
                                               text="{sapChk>/warning}" visible="{= !!${sapChk>/warning} }"/>
-                                <Text class="sapUiTinyMarginTop" visible="{= !!${sap_check_id} }"
-                                      text="SAP checks the value of this field, and shows its message on this field. Each input parameter of the check takes its value from the screen field mapped below. Check IDs and parameter names come from SAP (ZMDM_VALIDATION_SRV); the mapping is shared by every field that uses the same Check ID."/>
                                 <Table id="sapCheckTable" items="{sapChk>/items}" fixedLayout="true"
                                        class="sapMDMFormalTable mdmCompactRows sapUiSmallMarginTop" alternateRowColors="true"
                                        noDataText="{= ${sap_check_id} ? 'This check needs no input parameters.' : 'Select a Check ID to see its details.' }">
@@ -394,7 +395,8 @@
                             </VBox>
                         </content></Panel>
 
-<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Message" level="H4"/></Toolbar></headerToolbar><content>
+<!-- Message: not shown for SAP Level Validation (SAP maintains the messages) -->
+<Panel expandable="true" expanded="true" class="mdmSection" visible="{= ${sap_validation} !== true }"><headerToolbar><Toolbar style="Clear"><Title text="Message" level="H4"/></Toolbar></headerToolbar><content>
                             <layout:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <layout:content>
                                     <VBox>

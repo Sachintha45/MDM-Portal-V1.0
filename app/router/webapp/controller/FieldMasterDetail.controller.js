@@ -590,6 +590,11 @@ sap.ui.define(
           // unticked: the field validates as before, no Check ID kept
           oCtx.setProperty("sap_check_id", null);
         }
+        // the Validation tab exists only while SAP Level Validation is ticked
+        if (!oEvent.getParameter("selected") && this._oViewModel.getProperty("/selectedTab") === "validation") {
+          this._oViewModel.setProperty("/selectedTab", "general");
+          this.byId("detailTabs").setSelectedKey("general");
+        }
         this._updateSapCheckDetail(oCtx && oCtx.getProperty("sap_check_id"));
         this.onFieldChange();
       },

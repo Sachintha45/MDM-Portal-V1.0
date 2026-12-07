@@ -52,6 +52,20 @@ sap.ui.define([
             } catch (e) { return sVal; }
         },
 
+        // "View error" link is shown only for POSTING_FAILED requests that carry an error text.
+        formatPostingErrorVisible: function (sStatus, sError) {
+            return String(sStatus || "").trim().toUpperCase() === "POSTING_FAILED" && !!sError;
+        },
+
+        // Shows why S/4HANA rejected the posting of a POSTING_FAILED request.
+        onPostingErrorPress: function (oEvent) {
+            var oCtx = oEvent.getSource().getBindingContext();
+            MessageBox.error(
+                "S/4HANA rejected the Business Partner posting:\n\n" + (oCtx.getProperty("posting_error") || ""),
+                { title: "Posting Failed — " + oCtx.getProperty("cr_id") }
+            );
+        },
+
         _onRouteMatched: function () {
             // Re-apply filters (requester scope + whatever status/type/search
             // is currently set) each time the route is hit, rather than a
