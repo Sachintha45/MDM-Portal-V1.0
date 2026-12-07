@@ -10,11 +10,16 @@ sap.ui.define([
     "sap/m/VBox",
     "sap/m/Title",
     "sap/m/Text",
-    "mdm/portal/util/LeaveGuard"
+    "mdm/portal/util/LeaveGuard",
+    "sap/m/ToggleButton",
+    "sap/m/Button"
 ], function (Controller, JSONModel, Filter, FilterOperator, MessageToast, Fragment, ApprovalHelper,
-    Popover, VBox, Title, Text, LeaveGuard) {
+    Popover, VBox, Title, Text, LeaveGuard, ToggleButton, Button) {
     "use strict";
- 
+
+    // Browser-local memory of the user's pin choice for the side menu.
+    var PIN_STORAGE_KEY = "mdm.portal.sideMenuPinned";
+
     // Maps route key → breadcrumb text shown in ShellBar secondTitle
     var mRouteLabels = {
         home: "Home",
@@ -250,9 +255,13 @@ sap.ui.define([
             this.getOwnerComponent().getRouter().navTo("home");
         },
         // ── Auto-hide menu ────────────────────────────────────────────────
-        // The menu rests as a slim icon rail and opens over the page while the
-        // pointer is on it, so the page keeps the full width. The menu button in
-        // the header pins it open (page moves over) / unpins it again.
+        // Three states, remembered per browser:
+        //   unpinned          slim icon rail that opens while the pointer is on it
+        //   pinned open       stays open, the page moves over
+        //   pinned collapsed  stays a slim icon rail, no opening on mouse-over
+        // The pin button (top-right of the menu) pins / unpins; while pinned, the
+        // arrow button next to it switches between open and collapsed. The menu
+        // button in the header opens / collapses a pinned menu, or pins it open.
         _initAutoHide: function () {
             var oToolPage = this.byId("toolPage");
             var oDom = oToolPage && oToolPage.getDomRef();
@@ -265,15 +274,95 @@ sap.ui.define([
                 if (this._bPinned || !fnInSide(e.target)) { return; }
                 clearTimeout(this._tHide);
                 if (!oToolPage.getSideExpanded()) {
-                    oToolPage.setSideExpanded(true);
-                    this._refitPage();
+                    this._setSideExpanded(true);
                 }
             }.bind(this));
             oDom.addEventListener("mouseout", function (e) {
                 if (this._bPinned || !fnInSide(e.target) || fnInSide(e.relatedTarget)) { return; }
                 clearTimeout(this._tHide);
-                this._tHide = setTimeout(function () { oToolPage.setSideExpanded(false); this._refitPage(); }.bind(this), 300);
+                this._tHide = setTimeout(function () { this._setSideExpanded(false); }.bind(this), 300);
             }.bind(this));
+
+            this._createPinButton();
+            var sSaved = this._readPinned();
+            this._setPinned(sSaved !== "0", sSaved !== "C");
+        },
+        // Opens/closes the menu and keeps the page and the pin strip in step.
+        _setSideExpanded: function (bExpanded) {
+            this.byId("toolPage").setSideExpanded(bExpanded);
+            if (this._oPinHost) {
+                this._oPinHost.classList.toggle("mdmPinHostRail", !bExpanded);
+            }
+            this._refitPage();
+        },
+        // bPinned: no opening / closing on mouse-over. bOpen: for a pinned menu,
+        // open (true) or collapsed to the icon rail (false).
+        _setPinned: function (bPinned, bOpen) {
+            var oToolPage = this.byId("toolPage");
+            clearTimeout(this._tHide);
+            this._bPinned = !!bPinned;
+            this._bPinOpen = this._bPinned && bOpen !== false;
+            oToolPage[this._bPinned ? "removeStyleClass" : "addStyleClass"]("mdmAutoHide");
+            this._setSideExpanded(this._bPinOpen);
+            if (this._oPinBtn) {
+                this._oPinBtn.setPressed(this._bPinned);
+                this._oPinBtn.setIcon(this._bPinned ? "sap-icon://pushpin-on" : "sap-icon://pushpin-off");
+                this._oPinBtn.setTooltip(this._bPinned
+                    ? "Unpin menu (open on mouse-over)"
+                    : "Pin menu (keep it as it is)");
+            }
+            if (this._oCollapseBtn) {
+                this._oCollapseBtn.setVisible(this._bPinned);
+                this._oCollapseBtn.setIcon(this._bPinOpen ? "sap-icon://navigation-left-arrow" : "sap-icon://navigation-right-arrow");
+                this._oCollapseBtn.setTooltip(this._bPinOpen ? "Collapse menu (stays pinned)" : "Open menu (stays pinned)");
+            }
+            var sState = !this._bPinned ? "0" : (this._bPinOpen ? "1" : "C");
+            try { window.localStorage.setItem(PIN_STORAGE_KEY, sState); } catch (e) { /* storage blocked */ }
+        },
+        // "0" unpinned, "1" pinned open, "C" pinned collapsed
+        _readPinned: function () {
+            var s = null;
+            try { s = window.localStorage.getItem(PIN_STORAGE_KEY); } catch (e) { /* storage blocked */ }
+            return s === "1" || s === "C" ? s : "0";
+        },
+        // The ToolPage's side area only takes a SideNavigation, so the pin
+        // button lives in a small strip of our own placed above it. A ToolPage
+        // re-render replaces its DOM, so the strip is put back after each one.
+        _createPinButton: function () {
+            if (this._oPinBtn) { return; }
+            this._oPinHost = document.createElement("div");
+            this._oPinHost.className = "mdmPinHost";
+            this._attachPinHost();
+            // pinned: open <-> collapsed (hidden while unpinned)
+            this._oCollapseBtn = new Button({
+                icon: "sap-icon://navigation-left-arrow",
+                type: "Transparent",
+                visible: false,
+                press: function () {
+                    this._setPinned(true, !this._bPinOpen);
+                }.bind(this)
+            }).addStyleClass("mdmPinBtn mdmCollapseBtn");
+            this._oCollapseBtn.placeAt(this._oPinHost);
+            // pinning keeps the menu as it is on screen (open, or the rail)
+            this._oPinBtn = new ToggleButton({
+                icon: "sap-icon://pushpin-off",
+                type: "Transparent",
+                press: function (oEvent) {
+                    var bPin = oEvent.getParameter("pressed");
+                    this._setPinned(bPin, bPin && this.byId("toolPage").getSideExpanded());
+                }.bind(this)
+            }).addStyleClass("mdmPinBtn");
+            this._oPinBtn.placeAt(this._oPinHost);
+            this.byId("toolPage").addEventDelegate({
+                onAfterRendering: this._attachPinHost.bind(this)
+            });
+        },
+        _attachPinHost: function () {
+            var oDom = this.byId("toolPage").getDomRef();
+            var oAside = oDom && oDom.querySelector(".sapTntToolPageAsideContent");
+            if (oAside && this._oPinHost && this._oPinHost.parentNode !== oAside) {
+                oAside.insertBefore(this._oPinHost, oAside.firstChild);
+            }
         },
         // the page follows the menu width (move over, no overlap)
         _refitPage: function () {
@@ -284,10 +373,8 @@ sap.ui.define([
         onSideNavToggle: function () {
             var oToolPage = this.byId("toolPage");
             if (this._bAutoHideReady) {
-                this._bPinned = !this._bPinned;
-                oToolPage[this._bPinned ? "removeStyleClass" : "addStyleClass"]("mdmAutoHide");
-                oToolPage.setSideExpanded(this._bPinned);
-                this._refitPage();
+                // pinned: open <-> collapsed; unpinned: pin it open
+                this._setPinned(true, this._bPinned ? !this._bPinOpen : true);
             } else {
                 oToolPage.setSideExpanded(!oToolPage.getSideExpanded());
             }
@@ -453,6 +540,12 @@ sap.ui.define([
         onExit: function () {
             if (this._oClipPathObserver) {
                 this._oClipPathObserver.disconnect();
+            }
+            if (this._oPinBtn) {
+                this._oPinBtn.destroy();
+            }
+            if (this._oCollapseBtn) {
+                this._oCollapseBtn.destroy();
             }
         },
         // ── User avatar / profile ───────────────────────────────────────
