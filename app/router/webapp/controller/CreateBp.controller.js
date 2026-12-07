@@ -2315,7 +2315,7 @@ sap.ui.define([
 
             // Boolean fields
             if (f.display === "CHECKBOX" || f.data_type === "BOOLEAN") {
-                return new CheckBox({ selected: sPath, editable: bEditable });
+                return this._boolCheckBox(sPath, { editable: bEditable });
             }
 
             // Date fields — data_type always wins over display_type to prevent
@@ -2997,6 +2997,24 @@ sap.ui.define([
             }
             return oCtrl;
         },
+        // A CheckBox bound to a form value. Values arrive as text ("" for a new
+        // field, "true"/"false" or "X" from a saved request) or as booleans (S/4
+        // load), but "selected" only takes booleans — so the binding converts,
+        // and a click writes true / false back to the model.
+        // sPath: binding string, e.g. "{form>/values/ROLE/FIELD}".
+        _boolCheckBox: function (sPath, mSettings) {
+            var toBool = function (v) {
+                return v === true || v === 1 || (typeof v === "string" && /^(true|x|1)$/i.test(v.trim()));
+            };
+            var oCb = new CheckBox(Object.assign({
+                selected: { path: sPath.replace(/^{|}$/g, ""), formatter: toBool }
+            }, mSettings || {}));
+            oCb.attachSelect(function (oEv) {
+                var oB = oCb.getBinding("selected");
+                if (oB && oB.getModel()) { oB.getModel().setProperty(oB.getPath(), oEv.getParameter("selected"), oB.getContext()); }
+            });
+            return oCb;
+        },
         _getCtrlValue: function (oCtrl) {
             return (oCtrl instanceof CheckBox) ? oCtrl.getSelected() : oCtrl.getValue();
         },
@@ -3031,7 +3049,7 @@ sap.ui.define([
             var bIsDefaultFlag = oDefaultCol && gc.column_name === oDefaultCol.column_name;
 
             if (gc.data_type === "BOOLEAN" || gc.display_type === "CHECKBOX") {
-                var oCheckBox = new CheckBox({ selected: sPath });
+                var oCheckBox = this._boolCheckBox(sPath);
                 if (bIsDefaultFlag) {
                     oCheckBox.attachSelect(function (oEv) {
                         if (!oEv.getParameter("selected")) { return; }

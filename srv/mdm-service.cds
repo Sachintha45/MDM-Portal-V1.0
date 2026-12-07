@@ -280,6 +280,49 @@ service MDMPortalService {
         errors      : array of { row : Integer; message : String; };
     };
 
+    // Sections upload: puts fields into sections. One row per field: Master Data
+    // Type, Parent Section (required), Sub Section (optional) — each by description
+    // or Section ID — and Field Name (the field's Technical Name). With any error
+    // nothing is saved.
+    action UploadSectionFields(
+        rows : array of {
+            master_data_type : String(100);
+            parent_section   : String(100);
+            sub_section      : String(100);
+            field            : String(100);
+        }
+    ) returns {
+        success   : Boolean;
+        message   : String;
+        updated   : Integer;
+        unchanged : Integer;
+        skipped   : Integer;
+        errors    : array of { row : Integer; message : String; };
+    };
+
+    // BP Roles upload: assigns fields to BP roles. Same sheet as the Sections
+    // upload plus Role (the role's Technical Name).
+    // A field may be in several roles (one row per role). Parent / Sub Section are
+    // optional here: when given, the field's section is set as well. Only adds
+    // assignments; existing ones are kept. With any error nothing is saved.
+    action UploadRoleFields(
+        rows : array of {
+            master_data_type : String(100);
+            parent_section   : String(100);
+            sub_section      : String(100);
+            field            : String(100);
+            role             : String(100);
+        }
+    ) returns {
+        success    : Boolean;
+        message    : String;
+        assigned   : Integer;
+        unchanged  : Integer;
+        sectioned  : Integer;
+        skipped    : Integer;
+        errors     : array of { row : Integer; message : String; };
+    };
+
     entity ValidationRules as projection on portal.ValidationRule;
 
     // =========================================================================
@@ -744,3 +787,9 @@ service ReportingService {
     entity CRApprovalHistoryReporting as projection on portal.CRApprovalDecision;
     entity AuditLogReporting as projection on portal.AuditLog;
 }
+// The section's technical name is no longer entered on screen: the server
+// fills it with the generated Section ID (FieldGroups before-CREATE in
+// mdm-service.js). The column was already nullable in the database.
+annotate MDMPortalService.FieldGroups with {
+    technical_name @mandatory: false;
+};

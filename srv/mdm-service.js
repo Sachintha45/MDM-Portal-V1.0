@@ -124,6 +124,9 @@ class MDMPortalService extends cds.ApplicationService {
         // Maintain Fields: Excel upload (Delta / Full)
         require('./field-upload')(this);
 
+        // Sections: assign fields to sections by Excel upload
+        require('./section-upload')(this);
+
         this.on('DeleteChangeRequest', async (req) => {
             const { cr_id, reason } = req.data;
             const db = cds.db;
@@ -744,12 +747,34 @@ class MDMPortalService extends cds.ApplicationService {
             return null;
         };
 
+        // The approval steps of a strategy: its configured ReleaseStrategyStep
+        // rows. A fallback strategy (no condition rows) without steps of its
+        // own gets one default step: release code MDS (Master Data Steward),
+        // so a request no other strategy fits still goes to the steward
+        // instead of being refused. A strategy WITH conditions but no steps
+        // stays unusable (that is a configuration gap, not a fallback).
+        const DEFAULT_RELEASE_CODE = 'MDS';
+        this._strategySteps = async function (oStrategy) {
+            const oKey = {
+                strategy_strategy_id: oStrategy.strategy_id,
+                strategy_master_data_type_master_data_type_id: oStrategy.master_data_type_master_data_type_id
+            };
+            const steps = await SELECT.from('mdm.portal.ReleaseStrategyStep').where(oKey).orderBy('step_number');
+            if (steps.length) { return steps; }
+            const aCond = await SELECT.from('mdm.portal.ReleaseStrategyValue').columns('strategy_strategy_id').where(oKey).limit(1);
+            if (aCond.length) { return []; }
+            const oCode = await SELECT.one.from('mdm.portal.ReleaseCode')
+                .where({ release_code_id: DEFAULT_RELEASE_CODE, active: true });
+            if (!oCode) {
+                console.error(`[workflow] Fallback strategy ${oStrategy.strategy_id} has no steps and release code ` +
+                    `${DEFAULT_RELEASE_CODE} does not exist or is inactive — no default approver.`);
+                return [];
+            }
+            return [{ step_number: 1, release_code_release_code_id: DEFAULT_RELEASE_CODE, mandatory: true, parallel: false }];
+        };
+
         this._finalizeStrategyMatch = async function (oStrategy) {
-            const steps = await SELECT.from('mdm.portal.ReleaseStrategyStep')
-                .where({
-                    strategy_strategy_id: oStrategy.strategy_id,
-                    strategy_master_data_type_master_data_type_id: oStrategy.master_data_type_master_data_type_id
-                });
+            const steps = await this._strategySteps(oStrategy);
 
             if (!steps.length) {
                 console.error(
@@ -812,11 +837,8 @@ class MDMPortalService extends cds.ApplicationService {
             // with a callback isn't valid here (same issue fixed in
             // submitChangeRequest/approveReleaseStep) — chain .where() on
             // the return value instead.
-            const steps = await db.read('mdm.portal.ReleaseStrategyStep')
-                .where({
-                    strategy_strategy_id: strategyId,
-                    strategy_master_data_type_master_data_type_id: sMdt
-                });
+            // (a fallback strategy without steps of its own gets the default MDS step)
+            const steps = await this._strategySteps(strategy);
 
             for (const step of steps) {
                 // CRReleaseStep.cr (Association to CRReleaseStrategy, whose
@@ -2096,6 +2118,8 @@ class MDMPortalService extends cds.ApplicationService {
             },
             {
                 entity: 'FieldGroups', table: 'mdm.portal.FieldGroup', key: 'group_id', label: 'Field Group ID',
+                // the section's technical name is not entered on screen: it is the Section ID
+                techNameFromId: true,
                 prefixes: async () => {
                     const objectClass = await loadObjectClasses();
                     return (o) => prefixFor(objectClass(o.master_data_type_master_data_type_id), 'G', 'FLG');
@@ -2114,7 +2138,7 @@ class MDMPortalService extends cds.ApplicationService {
             }
         ];
 
-        GENERATED_IDS.forEach(({ entity, table, key, label, prefixes, digits = 3, genDigits = digits, alwaysGenerate = false }) => {
+        GENERATED_IDS.forEach(({ entity, table, key, label, prefixes, digits = 3, genDigits = digits, alwaysGenerate = false, techNameFromId = false }) => {
             const oIdFormat = new RegExp(`^[A-Z]+\\d{${digits},}$`);
             this.before('CREATE', entity, async (req) => {
                 const aData = Array.isArray(req.data) ? req.data : [req.data];
@@ -2141,7 +2165,12 @@ class MDMPortalService extends cds.ApplicationService {
                         }
                     }
                 }
-                if (aData.every(o => o[key])) { return; }
+                // empty technical name → the ID (once it is known)
+                const fillTechName = () => {
+                    if (!techNameFromId) { return; }
+                    aData.forEach(o => { if (!o.technical_name) { o.technical_name = o[key]; } });
+                };
+                if (aData.every(o => o[key])) { fillTechName(); return; }
 
                 const prefixOf = await prefixes();
                 const mCnt = {};
@@ -2156,6 +2185,7 @@ class MDMPortalService extends cds.ApplicationService {
                     mCnt[sPre] = (mCnt[sPre] || 0) + 1;
                     o[key] = sPre + String(mCnt[sPre]).padStart(genDigits, '0');
                 });
+                fillTechName();
             });
 
             // technical_name can be changed later, but must stay unique

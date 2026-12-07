@@ -7,11 +7,12 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "mdm/portal/util/ColumnSettings",
-    "mdm/portal/util/PagerBar"
+    "mdm/portal/util/PagerBar",
+    "mdm/portal/util/SectionFieldIO"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
     JSONModel, MessageToast, MessageBox,
-    ColumnSettings, PagerBar) {
+    ColumnSettings, PagerBar, SectionFieldIO) {
     "use strict";
 
     /**
@@ -52,7 +53,6 @@ sap.ui.define([
             this._oColumnSettings = ColumnSettings(this, {
                 storageKey: "mdmportal.fieldGroups.columnVisibility",
                 columns: [
-                    { id: "colTechnicalName", label: "Technical Name" },
                     { id: "colDescription", label: "Description" },
                     { id: "colMdt",         label: "Master Data Type" },
                     { id: "colType",        label: "Section Type" },
@@ -126,7 +126,7 @@ sap.ui.define([
 
             var aMatch = this._aAll.filter(function (g) {
                 if (oIds && !oIds[g.mdt]) { return false; }
-                if (sSearch && [g.id, g.tech, g.desc].join(" ").toLowerCase().indexOf(sSearch) < 0) { return false; }
+                if (sSearch && [g.id, g.desc].join(" ").toLowerCase().indexOf(sSearch) < 0) { return false; }
                 if (sType === "MAIN" && g.parent) { return false; }
                 if (sType === "SUB" && !g.parent) { return false; }
                 if (sParent && g.parent !== sParent) { return false; }
@@ -386,39 +386,56 @@ sap.ui.define([
             this.getOwnerComponent().getRouter().navTo("fieldGroupDetail", { groupId: "NEW" });
         },
 
-        // ── Export (every section that matches the filters, main group followed by its sub groups) ──
-        onExport: function () {
-            var aData = [];
+        // ── Download / Upload of the field assignment (Excel) ────────
+        // Download: Template (empty upload file + list of sections) or Data: the checked
+        // sections (else every section that matches the filters) with their fields.
+        // Download Section menu: Data or Template
+        // ids of the sections to download: the checked ones, else all that match the filters (tree order)
+        _downloadIds: function () {
+            var aIds = [];
             this._buildTree().aRoots.forEach(function (r) {
-                [r.main].concat(r.subs).forEach(function (g) {
-                    aData.push({
-                        "Section ID"     : g.id,
-                        "Technical Name" : g.tech,
-                        "Description"    : g.desc,
-                        "Section Type"   : g.parent ? "Sub Group" : "Main Group",
-                        "Parent"         : g.parent || "\u2014",
-                        "Sequence"       : g.seq,
-                        "Active"         : g.active ? "Yes" : "No"
-                    });
-                });
+                [r.main].concat(r.subs).forEach(function (g) { aIds.push(g.id); });
             });
-            this._downloadCSV(aData, "sections.csv");
+            var oSel = this._oSel || {};
+            var aSel = aIds.filter(function (s) { return oSel[s]; });
+            return aSel.length ? aSel : aIds;
         },
 
-        _downloadCSV: function (aData, sFilename) {
-            if (!aData || !aData.length) { MessageToast.show("No data to export."); return; }
-            var aKeys = Object.keys(aData[0]);
-            var sCSV  = aKeys.join(",") + "\n" +
-                aData.map(function (r) {
-                    return aKeys.map(function (k) {
-                        return '"' + String(r[k] !== undefined ? r[k] : "").replace(/"/g, '""') + '"';
-                    }).join(",");
-                }).join("\n");
-            var oBlob = new Blob([sCSV], { type: "text/csv;charset=utf-8;" });
-            var sUrl  = URL.createObjectURL(oBlob);
-            var oLink = document.createElement("a");
-            oLink.href = sUrl; oLink.download = sFilename; oLink.click();
-            URL.revokeObjectURL(sUrl);
+        onDownloadData: function () {
+            this._runDownload(SectionFieldIO.downloadSections(this.getOwnerComponent().getModel(), this._downloadIds()));
+        },
+
+        onDownloadAssignments: function () {
+            this._runDownload(SectionFieldIO.downloadData(this.getOwnerComponent().getModel(), this._downloadIds()));
+        },
+
+        onDownloadTemplate: function () {
+            this._runDownload(SectionFieldIO.downloadTemplate(this.getOwnerComponent().getModel()));
+        },
+
+        _runDownload: function (pDownload) {
+            this.getView().setBusy(true);
+            pDownload
+                .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
+                .then(function () { this.getView().setBusy(false); }.bind(this));
+        },
+
+        // Upload: put the fields of the file into their sections
+        onUploadPress: function () {
+            SectionFieldIO.pickFile(function (oFile) {
+                SectionFieldIO.parseFile(oFile).then(function (aRows) {
+                    SectionFieldIO.confirmUpload(aRows, function () {
+                        this.getView().setBusy(true);
+                        SectionFieldIO.upload(this.getOwnerComponent().getModel(), aRows)
+                            .then(function (oRes) {
+                                SectionFieldIO.showResult(oRes);
+                                if (oRes.success) { this._reload(); }
+                            }.bind(this))
+                            .catch(function (e) { MessageBox.error("Upload failed: " + (e.message || "Unknown error")); })
+                            .then(function () { this.getView().setBusy(false); }.bind(this));
+                    }.bind(this));
+                }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); });
+            }.bind(this));
         }
     });
 });
