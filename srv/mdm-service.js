@@ -1460,7 +1460,7 @@ class MDMPortalService extends cds.ApplicationService {
         // role-field link, not on the field itself, so it never reached the
         // field's Change Log. Write a matching entry under the field.
         const roleLinkKey = (req, o) => {
-            const p0 = req.params && req.params[0]; console.log('DBG del', JSON.stringify(req.data), JSON.stringify(req.params), JSON.stringify(req.query));
+            const p0 = req.params && req.params[0];
             const src = (p0 && typeof p0 === 'object') ? p0 : {};
             return {
                 role_role_id: (o && o.role_role_id) || src.role_role_id || (req.data && req.data.role_role_id),
