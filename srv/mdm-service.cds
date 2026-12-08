@@ -209,7 +209,7 @@ service MDMPortalService {
     };
 
     // Saves a search help with its four field rows in one transaction.
-    // An empty search_help_id creates a new one (SH001...). Every rule of the design (at least one export,
+    // An empty search_help_id creates a new one (SH0001...). Every rule of the design (at least one export,
     // reference field for import / export, description for used fields) is checked together.
     action SaveSearchHelp(
         search_help_id : String(30),
@@ -302,8 +302,8 @@ service MDMPortalService {
 
     // BP Roles upload: assigns fields to BP roles. Same sheet as the Sections
     // upload plus Role (the role's Technical Name).
-    // A field may be in several roles (one row per role). Parent / Sub Section are
-    // optional here: when given, the field's section is set as well. Only adds
+    // A field may be in several roles (one row per role). The section columns are
+    // for reference only: a field's section is never changed here. Only adds
     // assignments; existing ones are kept. With any error nothing is saved.
     action UploadRoleFields(
         rows : array of {

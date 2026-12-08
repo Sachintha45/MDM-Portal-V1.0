@@ -679,23 +679,39 @@ function connectS4() {
 
 // Every S/4 call goes through here. With DEBUG=s4 the full request
 // (method, path, JSON body) is logged before sending, ready to paste into
-// /IWFND/GW_CLIENT in S/4 to reproduce a failure there; a failed call
-// additionally logs the HTTP status and S/4's raw error body.
+// /IWFND/GW_CLIENT in S/4 to reproduce a failure there.
+// A failed call is always logged (no DEBUG needed): the request with its full
+// JSON body, the HTTP status and S/4's raw error body — so a POSTING_FAILED
+// in the live system can be analysed from the app log (cf logs mdm-portal-srv --recent).
 async function sendToS4(s4, oRequest) {
+    const sBody = oRequest.data ? JSON.stringify(oRequest.data, null, 2) : '';
     if (LOG._debug) {
-        LOG.debug(`→ ${oRequest.method} ${oRequest.path}` +
-            (oRequest.data ? `\n${JSON.stringify(oRequest.data, null, 2)}` : ''));
+        LOG.debug(`→ ${oRequest.method} ${oRequest.path}` + (sBody ? `\n${sBody}` : ''));
     }
     try {
         return await s4.send(oRequest);
     } catch (err) {
-        if (LOG._debug) {
-            const oResponse = (err && err.reason && err.reason.response) || (err && err.response) || {};
-            LOG.debug(`✗ ${oRequest.method} ${oRequest.path} → HTTP ${oResponse.status || '?'}`,
-                JSON.stringify(oResponse.body || oResponse.data || (err && err.message), null, 2));
-        }
+        const oResponse = (err && err.reason && err.reason.response) || (err && err.response) || {};
+        LOG.error(`S/4 call failed: ${oRequest.method} ${oRequest.path} → HTTP ${oResponse.status || '?'}` +
+            `\n--- request body sent ---\n${sBody || '(none)'}` +
+            `\n--- S/4 response ---\n${JSON.stringify(oResponse.body || oResponse.data || (err && err.message), null, 2)}`);
         throw err;
     }
+}
+
+// What a CR posts, before anything is sent: one summary line (the fields that
+// most often make S/4 reject a BP) and the complete payload as JSON.
+// Logged at info level, so it is in the live app log without DEBUG
+// (cf logs mdm-portal-srv --recent); search for "[s4-payload] CR <id>".
+function logPayload(cr, sWhat, payload) {
+    try {
+        const aRoles = (payload.to_BusinessPartnerRole || []).map((r) => r.BusinessPartnerRole);
+        LOG.info(`[s4-payload] CR ${cr.cr_id} — ${sWhat}: ` +
+            `BusinessPartner=${payload.BusinessPartner || '(not sent: S/4 numbering)'}, ` +
+            `Category=${payload.BusinessPartnerCategory || '-'}, Grouping=${payload.BusinessPartnerGrouping || '-'}, ` +
+            `Roles=${aRoles.length ? aRoles.join(', ') : '(none)'}` +
+            `\n${JSON.stringify(payload, null, 2)}`);
+    } catch (e) { /* logging must never stop a posting */ }
 }
 
 // OData V2 key predicate, e.g. A_CustomerCompany(Customer='17100001',CompanyCode='1710')
@@ -900,6 +916,7 @@ async function createBusinessPartner(cr) {
     if (warnings.length) {
         console.warn(`[s4] CR ${cr.cr_id} — values not sent to S/4HANA:`, warnings);
     }
+    logPayload(cr, 'create BP', payload);
 
     const s4 = await connectS4();
     const oResponse = await sendToS4(s4, {
@@ -988,6 +1005,7 @@ async function updateBusinessPartner(cr) {
     }));
     // readBusinessPartner above has learnt which navigations S/4 lacks
     dropUnsupportedNavs(payload, warnings);
+    logPayload(cr, `update BP ${sBp}`, payload);
 
     const oRunner = createStepRunner(s4);
     const sBpPath = keyPath('A_BusinessPartner', { BusinessPartner: sBp });

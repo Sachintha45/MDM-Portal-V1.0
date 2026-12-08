@@ -113,7 +113,7 @@ entity FieldGroup : managed {
 // with the SAP technical name of each field. A Search Help says how a screen
 // field uses a value table: description of each field, which screen fields are
 // imported as filters and which are exported back to the screen.
-// IDs are generated: VH001... for value tables, SH001... for search helps.
+// IDs are generated: VH001... for value tables, SH0001... for search helps.
 entity ValueTable : managed {
     key value_table_id    : String(30);              // e.g. VH001
         description       : String(100) not null;
@@ -150,7 +150,7 @@ entity ValueTableEntry : managed {
 }
 
 entity SearchHelp : managed {
-    key search_help_id : String(30);                 // e.g. SH001
+    key search_help_id : String(30);                 // e.g. SH0001
         description    : String(100) not null;
         value_table    : Association to ValueTable not null;
         max_results    : Integer not null default 500;

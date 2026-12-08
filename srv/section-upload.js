@@ -15,8 +15,8 @@
  * UploadRoleFields (BP Roles page) — the same sheet plus Role
  *  - Role (required): the BP role's Technical Name (or its BP Role ID).
  *  - A field may be in several roles: one row per role.
- *  - Parent / Sub Section are optional here; when a Parent Section is given the
- *    field's section is set as on the Sections upload.
+ *  - Master Data Type / Parent / Sub Section are for reference only: this upload
+ *    never changes a field's section (use the Sections upload for that).
  *  - New assignments are added as Optional, at the end of the role; assignments
  *    that already exist are kept as they are.
  *
@@ -202,7 +202,6 @@ module.exports = (srv) => {
 
         // ── 1. check every row ──────────────────────────────────────────
         const errors = [];
-        const mPlan = new Map();      // field_id → placement (rows that give a Parent Section)
         const mAssign = new Map();    // role|field → { row, role, field }
         let skipped = 0;
         rows.forEach((r, i) => {
@@ -221,12 +220,9 @@ module.exports = (srv) => {
                 if (!oRole) { err(`BP role "${sRoleIn}" does not exist (Role = the role's Technical Name).`); }
             }
 
-            const bSection = !!(text(r.parent_section) || text(r.sub_section));
-            const oPlace = bSection ? ctx.placement(r, err) : null;
-            const oField = ctx.field(sField, err);
+            const oField = ctx.field(sField, err);     // section columns: reference only, not used
             if (errors.length > iBefore) { return; }
 
-            if (oPlace) { planPlacement(mPlan, oField, oPlace, iRow, sField, err); }
             const k = oRole.role_id + '|' + oField.field_id;
             if (!mAssign.has(k)) { mAssign.set(k, { row: iRow, role: oRole, field: oField }); }
         });
@@ -234,9 +230,8 @@ module.exports = (srv) => {
 
         // ── 2. save (one transaction: all or nothing) ───────────────────
         const { BPRoleFields } = srv.entities;
-        let assigned = 0, unchanged = 0, res;
+        let assigned = 0, unchanged = 0;
         try {
-            res = await savePlacements(srv, mPlan);
             for (const a of mAssign.values()) {
                 if (mHave.has(a.role.role_id + '|' + a.field.field_id)) { unchanged++; continue; }
                 mMaxSeq[a.role.role_id] = (mMaxSeq[a.role.role_id] || 0) + 10;
@@ -254,9 +249,8 @@ module.exports = (srv) => {
         } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
 
         const sMsg = `${assigned} field(s) assigned to BP roles, ${unchanged} already assigned` +
-            (res.updated ? `; ${res.updated} field(s) moved to their section` : '') +
             (skipped ? `; ${skipped} row(s) without a field name skipped` : '') + '.';
         console.log(`[UploadRoleFields] ${sMsg}`);
-        return { success: true, message: sMsg, assigned, unchanged, sectioned: res.updated, skipped, errors: [] };
+        return { success: true, message: sMsg, assigned, unchanged, sectioned: 0, skipped, errors: [] };
     });
 };

@@ -11,7 +11,7 @@ sap.ui.define([
     //   Master Data Type | Parent Section | Sub Section | Field Name | Role
     // One row per field and role (a field in two roles = two rows). Role = the
     // role's Technical Name. The section columns are
-    // optional here: when given, the field's section is set as well.
+    // for reference only: this upload never changes a field's section.
     // The data download adds Field ID / Field Label / Role Description / Field Status
     // (end) for reference; the upload ignores them.
     var HEAD = SectionFieldIO.HEAD.concat(["Role"]);
@@ -34,7 +34,7 @@ sap.ui.define([
             });
             aoa.push([]);
             aoa.push(["Role = the role's Technical Name."]);
-            aoa.push(["A field can be in several roles: one row per role. Parent / Sub Section are optional; when given, the field's section is set too."]);
+            aoa.push(["A field can be in several roles: one row per role. Master Data Type / Parent / Sub Section are for reference only: the upload does not change sections."]);
             var ws = X.utils.aoa_to_sheet(aoa);
             ws["!cols"] = [{ wch: 14 }, { wch: 34 }, { wch: 12 }];
             return ws;
@@ -150,7 +150,7 @@ sap.ui.define([
             var iRows = aRows.filter(function (r) { return r.field; }).length;
             MessageBox.confirm(iRows + " role assignment row(s) found in the file.\n\n" +
                 "Each field is added to the BP role of its row (as Optional; fields already in the role are kept as they are). " +
-                "Where a Parent Section is given, the field is also put into that section. " +
+                "Sections are not changed (the section columns are ignored). " +
                 "The file is checked first: if any row has an error, nothing is saved. Continue?", {
                 title: "Upload Role Field Assignment", emphasizedAction: MessageBox.Action.OK,
                 actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],

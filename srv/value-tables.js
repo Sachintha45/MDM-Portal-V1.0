@@ -74,6 +74,23 @@ async function renameLegacyIds() {
         });
         have.add(id);
     }
+    // search help IDs: SH### -> SH#### (same four digits as the other IDs), with everything that points at them
+    const shRows = await db.run(SELECT.from(T.SH).columns('search_help_id'));
+    const shHave = new Set(shRows.map(r => r.search_help_id));
+    for (const { search_help_id: old } of shRows) {
+        const m = /^SH(\d{1,3})$/.exec(old);
+        if (!m) { continue; }
+        const id = 'SH' + String(parseInt(m[1], 10)).padStart(4, '0');
+        if (shHave.has(id)) { continue; }
+        await db.tx(async (tx) => {
+            await tx.run(UPDATE(T.SH).set({ search_help_id: id }).where({ search_help_id: old }));
+            await tx.run(UPDATE(T.SHF).set({ search_help_search_help_id: id }).where({ search_help_search_help_id: old }));
+            await tx.run(UPDATE(T.FM).set({ search_help_search_help_id: id }).where({ search_help_search_help_id: old }));
+            await tx.run(UPDATE(T.GC).set({ search_help_search_help_id: id }).where({ search_help_search_help_id: old }));
+            await tx.run(UPDATE('mdm.portal.AuditLog').set({ entity_key: id }).where({ entity_name: 'SearchHelp', entity_key: old }));
+        });
+        shHave.add(id);
+    }
 }
 
 module.exports = function registerValueTables(srv) {
@@ -81,7 +98,7 @@ module.exports = function registerValueTables(srv) {
 
     const first = (a) => (Array.isArray(a) ? a : [a]);
 
-    // ── ID generation: RD0001 / SH001 ────────────────────────────────────
+    // ── ID generation: RD0001 / SH0001 (highest number in the DB + 1) ─────
     async function nextId(tx, table, key, prefix, extra) {
         const rows = await tx.run(SELECT.from(table).columns(key));
         let max = 0;
@@ -90,7 +107,7 @@ module.exports = function registerValueTables(srv) {
             const m = re.exec(typeof r === 'string' ? r : r[key]);
             if (m) { max = Math.max(max, parseInt(m[1], 10)); }
         });
-        return prefix + String(max + 1).padStart(prefix === 'RD' ? 4 : 3, '0');
+        return prefix + String(max + 1).padStart(4, '0');
     }
 
     // ── value table header rules ───────────────────────────────────────
@@ -623,7 +640,7 @@ module.exports = function registerValueTables(srv) {
     });
 
     // Field rows whose search help no longer exists (left behind by an earlier delete) would block the id
-    // of a new search help (SH001 ...); they cannot be seen anywhere, so they are removed.
+    // of a new search help (SH0001 ...); they cannot be seen anywhere, so they are removed.
     async function dropOrphanFields(tx) {
         const ids = new Set((await tx.run(SELECT.from(T.SH).columns('search_help_id'))).map(r => r.search_help_id));
         const fieldIds = (await tx.run(SELECT.from(T.SHF).columns('search_help_search_help_id'))).map(r => r.search_help_search_help_id);
