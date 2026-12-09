@@ -53,7 +53,8 @@ const BP_CATEGORY_ID = { 1: 'Person', 2: 'Organization', 3: 'Group' };
 // Segments that only ever produce ONE row per Business Partner — every
 // value mapped to one of these is merged into the same object regardless
 // of which role/instance it was captured under.
-const SINGLE_ROW_SEGMENTS = ['header', 'address', 'phone', 'mobile', 'fax', 'email'];
+const SINGLE_ROW_SEGMENTS = ['header', 'address', 'phone', 'mobile', 'fax', 'email',
+    'customerGeneral', 'supplierGeneral'];
 
 // Segments keyed by role + instance: one row per prerequisite-field
 // combination (e.g. FLCU01 extended to company codes 1000 and 2000 → 2 rows).
@@ -220,6 +221,15 @@ const FIELD_MAP = {
     KDGRP            : ['sales', 'CustomerGroup'],
     VSBED            : ['sales', 'ShippingCondition'],
 
+    // ── Customer / supplier general data (KNA1 / LFA1) ────────────────────
+    // The vendor a customer is linked to (KNA1-LIFNR) and the customer a
+    // supplier is linked to (LFA1-KUNNR) — e.g. for clearing between the two.
+    'KNA1.LIFNR'     : ['customerGeneral', 'Supplier'],
+    'LFA1.KUNNR'     : ['supplierGeneral', 'Customer'],
+    // KUNNR: the linked partner, whichever side the scenario is — on a
+    // customer it is the vendor, on a vendor the customer (see partnerLinkTarget)
+    KUNNR            : ['partnerLink'],
+
     // ── Purchasing organization data (LFM1) ──────────────────────────────
     EKORG            : ['purchasing', 'PurchasingOrganization'],
     EKGRP            : ['purchasing', 'PurchasingGroup'],
@@ -305,6 +315,13 @@ function sideOfRole(sRoleId, mRoleMeta, oAccountGroup) {
     return (oAccountGroup && oAccountGroup.type === 'VENDOR') ? 'supplier' : 'customer';
 }
 
+// Where the partner-link field (KUNNR) goes for one side of the scenario:
+// on a customer it names the linked vendor (A_Customer.Supplier), on a
+// supplier the linked customer (A_Supplier.Customer).
+function partnerLinkTarget(sSide) {
+    return sSide === 'supplier' ? ['supplierGeneral', 'Customer'] : ['customerGeneral', 'Supplier'];
+}
+
 // Drops rows that are exact duplicates of an earlier one — the same general
 // field (e.g. a bank account) can legitimately be captured under more than
 // one role of the same CR.
@@ -384,13 +401,17 @@ function buildBusinessPartnerPayload(oInput) {
         const oMeta = oFv.column_name
             ? mGridMeta[`${sFieldId}::${oFv.column_name}`]
             : mFieldMeta[sFieldId];
-        const aTarget = resolveTarget(oMeta, oFv, sCategory);
+        let aTarget = resolveTarget(oMeta, oFv, sCategory);
         const sFieldName = s4FieldName(sFieldId, mFieldMeta);
         const sLabel = oFv.column_name ? `${sFieldName}/${oFv.column_name}` : sFieldName;
 
         if (!aTarget) {
             aUnmapped.push(sLabel);
             return;
+        }
+
+        if (aTarget[0] === 'partnerLink') {
+            aTarget = partnerLinkTarget(sideOfRole(oFv.role_id || '', mRoleMeta, oAccountGroup));
         }
 
         const sSegment = aTarget[0];
@@ -564,12 +585,25 @@ function buildBusinessPartnerPayload(oInput) {
         });
     });
 
-    const oCustomer = {};
+    // Customer-level / supplier-level general data (the linked vendor or
+    // customer). On create S/4 only builds the customer/supplier when the CR
+    // carries a matching role, so without one the value would be rejected.
+    const bHasSide = (sSide) => aRoles.some((oRole) => sideOfRole(oRole.role_role_id, mRoleMeta, oAccountGroup) === sSide);
+    const oCustomerGeneral = propsOf('customerGeneral');
+    const oSupplierGeneral = propsOf('supplierGeneral');
+    if (!bUpdate && Object.keys(oCustomerGeneral).length && !bHasSide('customer')) {
+        aWarnings.push(`${mBuckets.customerGeneral.labels.join(', ')} not sent — the request has no customer role (e.g. FLCU01).`);
+    }
+    if (!bUpdate && Object.keys(oSupplierGeneral).length && !bHasSide('supplier')) {
+        aWarnings.push(`${mBuckets.supplierGeneral.labels.join(', ')} not sent — the request has no supplier role (e.g. FLVN01).`);
+    }
+
+    const oCustomer = (bUpdate || bHasSide('customer')) ? Object.assign({}, oCustomerGeneral) : {};
     if (mSide.customer.company.length) { oCustomer.to_CustomerCompany = mSide.customer.company; }
     if (mSide.customer.sales.length)   { oCustomer.to_CustomerSalesArea = mSide.customer.sales; }
     if (Object.keys(oCustomer).length) { oPayload.to_Customer = oCustomer; }
 
-    const oSupplier = {};
+    const oSupplier = (bUpdate || bHasSide('supplier')) ? Object.assign({}, oSupplierGeneral) : {};
     if (mSide.supplier.company.length)    { oSupplier.to_SupplierCompany = mSide.supplier.company; }
     if (mSide.supplier.purchasing.length) { oSupplier.to_SupplierPurchasingOrg = mSide.supplier.purchasing; }
     if (Object.keys(oSupplier).length)    { oPayload.to_Supplier = oSupplier; }
@@ -1141,6 +1175,9 @@ async function updateBusinessPartner(cr) {
         const sCustomer = oCustomer.Customer;
         const sCustomerPath = keyPath('A_Customer', { Customer: sCustomer });
 
+        // Customer-level fields, e.g. the linked vendor (Supplier)
+        await patchChanges(oRunner, `Update customer ${sCustomer}`, payload.to_Customer, oCustomer, sCustomerPath);
+
         for (const oWant of (payload.to_Customer.to_CustomerCompany || [])) {
             const oHave = asArray(oCustomer.to_CustomerCompany).find((c) => c.CompanyCode === oWant.CompanyCode);
             if (!oHave) {
@@ -1183,6 +1220,9 @@ async function updateBusinessPartner(cr) {
         }
         const sSupplier = oSupplier.Supplier;
         const sSupplierPath = keyPath('A_Supplier', { Supplier: sSupplier });
+
+        // Supplier-level fields, e.g. the linked customer (Customer)
+        await patchChanges(oRunner, `Update supplier ${sSupplier}`, payload.to_Supplier, oSupplier, sSupplierPath);
 
         for (const oWant of (payload.to_Supplier.to_SupplierCompany || [])) {
             const oHave = asArray(oSupplier.to_SupplierCompany).find((c) => c.CompanyCode === oWant.CompanyCode);
@@ -1381,6 +1421,8 @@ function singleRow(oBp, sSegment) {
         case 'mobile' : return asArray(oAddress.to_MobilePhoneNumber)[0] || {};
         case 'fax'    : return asArray(oAddress.to_FaxNumber)[0] || {};
         case 'email'  : return asArray(oAddress.to_EmailAddress)[0] || {};
+        case 'customerGeneral': return oBp.to_Customer || {};
+        case 'supplierGeneral': return oBp.to_Supplier || {};
         default       : return {};
     }
 }
@@ -1438,7 +1480,8 @@ async function mapBusinessPartnerToFieldValues(oBp) {
     const sCountry = singleRow(oBp, 'address').Country || '';
     const aTaxRows = GENERAL_ROWS.tax(oBp);
     const isGeneral = (aTarget) => aTarget &&
-        (SINGLE_ROW_SEGMENTS.includes(aTarget[0]) || GENERAL_ROWS[aTarget[0]] || aTarget[0] === 'kna1Tax');
+        (SINGLE_ROW_SEGMENTS.includes(aTarget[0]) || GENERAL_ROWS[aTarget[0]] ||
+            aTarget[0] === 'kna1Tax' || aTarget[0] === 'partnerLink');
 
     // Role fields without a Field Master record (e.g. NAME1, CITY) still
     // resolve through their own name in FIELD_MAP when posted — so they're
@@ -1458,7 +1501,10 @@ async function mapBusinessPartnerToFieldValues(oBp) {
         if (!isGeneral(aTarget)) { return; }
 
         let vValue;
-        if (aTarget[0] === 'kna1Tax') {
+        if (aTarget[0] === 'partnerLink') {
+            // the linked vendor of the customer, else the linked customer of the supplier
+            vValue = fromS4Value(oBp.to_Customer, 'Supplier') || fromS4Value(oBp.to_Supplier, 'Customer');
+        } else if (aTarget[0] === 'kna1Tax') {
             const oTax = aTaxRows.find((t) => t.BPTaxType === `${sCountry}${aTarget[1]}`);
             vValue = fromS4Value(oTax, 'BPTaxNumber');
         } else if (GENERAL_ROWS[aTarget[0]]) {
