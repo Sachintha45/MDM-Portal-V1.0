@@ -297,6 +297,9 @@ function toFlag(sValue) {
 
 // S/4 knows a role by its technical name (FLCU01), not the portal ID (BPR002).
 // A role that has no BPRole record is used as it is.
+// S/4 base BP role (Business Partner General) — created automatically by S/4.
+const BASE_BP_ROLE = '000000';
+
 function s4RoleName(sRoleId, mRoleMeta) {
     return (mRoleMeta[sRoleId] && mRoleMeta[sRoleId].technical_name) || sRoleId || '';
 }
@@ -471,8 +474,12 @@ function buildBusinessPartnerPayload(oInput) {
     }, oHeader);
 
     // ── 3. Roles ─────────────────────────────────────────────────────────
+    // The base role 000000 (Business Partner General) is assigned by S/4
+    // itself on create; posting it explicitly is rejected (R11/555), so it
+    // is never sent even when the user picks it in the app.
     const aRoleNames = Array.from(new Set(
-        aRoles.map((oRole) => s4RoleName(oRole.role_role_id, mRoleMeta)).filter(Boolean)
+        aRoles.map((oRole) => s4RoleName(oRole.role_role_id, mRoleMeta))
+            .filter((sRole) => sRole && sRole !== BASE_BP_ROLE)
     ));
     if (aRoleNames.length) {
         oPayload.to_BusinessPartnerRole = aRoleNames.map((sRole) => ({ BusinessPartnerRole: sRole }));
