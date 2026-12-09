@@ -9,8 +9,13 @@ sap.ui.define([
     "sap/m/Input",
     "sap/m/Label",
     "sap/m/VBox",
-    "mdm/portal/util/ChangeHistory"
-], function (Controller, JSONModel, Filter, FilterOperator, Sorter, MessageToast, MessageBox, Input, Label, VBox, ChangeHistory) {
+    "mdm/portal/util/ChangeHistory",
+    "sap/m/TableSelectDialog",
+    "sap/m/Column",
+    "sap/m/ColumnListItem",
+    "sap/m/Text"
+], function (Controller, JSONModel, Filter, FilterOperator, Sorter, MessageToast, MessageBox, Input, Label, VBox, ChangeHistory,
+             TableSelectDialog, Column, ColumnListItem, Text) {
     "use strict";
 
     // Search Help detail: how a screen field uses a value table.
@@ -65,9 +70,17 @@ sap.ui.define([
                     var oCb = this.byId("selVt"); if (oCb) { oCb.setSelectedKey(this._oSh.getProperty("/value_table") || ""); }   // the list may arrive after the key
                     this._oSh.refresh(true);
                 }.bind(this));
-            var pF = oM.bindList("/FieldMasters", null, [new Sorter("description")], [], { $$groupId: "$direct", $select: "field_id,technical_name,description" })
+            var pF = oM.bindList("/FieldMasters", null, [new Sorter("field_id")], [], { $$groupId: "$direct", $select: "field_id,technical_name,description",
+                    $expand: "main_group($select=group_id,description),sub_group($select=group_id,description)" })
                 .requestContexts(0, 5000).then(function (a) {
-                    this.getView().getModel("fieldList").setProperty("/items", a.map(function (c) { return c.getObject(); }));
+                    this.getView().getModel("fieldList").setProperty("/items", a.map(function (c) {
+                        var o = c.getObject();
+                        var sMain = o.main_group && (o.main_group.description || o.main_group.group_id) || "";
+                        var sSub = o.sub_group && (o.sub_group.description || o.sub_group.group_id) || "";
+                        // field section shown in the dropdown: Parent Section -> Child Section
+                        o.group_path = sMain && sSub ? sMain + " → " + sSub : (sMain || sSub || "No section");
+                        return o;
+                    }));
                     this._fillRefs();
                     this._oSh.refresh(true);
                 }.bind(this));
@@ -341,11 +354,78 @@ sap.ui.define([
 
         onEdit: function () { this._oView.setProperty("/editMode", true); },
 
-        // Technical name of a reference screen field (the lists load in the background)
+        // Field ID of a reference screen field, with its description
         refText: function (sId) {
             if (!sId) { return ""; }
             var o = (this.getView().getModel("fieldList").getProperty("/items") || []).filter(function (x) { return x.field_id === sId; })[0];
-            return o ? (o.technical_name || sId) : sId;   // technical name, not the description
+            return o && o.description ? sId + " — " + o.description : sId;
+        },
+
+        // Picker of the ref screen field: a table with Field ID | Description | Field Section
+        // (Parent Section -> Child Section). It lists the fields maintained with the row's technical
+        // name (all fields when none is maintained with that name).
+        onRefValueHelp: function (oEvent) {
+            var oCtx = oEvent.getSource().getBindingContext("sh");
+            if (!oCtx) { return; }
+            var sTech = String(oCtx.getProperty("technical_name") || "").toUpperCase();
+            var sCur = oCtx.getProperty("ref_field") || "";
+            var aAll = this.getView().getModel("fieldList").getProperty("/items") || [];
+            var aMatch = aAll.filter(function (x) { return (x.technical_name || "").toUpperCase() === sTech; });
+            var aItems = (aMatch.length ? aMatch : aAll).map(function (x) { return Object.assign({}, x, { selected: x.field_id === sCur }); });
+
+            if (!this._oRefDlg) {
+                // Search over Field ID, Description and Field Section (case-insensitive, any part)
+                var fnRefSearch = function (e) {
+                    var s = String(e.getParameter("value") || "").trim();
+                    var oBinding = e.getParameter("itemsBinding") || e.getSource().getBinding("items");
+                    if (!oBinding) { return; }
+                    oBinding.filter(s ? [new Filter({
+                        filters: ["field_id", "description", "group_path"].map(function (p) {
+                            return new Filter({ path: p, operator: FilterOperator.Contains, value1: s, caseSensitive: false });
+                        }),
+                        and: false
+                    })] : []);
+                };
+                this._oRefDlg = new TableSelectDialog({
+                    contentWidth: "52rem",
+                    growing: false,
+                    columns: [
+                        new Column({ width: "9rem", header: new Text({ text: "Field ID" }) }),
+                        new Column({ width: "16rem", header: new Text({ text: "Description" }) }),
+                        new Column({ header: new Text({ text: "Field Section (Parent Section \u2192 Child Section)" }) })
+                    ],
+                    items: {
+                        path: "refDlg>/items",
+                        template: new ColumnListItem({
+                            selected: "{refDlg>selected}",
+                            cells: [
+                                new Text({ text: "{refDlg>field_id}", wrapping: false }).addStyleClass("mdmBoldText"),
+                                new Text({ text: "{refDlg>description}", wrapping: false, tooltip: "{refDlg>description}" }),
+                                new Text({ text: "{refDlg>group_path}", wrapping: false, tooltip: "{refDlg>group_path}" })
+                            ]
+                        })
+                    },
+                    search: fnRefSearch,
+                    liveChange: fnRefSearch,
+                    confirm: function (e) {
+                        var oItem = e.getParameter("selectedItem");
+                        if (!oItem || !this._oRefCtx) { return; }
+                        this._oSh.setProperty("ref_field", oItem.getBindingContext("refDlg").getProperty("field_id"), this._oRefCtx);
+                        this._oView.setProperty("/isDirty", true);
+                    }.bind(this)
+                });
+                // Same row height / font as the other tables of the portal (compact, formal table style)
+                this._oRefDlg.addStyleClass("sapUiSizeCompact");
+                (this._oRefDlg.findAggregatedObjects(true, function (o) { return o.isA("sap.m.Table"); })[0] || { addStyleClass: function () {} })
+                    .addStyleClass("sapMDMFormalTable mdmCompactRows");
+                this._oRefDlg.setModel(new JSONModel(), "refDlg");
+                this.getView().addDependent(this._oRefDlg);
+            }
+            this._oRefCtx = oCtx;
+            this._oRefDlg.getModel("refDlg").setData({ items: aItems });
+            this._oRefDlg.getBinding("items").filter([]);
+            this._oRefDlg.setTitle("Ref screen field for " + (oCtx.getProperty("technical_name") || ""));
+            this._oRefDlg.open("");
         },
 
         // ── Save / cancel / copy ─────────────────────────────────────

@@ -74,7 +74,7 @@
                         </l:content>
                         <l:content>
                             <VBox>
-                                <Label text="Master Data Type" labelFor="filterMDT" design="Bold"/>
+                                <Label text="BP Type" labelFor="filterMDT" design="Bold"/>
                                 <mdm:SearchComboBox id="filterMDT" width="100%" selectionChange=".onFilterChange"
                                         items="{path: 'filters>/masterDataTypes'}">
                                     <core:ListItem key="{filters>key}" text="{filters>text}"/>
@@ -142,11 +142,11 @@
                         <Column id="colId"        width="7rem"  vAlign="Middle" importance="High">
                             <Label text="BP Role ID" design="Bold"/></Column>
                         <Column id="colTechnicalName" width="8rem" vAlign="Middle" importance="High">
-                            <Label text="Technical Name" design="Bold"/></Column>
+                            <Label text="SAP Role name" design="Bold"/></Column>
                         <Column id="colDesc"      width="11rem" vAlign="Middle" importance="High">
                             <Label text="Description" design="Bold"/></Column>
                         <Column id="colMDT"       width="8rem"  vAlign="Middle" importance="Medium">
-                            <Label text="Master Data Type" design="Bold"/></Column>
+                            <Label text="BP Type" design="Bold"/></Column>
                         <Column id="colInitBP"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Medium">
                             <Label text="Initial BP Required" design="Bold"/></Column>
                         <Column id="colPrereq"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Low" visible="false">

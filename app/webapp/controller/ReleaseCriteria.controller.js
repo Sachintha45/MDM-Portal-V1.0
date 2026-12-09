@@ -6,10 +6,11 @@ sap.ui.define([
     "sap/ui/model/Sorter",
     "sap/m/MessageToast",
     "sap/m/MessageBox",
-    "mdm/portal/util/ListPaging"
+    "mdm/portal/util/ListPaging",
+    "mdm/portal/util/ListFilterReset"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, ListPaging) {
+    MessageToast, MessageBox, ListPaging, ListFilterReset) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.ReleaseCriteria", {
@@ -46,12 +47,16 @@ sap.ui.define([
         },
 
         _onRouteMatched: function () {
+            // opened from another menu item: start without the header filters of the last visit
+            var bReset = ListFilterReset.enteredFromElsewhere("releaseCriteria");
+            if (bReset) { this._clearFilterControls(); }
             var oTable = this.byId("criteriaTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");
             if (oBinding) {
                 oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
-                oBinding.refresh();
+                // dropping the filters reads afresh from the server; otherwise refresh
+                if (bReset && oBinding.getFilters("Application").length) { oBinding.filter([]); } else { oBinding.refresh(); }
             } else {
                 this.getView().attachEventOnce("afterRendering", function () {
                     var oB = this.byId("criteriaTable").getBinding("items");
@@ -109,10 +114,14 @@ sap.ui.define([
             oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
         },
 
-        onClearFilters: function () {
+        _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterAppliesTo").setSelectedKey("");
             this.byId("filterStatus").setSelectedKey("");
+        },
+
+        onClearFilters: function () {
+            this._clearFilterControls();
             var oBinding = this.byId("criteriaTable").getBinding("items");
             if (oBinding) {
                 oBinding.filter([]);

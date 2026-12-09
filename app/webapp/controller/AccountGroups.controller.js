@@ -7,10 +7,11 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
     "sap/m/Button",
-    "mdm/portal/util/ListPaging"
+    "mdm/portal/util/ListPaging",
+    "mdm/portal/util/ListFilterReset"
 ], function (
     Controller, Filter, FilterOperator,
-    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging) {
+    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging, ListFilterReset) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.AccountGroups", {
@@ -62,6 +63,8 @@ sap.ui.define([
         },
 
         _onRouteMatched: function () {
+            // opened from another menu item: start without the header filters of the last visit
+            if (ListFilterReset.enteredFromElsewhere("accountGroups")) { this._clearFilterControls(); }
             var oTable = this.byId("agTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");
@@ -163,9 +166,13 @@ sap.ui.define([
         },
 
         onClearFilters: function () {
+            this._clearFilterControls();
+            this._applyFilters();
+        },
+
+        _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterStatus").setSelectedKey("");
-            this._applyFilters();
         },
 
         // ── Multi-select ─────────────────────────────────────────────

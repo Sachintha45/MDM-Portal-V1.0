@@ -61,7 +61,7 @@
                             <l:Grid defaultSpan="L12 M12 S12" hSpacing="2" class="sapUiSmallMarginTop">
                                 <l:content>
                                     <VBox>
-                                        <Label text="Master Data Type" required="true" labelFor="selMDT"/>
+                                        <Label text="BP Type" required="true" labelFor="selMDT"/>
                                         <RadioButtonGroup id="selMDT" columns="3" width="100%"
                                                           select=".onFieldChange" editable="{view>/editMode}">
                                             <RadioButton text="Customer"/>
@@ -306,8 +306,6 @@
             <OverflowToolbar>
                 <ToolbarSpacer/>
                 <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
-                <Button id="btnCopy" text="Copy Role" icon="sap-icon://copy"
-                        type="Transparent" press=".onCopy" visible="{view>/editMode}"/>
                 <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
                 <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>

@@ -1286,6 +1286,14 @@ html body .sapMDMFieldMasterPage .sapFDynamicPageHeader .mdmFilterReserve { marg
 html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner { width: auto !important; overflow: visible !important; white-space: nowrap !important; }
 /* the standard focus frame stays; the button has enough side padding that it does not touch the icon or text */
 html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner { padding: 0 0.625rem !important; }
+/* Menu buttons (e.g. Download): UI5 draws the dropdown arrow as .sapMBtnInner::after,
+   absolutely on the right inside a 2rem right padding. The header buttons cut that
+   padding, so the arrow landed on the label: put it in the flex row after the text. */
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMMenuBtn .sapMBtnInner::after {
+    position: static !important; order: 99; flex: 0 0 auto;
+    height: auto !important; line-height: 1 !important;
+    padding: 0 !important; margin-left: 0.375rem !important;
+}
 /* Placeholders: smaller than the typed value, in every view */
 html body .sapMInputBaseInner::placeholder,
 html body .sapMInputBaseInner::-webkit-input-placeholder,

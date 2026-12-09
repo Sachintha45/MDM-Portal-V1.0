@@ -169,3 +169,8 @@ html body .sapMDMFieldMasterPage .sapFDynamicPageHeader { overflow-x: hidden !im
     padding-right: 1rem;
     box-sizing: border-box;
 }
+
+/* Field Master detail: Active / Data Check / Search Help stay on one line inside
+   their column, without a scroll bar */
+html body .mdmFlagRow { max-width: 100%; flex-wrap: nowrap !important; overflow: visible !important; }
+html body .mdmFlagRow > .sapMFlexItem { flex-shrink: 0; }

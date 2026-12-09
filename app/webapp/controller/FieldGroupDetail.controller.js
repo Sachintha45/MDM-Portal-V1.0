@@ -9,10 +9,11 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/GroupHeaderListItem",
     "sap/ui/core/format/DateFormat",
-    "mdm/portal/util/ChangeHistory"
+    "mdm/portal/util/ChangeHistory",
+    "sap/ui/core/Messaging"
 ], function (
     Controller, Fragment, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, GroupHeaderListItem, DateFormat, ChangeHistory
+    MessageToast, MessageBox, GroupHeaderListItem, DateFormat, ChangeHistory, Messaging
 ) {
     "use strict";
 
@@ -73,7 +74,7 @@ sap.ui.define([
             var oModel        = this.getOwnerComponent().getModel();
             var oLookupsModel = new JSONModel({
                 masterDataTypes : [],
-                parentGroups    : [{ key: "", text: "— (Main Group)" }]
+                parentGroups    : []
             });
             this.getView().setModel(oLookupsModel, "lookups");
 
@@ -91,21 +92,34 @@ sap.ui.define([
                     );
                 });
 
-            // Parent groups (main groups only — no parent themselves)
+            this._loadParentGroups();
+        },
+
+        // Parent groups (main groups only — no parent themselves), with their Master Data Type
+        _loadParentGroups: function () {
+            var oModel        = this.getOwnerComponent().getModel();
+            var oLookupsModel = this.getView().getModel("lookups");
             oModel.bindList("/FieldGroups", null, [new Sorter("sequence")])
                 .requestContexts(0, 200)
                 .then(function (aCtx) {
-                    var aItems = [{ key: "", text: "— (Main Group)" }];
+                    var aItems = [];
                     aCtx.forEach(function (c) {
                         if (!c.getProperty("parent_group_id_group_id")) {
                             aItems.push({
                                 key : c.getProperty("group_id"),
-                                text: c.getProperty("group_id") + " — " + c.getProperty("description")
+                                text: c.getProperty("group_id") + " — " + c.getProperty("description"),
+                                mdt : c.getProperty("master_data_type_master_data_type_id") || ""
                             });
                         }
                     });
                     oLookupsModel.setProperty("/parentGroups", aItems);
                 });
+        },
+
+        _parentLookup: function (sKey) {
+            if (!sKey) { return null; }
+            return (this.getView().getModel("lookups").getProperty("/parentGroups") || [])
+                .filter(function (p) { return p.key === sKey; })[0] || null;
         },
 
         // ── Route matched ────────────────────────────────────────────
@@ -122,6 +136,7 @@ sap.ui.define([
 
             // Reset state
             this._oRouteArgs = oEvent.getParameter("arguments");
+            this.byId("inDescription").setValueState("None");
             this._oViewModel.setProperty("/isDirty", false);
             this._oViewModel.setProperty("/editMode", false);
             this._oViewModel.setProperty("/selectedTab", "general");
@@ -239,19 +254,17 @@ sap.ui.define([
             // Keep a reference so onSave can detect create vs edit
             this._oCreateListBinding = oListBinding;
             this.getView().setBindingContext(oContext);
-            if (sDefaultMDT) { this.byId("selMasterDataType").setSelectedKey(sDefaultMDT); }
+            // These two selects are set in code, not bound: always reset them, or the
+            // previously viewed section's Master Data Type / Parent Section stays selected.
+            this.byId("selMasterDataType").setSelectedKey(sDefaultMDT);
+            this.byId("selParentGroup").setSelectedKey(sPresetParentId || "");
+            this._updateParentHint(sPresetParentId || "");
             this._refreshHeader({
                 group_id                : "",
                 description             : "",
                 active                  : true,
                 parent_group_id_group_id: sPresetParentId || null
             });
-
-            // Pre-select parent if provided
-            if (sPresetParentId) {
-                this.byId("selParentGroup").setSelectedKey(sPresetParentId);
-                this._updateParentHint(sPresetParentId);
-            }
         },
 
         // ── Header refresh ────────────────────────────────────────────
@@ -277,7 +290,7 @@ sap.ui.define([
             // "Must not change a property before it has been read".
 
             // Subtitle: "Main group · Business Partner · 2 sub groups · 18 assigned fields"
-            var sType    = oData.parent_group_id_group_id ? "Sub group" : "Main group";
+            var sType    = oData.parent_group_id_group_id ? "Child Section" : "Parent Section";
             var sSubtitle = sType;
             if (oData.master_data_type && oData.master_data_type.description) {
                 sSubtitle += " · " + oData.master_data_type.description;
@@ -298,7 +311,7 @@ sap.ui.define([
                 oAttrParent.setText(
                     oData.parent_group_id_group_id
                         ? oData.parent_group_id_group_id
-                        : "— (Main Group)"
+                        : "— (Parent Section)"
                 );
             }
             var oAttrSequence = this.byId("attrSequence");
@@ -308,8 +321,11 @@ sap.ui.define([
         },
 
         // ── Field change (dirty flag) ────────────────────────────────
-        onFieldChange: function () {
+        onFieldChange: function (oEvent) {
             this._oViewModel.setProperty("/isDirty", true);
+            // typing a new label clears the "label already exists" error
+            var oSrc = oEvent && oEvent.getSource && oEvent.getSource();
+            if (oSrc && oSrc.getId() === this.byId("inDescription").getId()) { oSrc.setValueState("None"); }
         },
 
         onIconLiveChange: function (oEvent) {
@@ -334,8 +350,19 @@ sap.ui.define([
 
         onParentGroupChange: function (oEvent) {
             var sKey = oEvent.getSource().getSelectedKey();
-            this._setIsSub(!!sKey);
-            this._updateParentHint(sKey);
+            // a child section follows its parent section's Master Data Type
+            var oParent = this._parentLookup(sKey);
+            if (oParent && oParent.mdt) {
+                this.byId("selMasterDataType").setSelectedKey(oParent.mdt);
+            }
+            this._oViewModel.setProperty("/isDirty", true);
+        },
+
+        // Section Type radio: 0 = Parent Section, 1 = Child Section (picks a parent section)
+        onSectionTypeChange: function (oEvent) {
+            var bChild = oEvent.getParameter("selectedIndex") === 1;
+            this._setIsSub(bChild);
+            if (!bChild) { this.byId("selParentGroup").setSelectedKey(""); }
             this._oViewModel.setProperty("/isDirty", true);
         },
 
@@ -382,99 +409,6 @@ sap.ui.define([
                 this._oViewModel.setProperty("/subGroupCount", String(aItems.length));
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Could not load sub groups: " + e.message);
-            });
-        },
-
-        onAddSubGroup: function () {
-            var oCtx = this.getView().getBindingContext();
-            if (!oCtx) { return; }
-            var sGroupId = oCtx.getProperty("group_id");
-            if (!sGroupId) {
-                MessageBox.warning("Please save the main group first before adding sub-groups.");
-                return;
-            }
-
-            // Get the current group's description for display in the dialog
-            var sDesc    = oCtx.getProperty("description") || "";
-            var sLabel   = sGroupId + (sDesc ? " — " + sDesc : "");
-
-            var fnOpen = function () {
-                // Reset fields every time the dialog opens
-                Fragment.byId(this.getView().getId(), "subDlgDescription").setValue("").setValueState("None");
-                Fragment.byId(this.getView().getId(), "subDlgSequence").setValue("10");
-                Fragment.byId(this.getView().getId(), "subDlgIcon").setValue("sap-icon://group");
-                Fragment.byId(this.getView().getId(), "subDlgParentLabel").setText(sLabel);
-                Fragment.byId(this.getView().getId(), "subDlgSaveBtn").setEnabled(false);
-                this._oSubGroupDialog.open();
-            }.bind(this);
-
-            if (this._oSubGroupDialog) {
-                fnOpen();
-                return;
-            }
-
-            Fragment.load({
-                id        : this.getView().getId(),
-                name      : "mdm.portal.view.Fragment.AddSubGroupDialog",
-                controller: this
-            }).then(function (oDialog) {
-                this._oSubGroupDialog = oDialog;
-                this.getView().addDependent(oDialog);
-                fnOpen();
-            }.bind(this));
-        },
-
-        // Enable Save button only when the Description is non-empty
-        onSubGroupNameLiveChange: function (oEvent) {
-            var sVal = (oEvent.getParameter("value") || "").trim();
-            Fragment.byId(this.getView().getId(), "subDlgSaveBtn").setEnabled(!!sVal);
-            var oInput = oEvent.getSource();
-            oInput.setValueState(sVal ? "None" : "Error");
-            oInput.setValueStateText(sVal ? "" : "Description is required.");
-        },
-
-        onSubGroupDialogCancel: function () {
-            if (this._oSubGroupDialog) { this._oSubGroupDialog.close(); }
-        },
-
-        onSubGroupDialogSave: function () {
-            var sParentCtx = this.getView().getBindingContext();
-            if (!sParentCtx) { return; }
-            var sParentId = sParentCtx.getProperty("group_id");
-            var sParentMDT = sParentCtx.getProperty("master_data_type_master_data_type_id");
-
-            var sDescVal  = (Fragment.byId(this.getView().getId(), "subDlgDescription").getValue() || "").trim();
-            var iSeq      = parseInt(Fragment.byId(this.getView().getId(), "subDlgSequence").getValue(), 10) || 10;
-            var sIcon     = (Fragment.byId(this.getView().getId(), "subDlgIcon").getValue() || "").trim() || "sap-icon://group";
-
-            if (!sDescVal) {
-                Fragment.byId(this.getView().getId(), "subDlgDescription").setValueState("Error");
-                return;
-            }
-
-            // Create sub-group via OData POST; the server generates its ID (and
-            // uses it as the technical name)
-            var oModel = this.getOwnerComponent().getModel();
-            Promise.resolve().then(function () {
-                var oListBinding = oModel.bindList("/FieldGroups", null, [], [], {
-                    $$updateGroupId: "subGroupCreate"
-                });
-                var oNewCtx = oListBinding.create({
-                    description                       : sDescVal,
-                    icon                              : sIcon,
-                    sequence                          : iSeq,
-                    active                            : true,
-                    master_data_type_master_data_type_id: sParentMDT || null,
-                    parent_group_id_group_id           : sParentId
-                });
-                return oModel.submitBatch("subGroupCreate").then(function () { return oNewCtx; });
-            }).then(function (oNewCtx) {
-                MessageToast.show("Sub-group " + (oNewCtx.getProperty("group_id") || sDescVal) + " created.");
-                if (this._oSubGroupDialog) { this._oSubGroupDialog.close(); }
-                // Refresh the sub-groups table to show the newly added row
-                this._loadSubGroups();
-            }.bind(this)).catch(function (oErr) {
-                MessageBox.error("Could not create sub-group: " + (oErr.message || oErr));
             });
         },
 
@@ -838,13 +772,123 @@ sap.ui.define([
                 return;
             }
 
-            this._oViewModel.setProperty("/busy", true);
-            try {
-                this._submitGroup(bIsNew, sMDT);
-            } catch (oErr) {
-                this._oViewModel.setProperty("/busy", false);
-                MessageBox.error("Save failed: " + ((oErr && oErr.message) || "Unknown error"));
+            // a child section must be in the same Master Data Type as its parent section
+            // a child section needs an existing parent section (not itself, and
+            // a section that has child sections can't become a child itself)
+            var bChild = this._oViewModel.getProperty("/isSub");
+            var sParentId = bChild ? this.byId("selParentGroup").getSelectedKey() : "";
+            if (bChild) {
+                var sOwnId = (this.getView().getBindingContext() &&
+                    this.getView().getBindingContext().getProperty("group_id")) || "";
+                if (!sParentId) {
+                    MessageBox.error("Parent Section is required for a child section.");
+                    return;
+                }
+                if (sOwnId && sParentId === sOwnId) {
+                    MessageBox.error("A section can't be its own parent section.");
+                    return;
+                }
+                var aOwnKids = this.getView().getModel("subGroups").getProperty("/items") || [];
+                if (!bIsNew && aOwnKids.length) {
+                    MessageBox.error("This section has " + aOwnKids.length + " child section(s): " +
+                        aOwnKids.map(function (o) { return o.group_id; }).join(", ") +
+                        ".\n\nMove them to another parent section before making this a child section.");
+                    return;
+                }
             }
+            var oParent = this._parentLookup(sParentId);
+            if (oParent && oParent.mdt && oParent.mdt !== sMDT) {
+                MessageBox.error("Master Data Type mismatch: parent section " + sParentId + " is in \"" +
+                    oParent.mdt + "\", but this section is set to \"" + sMDT + "\".\n\n" +
+                    "A child section must use the same Master Data Type as its parent section.");
+                return;
+            }
+
+            // changing a parent section's Master Data Type moves its child sections too (done by the server)
+            var oCtxMdt = this.getView().getBindingContext();
+            var sOldMDT = !bIsNew && oCtxMdt ? oCtxMdt.getProperty("master_data_type_master_data_type_id") : "";
+            var aKids = (sOldMDT && sOldMDT !== sMDT)
+                ? (this.getView().getModel("subGroups").getProperty("/items") || []) : [];
+            if (aKids.length && !this._bMdtConfirmed) {
+                MessageBox.confirm("Changing the Master Data Type of this section also changes it for its " +
+                    aKids.length + " child section(s):\n" + aKids.map(function (o) { return o.group_id; }).join(", ") +
+                    "\n\nContinue?", {
+                    title  : "Change Master Data Type",
+                    onClose: function (sAction) {
+                        if (sAction !== MessageBox.Action.OK) { return; }
+                        this._bMdtConfirmed = true;
+                        this.onSave();
+                    }.bind(this)
+                });
+                return;
+            }
+            this._bMdtKids = aKids.length > 0;
+
+            // deactivating a parent deactivates its child sections too (done by the server)
+            var oCtxNow = this.getView().getBindingContext();
+            var bTurnOff = !bIsNew && oCtxNow && !oCtxNow.getProperty("active");
+            var aActiveKids = bTurnOff ? (this.getView().getModel("subGroups").getProperty("/items") || [])
+                .filter(function (o) { return o.active; }) : [];
+            if (aActiveKids.length && !this._bOffConfirmed) {
+                MessageBox.confirm("Deactivating this section also deactivates its " + aActiveKids.length +
+                    " active child section(s):\n" + aActiveKids.map(function (o) { return o.group_id; }).join(", ") +
+                    "\n\nContinue?", {
+                    title  : "Deactivate Child Sections",
+                    onClose: function (sAction) {
+                        if (sAction !== MessageBox.Action.OK) { return; }
+                        this._bOffConfirmed = true;
+                        this.onSave();
+                    }.bind(this)
+                });
+                return;
+            }
+            this._bOffConfirmed = false;
+            this._bMdtConfirmed = false;
+            this._bReloadKids = aActiveKids.length > 0;
+
+            this._oViewModel.setProperty("/busy", true);
+            this._checkDuplicateLabel(sDesc, sMDT, sParentId).then(function (oDup) {
+                if (oDup) {
+                    this._oViewModel.setProperty("/busy", false);
+                    var oIn = this.byId("inDescription");
+                    oIn.setValueState("Error");
+                    oIn.setValueStateText("This label already exists (Section ID " + oDup.group_id + ").");
+                    MessageBox.error("The label \"" + sDesc + "\" already exists for " +
+                        (sParentId ? "a child section of parent section " + sParentId : "a parent section") +
+                        " in Master Data Type \"" + sMDT + "\" (Section ID " + oDup.group_id + ").\n\nEnter a different label.");
+                    return;
+                }
+                this.byId("inDescription").setValueState("None");
+                try {
+                    this._submitGroup(bIsNew, sMDT);
+                } catch (oErr) {
+                    this._oViewModel.setProperty("/busy", false);
+                    MessageBox.error("Save failed: " + ((oErr && oErr.message) || "Unknown error"));
+                }
+            }.bind(this));
+        },
+
+        // Another section with the same label at the same level of the same Master Data
+        // Type (parent sections among parent sections, child sections under the same
+        // parent). Case and extra spaces are ignored. Resolves the duplicate or null.
+        // Checked on create and on every edit; the server enforces the same rule.
+        _checkDuplicateLabel: function (sDesc, sMDT, sParentId) {
+            var norm = function (v) { return String(v || "").trim().replace(/\s+/g, " ").toUpperCase(); };
+            var oCtx = this.getView().getBindingContext();
+            var sOwnId = (oCtx && oCtx.getProperty("group_id")) || "";
+            return this.getOwnerComponent().getModel()
+                .bindList("/FieldGroups", null, null,
+                    [new Filter("master_data_type_master_data_type_id", FilterOperator.EQ, sMDT)],
+                    { $select: "group_id,description,parent_group_id_group_id" })
+                .requestContexts(0, 5000)
+                .then(function (aCtx) {
+                    return aCtx.map(function (c) { return c.getObject(); }).filter(function (g) {
+                        return g.group_id !== sOwnId &&
+                            (g.parent_group_id_group_id || "") === (sParentId || "") &&
+                            norm(g.description) === norm(sDesc);
+                    })[0] || null;
+                })
+                .catch(function () { return null; });   // lookup failed: the server still checks
         },
 
         _submitGroup: function (bIsNew, sMDT) {
@@ -868,13 +912,25 @@ sap.ui.define([
                 // select on an already-saved group (e.g. converting a Main Group
                 // into a Sub Group, or vice versa by clearing it) was silently
                 // discarded on Save for any existing record.
+                // Parent Section counts only when Section Type is "Child Section"
                 oCtx.setProperty("parent_group_id_group_id",
-                    this.byId("selParentGroup").getSelectedKey() || null);
+                    (this._oViewModel.getProperty("/isSub") && this.byId("selParentGroup").getSelectedKey()) || null);
             }
 
             var oModel = this.getOwnerComponent().getModel();
             oModel.submitBatch("fieldGroupUpdate")
                 .then(function () {
+                    // submitBatch resolves even when the server rejects the change: the
+                    // change then stays pending. Show the server's message instead of
+                    // "saved", and drop the rejected change.
+                    if (oModel.hasPendingChanges("fieldGroupUpdate")) {
+                        var aMsg = Messaging.getMessageModel().getData().filter(function (m) {
+                            return m.getType() === "Error" && m.getTechnical && m.getTechnical();
+                        });
+                        var sErr = aMsg.length ? aMsg[aMsg.length - 1].getMessage() : "The server rejected the change.";
+                        if (!bIsNew) { oModel.resetChanges("fieldGroupUpdate"); }
+                        throw new Error(sErr);
+                    }
                     // For a new record, wait for the server to confirm creation.
                     // oCtx.created() returns a Promise only on a transient context;
                     // guard against it being undefined (already settled / plain ctx).
@@ -901,10 +957,19 @@ sap.ui.define([
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
                         this._oViewModel.setProperty("/editMode", false);
-                        // Edit — refresh header from the saved data
-                        oCtx.requestObject().then(function (oData) {
-                            if (oData) { this._refreshHeader(oData); }
-                        }.bind(this));
+                        if (this._bReloadKids) {
+                            this._bReloadKids = false;
+                            MessageToast.show("Section saved. Its child sections were deactivated too.");
+                            this._loadSubGroups();
+                        }
+                        if (this._bMdtKids) {
+                            this._bMdtKids = false;
+                            MessageToast.show("Section saved. Its child sections moved to the new Master Data Type too.");
+                        }
+                        // Edit — reload from the server (the expanded Master Data Type and
+                        // child sections may have changed), then refresh the header
+                        this.getView().getElementBinding().refresh();
+                        this._loadParentGroups();
                     }
                 }.bind(this))
                 .catch(function (oErr) {

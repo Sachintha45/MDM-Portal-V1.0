@@ -88,7 +88,7 @@ sap.ui.define([
         },
 
         // ── Combined file: header and values together ─────────────────
-        // Columns: Backend table | Description | Field1-5 tech name | Field1-5 value | Text | Active
+        // Columns: Backend table | Description | Field1-5 tech name | Field1-5 value | Text  (no status: values are always active)
         // Rows of one value table are grouped by Backend table + Description on the server.
         parseCombinedFile: function (oFile) {
             return this.loadXlsx().then(function (X) {
@@ -148,8 +148,7 @@ sap.ui.define([
                     o.backend_table = prev.backend_table; o.description = prev.description;
                     ["name1", "name2", "name3", "name4", "name5", "desc1", "desc2", "desc3", "desc4", "desc5"].forEach(function (k) { if (!o[k]) { o[k] = prev[k]; } });
                 }
-                var a = cell(r, col.active).toLowerCase();
-                o.is_active = NO.indexOf(a) < 0;
+                o.is_active = true;    // no status column: an "Active" column in an older file is ignored
                 prev = o;
                 aOut.push(o);
             });
@@ -160,13 +159,13 @@ sap.ui.define([
         // Column order of the combined file (upload, template and download)
         _combinedHead: ["Backend table", "Description", "Field1 name", "Field1 description", "Field2 name", "Field2 description",
             "Field3 name", "Field3 description", "Field4 name", "Field4 description", "Field5 name", "Field5 description",
-            "Field1 value", "Field2 value", "Field3 value", "Field4 value", "Field5 value", "Text", "Active"],
+            "Field1 value", "Field2 value", "Field3 value", "Field4 value", "Field5 value", "Text"],
 
         _writeCombined: function (aoa, sFile) {
             return this.loadXlsx().then(function (X) {
                 var ws = X.utils.aoa_to_sheet(aoa);
                 ws["!cols"] = [{ wch: 18 }, { wch: 34 }, { wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 26 },
-                    { wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 38 }, { wch: 8 }];
+                    { wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 38 }];
                 var wb = X.utils.book_new();
                 X.utils.book_append_sheet(wb, ws, "Value_Tables");
                 X.writeFile(wb, sFile);
@@ -175,8 +174,8 @@ sap.ui.define([
 
         downloadCombinedTemplate: function () {
             return this._writeCombined([this._combinedHead,
-                ["TVTA + TVKO", "Sales areas", "VKORG", "Sales organisation", "VTWEG", "Distribution channel", "SPART", "Division", "", "", "", "", "1000", "10", "00", "", "", "Colombo · Direct · Common", "Yes"],
-                ["TVTA + TVKO", "Sales areas", "VKORG", "Sales organisation", "VTWEG", "Distribution channel", "SPART", "Division", "", "", "", "", "1000", "20", "00", "", "", "Colombo · Distributor · Common", "Yes"]
+                ["TVTA + TVKO", "Sales areas", "VKORG", "Sales organisation", "VTWEG", "Distribution channel", "SPART", "Division", "", "", "", "", "1000", "10", "00", "", "", "Colombo · Direct · Common"],
+                ["TVTA + TVKO", "Sales areas", "VKORG", "Sales organisation", "VTWEG", "Distribution channel", "SPART", "Division", "", "", "", "", "1000", "20", "00", "", "", "Colombo · Distributor · Common"]
             ], "Value_Table_Upload_Template.xlsx");
         },
 
@@ -188,10 +187,10 @@ sap.ui.define([
                     .then(function (a) { return a.map(function (c) { return c.getObject(); }); });
             };
             return Promise.all([
-                get("/ValueTables", ["value_table_id", "description", "backend_table", "is_active",
+                get("/ValueTables", ["value_table_id", "description", "backend_table",
                     "field1_tech_name", "field2_tech_name", "field3_tech_name", "field4_tech_name", "field5_tech_name",
                     "field1_desc", "field2_desc", "field3_desc", "field4_desc", "field5_desc"]),
-                get("/ValueTableEntries", ["value_table_value_table_id", "field1", "field2", "field3", "field4", "field5", "text", "is_active"])
+                get("/ValueTableEntries", ["value_table_value_table_id", "field1", "field2", "field3", "field4", "field5", "text"])
             ]).then(function (a) {
                 var aVt = a[0], mE = {};
                 if (aIds && aIds.length) { aVt = aVt.filter(function (v) { return aIds.indexOf(v.value_table_id) >= 0; }); }
@@ -202,9 +201,9 @@ sap.ui.define([
                     var h = [v.backend_table || "", v.description || ""];
                     for (var k = 1; k <= 5; k++) { h.push(v["field" + k + "_tech_name"] || "", v["field" + k + "_desc"] || ""); }
                     var aE = mE[v.value_table_id] || [];
-                    if (!aE.length) { aoa.push(h.concat(["", "", "", "", "", "", "Yes"])); }
+                    if (!aE.length) { aoa.push(h.concat(["", "", "", "", "", ""])); }
                     aE.forEach(function (e) {
-                        aoa.push(h.concat([e.field1 || "", e.field2 || "", e.field3 || "", e.field4 || "", e.field5 || "", e.text || "", e.is_active === false ? "No" : "Yes"]));
+                        aoa.push(h.concat([e.field1 || "", e.field2 || "", e.field3 || "", e.field4 || "", e.field5 || "", e.text || ""]));
                     });
                 });
                 var d = new Date(), p2 = function (n) { return (n < 10 ? "0" : "") + n; };
@@ -297,7 +296,7 @@ sap.ui.define([
         // upload format of the Reference Data list (header and values together)
         downloadCombinedFormat: function () {
             return this._writeFormat(this._combinedHead,
-                [18, 34, 14, 26, 14, 26, 14, 26, 14, 26, 14, 26, 14, 14, 14, 14, 14, 38, 8],
+                [18, 34, 14, 26, 14, 26, 14, 26, 14, 26, 14, 26, 14, 14, 14, 14, 14, 38],
                 "Value_Tables", "Reference_Data_Upload_Template.xlsx");
         },
 

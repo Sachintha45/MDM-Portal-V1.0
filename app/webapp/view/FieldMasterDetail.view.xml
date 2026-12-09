@@ -84,21 +84,31 @@
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
                                         </Select>
                                     </VBox>
-                                    <HBox alignItems="Start">
-                                        <VBox>
+                                    <!-- Active / Data Check / Search Help on one line, no scroll bar -->
+                                    <HBox alignItems="Start" width="100%" class="mdmFlagRow">
+                                        <VBox class="sapUiSmallMarginEnd">
+                                            <Label text="{i18n>lbl.dataCheck}" labelFor="cbSapValidation"/>
+                                            <CheckBox id="cbSapValidation"
+                                                      text="{i18n>lbl.sapLevelValidation}"
+                                                      selected="{sap_validation}"
+                                                      select=".onSapValidationChange" editable="{view>/editMode}"/>
+                                        </VBox>
+                                        <!-- Search Help: either this or Data Check (only for an Input field) -->
+                                        <VBox class="sapUiSmallMarginEnd">
+                                            <Label text="Search Help" labelFor="cbSearchHelp"/>
+                                            <CheckBox id="cbSearchHelp"
+                                                      selected="{view>/searchHelpOn}"
+                                                      select=".onSearchHelpToggle"
+                                                      tooltip="{= ${view>/displayKey} === 'INPUT' ? 'Values are picked from a search help (select it on the Search Help tab)' : 'Only for Display Type Input' }"
+                                                      editable="{= ${view>/editMode} &amp;&amp; ${view>/displayKey} === 'INPUT' }"/>
+                                        </VBox>
+                                         <VBox class="sapUiSmallMarginEnd">
                                             <Label text="{i18n>lbl.active}"/>
                                             <Switch id="swActive"
                                                     state="{active}"
                                                     customTextOn="Yes"
                                                     customTextOff="No"
                                                     change=".onFieldChange" enabled="{view>/editMode}"/>
-                                        </VBox>
-                                        <VBox class="sapUiLargeMarginBegin">
-                                            <Label text="{i18n>lbl.dataCheck}" labelFor="cbSapValidation"/>
-                                            <CheckBox id="cbSapValidation"
-                                                      text="{i18n>lbl.sapLevelValidation}"
-                                                      selected="{sap_validation}"
-                                                      select=".onSapValidationChange" editable="{view>/editMode}"/>
                                         </VBox>
                                     </HBox>
                                 </layout:content>
@@ -191,7 +201,7 @@
 </VBox>
                     </IconTabFilter>
 
-                    <!-- ── Search Help tab (only when Display Type = Search Help) ── -->
+                    <!-- ── Search Help tab (only when the Search Help check box is ticked: stored as display type SEARCH_HELP) ── -->
                     <IconTabFilter text="Search Help" key="valuehelp"
                                    visible="{= !${grid} &amp;&amp; ${path:'display_type', targetType:'any'} === 'SEARCH_HELP' }">
                         <VBox class="sapUiMediumMarginBeginEnd">

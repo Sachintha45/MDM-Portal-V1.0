@@ -624,18 +624,10 @@ sap.ui.define([
                 .then(function () { if (oUploader && oUploader.clear) { oUploader.clear(); } });
         },
 
-        // Download: first Template or Data is chosen
-        onDownloadValues: function () {
-            ValueTableIO.askDownloadType("Download Values",
-                "The values of this reference data table, in the upload layout.",
-                function (bFormat) {
-                    if (bFormat) {
-                        var oInfo = this._oViewModel.getProperty("/isNew") ? { id: "NEW", names: this._aNames || [] } : this._vtInfo();
-                        ValueTableIO.downloadValuesFormat(oInfo).catch(function (e) { MessageBox.error(e.message || "Download failed."); });
-                        return;
-                    }
-                    this._downloadValueData();
-                }.bind(this));
+        // Download menu: Data (._downloadValueData) or Template (empty upload file)
+        onDownloadValuesTemplate: function () {
+            var oInfo = this._oViewModel.getProperty("/isNew") ? { id: "NEW", names: this._aNames || [] } : this._vtInfo();
+            ValueTableIO.downloadValuesFormat(oInfo).catch(function (e) { MessageBox.error(e.message || "Download failed."); });
         },
 
         _downloadValueData: function () {

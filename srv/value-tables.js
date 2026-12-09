@@ -175,11 +175,12 @@ module.exports = function registerValueTables(srv) {
             o.value_table_id = await nextId(cds.tx(req), T.VT, 'value_table_id', 'RD');
         }
         if (!o.source) { o.source = 'Manual'; }
-        if (o.is_active === undefined) { o.is_active = true; }
+        o.is_active = true;    // reference data tables are always active
     });
 
     srv.before('UPDATE', 'ValueTables', async (req) => {
         const o = req.data;
+        if ('is_active' in o) { o.is_active = true; }   // reference data tables are always active
         const tx = cds.tx(req);
         const cur = await loadVt(tx, o.value_table_id);
         if (!cur) { return; }

@@ -98,7 +98,7 @@ entity MasterDataType : managed {
 // to HANA tables that already contain rows.
 @assert.unique.technicalName: [technical_name]
 entity FieldGroup : managed {
-    key group_id            : String(100);           // e.g. BPG001
+    key group_id            : String(100);           // e.g. BPG0001 (Business Partner), MG0001 (Material)
         technical_name      : String(100) @mandatory;
         parent_group_id     : Association to FieldGroup;
         master_data_type    : Association to MasterDataType not null;

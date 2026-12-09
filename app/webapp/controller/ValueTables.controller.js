@@ -8,11 +8,12 @@ sap.ui.define([
     "mdm/portal/util/ColumnSettings",
     "mdm/portal/util/ListPaging",
     "mdm/portal/util/ValueTableIO",
-    "sap/ui/core/format/DateFormat"
+    "sap/ui/core/format/DateFormat",
+    "mdm/portal/util/ListFilterReset"
 ], function (
     Controller, Filter, FilterOperator,
     JSONModel, MessageToast, MessageBox,
-    ColumnSettings, ListPaging, ValueTableIO, DateFormat) {
+    ColumnSettings, ListPaging, ValueTableIO, DateFormat, ListFilterReset) {
     "use strict";
 
     // Value Tables list (Screen Setup > Value Tables)
@@ -32,8 +33,7 @@ sap.ui.define([
                     { id: "colBackend",     label: "SAP Reference Table" },
                     { id: "colSource",      label: "Source", defaultHidden: true },
                     { id: "colSearchHelps", label: "Search Helps", defaultHidden: true },
-                    { id: "colLoaded",      label: "Last Updated" },
-                    { id: "colActive",      label: "Status" }
+                    { id: "colLoaded",      label: "Last Updated" }
                 ]
             });
             this._oColumnSettings.init();
@@ -48,10 +48,14 @@ sap.ui.define([
         onColumnSettings: function () { this._oColumnSettings.open(); },
 
         _onRouteMatched: function () {
+            // opened from another menu item: start without the header filters of the last visit
+            var bReset = ListFilterReset.enteredFromElsewhere("valueTables");
+            if (bReset) { this._clearFilterControls(); }
             var oBinding = this.byId("valueTable") && this.byId("valueTable").getBinding("items");
             if (oBinding) {
                 oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
-                oBinding.refresh();   // show edits made on the detail page
+                // show edits made on the detail page (dropping the filters reads afresh as well)
+                if (bReset && oBinding.getFilters("Application").length) { oBinding.filter([]); } else { oBinding.refresh(); }
             } else {
                 this.getView().attachEventOnce("afterRendering", function () {
                     var oB = this.byId("valueTable").getBinding("items");
@@ -79,7 +83,6 @@ sap.ui.define([
         _applyFilters: function () {
             var sSearch = this.byId("filterSearch").getValue();
             var sBackend = this.byId("filterBackend").getValue();
-            var sActive = this.byId("filterActive").getSelectedKey();
             var aFilters = [];
             if (sSearch) {
                 aFilters.push(new Filter({
@@ -90,106 +93,24 @@ sap.ui.define([
                 }));
             }
             if (sBackend) { aFilters.push(new Filter({ path: "backend_table", operator: FilterOperator.Contains, value1: sBackend, caseSensitive: false })); }
-            if (sActive) { aFilters.push(new Filter("is_active", FilterOperator.EQ, sActive === "true")); }
             var oBinding = this.byId("valueTable").getBinding("items");
             if (!oBinding) { return; }
             oBinding.filter(aFilters.length ? [new Filter({ filters: aFilters, and: true })] : []);
             oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
         },
 
-        onClearFilters: function () {
+        _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterBackend").setValue("");
-            this.byId("filterActive").setSelectedKey("");
+        },
+
+        onClearFilters: function () {
+            this._clearFilterControls();
             var oBinding = this.byId("valueTable").getBinding("items");
             if (oBinding) {
                 oBinding.filter([]);
                 oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
             }
-        },
-
-        // ── Selection / bulk actions ─────────────────────────────────
-        // The list reads the read-only overview; changes go to the ValueTables entity.
-        _selectedIds: function () {
-            return this.byId("valueTable").getSelectedItems().map(function (o) {
-                return o.getBindingContext().getProperty("value_table_id");
-            });
-        },
-
-        onSelectionChange: function () {
-            var aItems = this.byId("valueTable").getSelectedItems();
-            var bAny = aItems.length > 0;
-            var fn = function (b) { return aItems.some(function (o) { return o.getBindingContext().getProperty("is_active") === b; }); };
-            this.byId("bulkActivateBtn").setVisible(fn(false));
-            this.byId("bulkDeactivateBtn").setVisible(fn(true));
-            this.byId("bulkSeparator").setVisible(bAny);
-        },
-
-        _clearSelection: function () {
-            var oTable = this.byId("valueTable");
-            oTable.removeSelections(true);
-            this.onSelectionChange();
-            var oB = oTable.getBinding("items");
-            if (oB) { oB.refresh(); }
-        },
-
-        _patchEach: function (aIds, oData) {
-            var oModel = this.getOwnerComponent().getModel();
-            return Promise.all(aIds.map(function (sId) {
-                var oB = oModel.bindContext("/ValueTables('" + sId + "')", null, { $$updateGroupId: "$direct" });
-                return oB.requestObject().then(function () {
-                    var oCtx = oB.getBoundContext();
-                    return Promise.all(Object.keys(oData).map(function (k) { return oCtx.setProperty(k, oData[k]); }));
-                });
-            }));
-        },
-
-        onBulkActive: function () { this._setActive(true); },
-        onBulkInactive: function () { this._setActive(false); },
-
-        _setActive: function (bActive) {
-            var aIds = this._selectedIds();
-            if (!aIds.length) { return; }
-            var oModel = this.getOwnerComponent().getModel();
-            var fnRun = function () {
-                this._patchEach(aIds, { is_active: bActive })
-                    .then(function () { MessageToast.show(aIds.length + " value table(s) " + (bActive ? "activated." : "deactivated."));
-                        this._clearSelection();
-                        // the list shows the overview, so reload it to show the new status
-                        var oB = this.byId("valueTable").getBinding("items");
-                        if (oB) { oB.refresh(); }
-                    }.bind(this))
-                    .catch(function (e) { MessageBox.error("Failed: " + e.message); });
-            }.bind(this);
-            if (bActive) { fnRun(); return; }
-            // Warn when the value table is still used by search helps
-            var aF = aIds.map(function (s) { return new Filter("value_table_id", FilterOperator.EQ, s); });
-            oModel.bindList("/SearchHelpOverview", null, null, [new Filter({ filters: aF, and: false })], { $$groupId: "$direct" })
-                .requestContexts(0, 200).then(function (aCtx) {
-                    if (!aCtx.length) { fnRun(); return; }
-                    var aTxt = aCtx.map(function (c) { return c.getProperty("search_help_id") + " (" + c.getProperty("field_count") + " screen field(s))"; });
-                    MessageBox.warning("The selected value table(s) are still used by search help:\n\n" + aTxt.join("\n") + "\n\nDeactivate anyway?", {
-                        actions: ["Deactivate", MessageBox.Action.CANCEL],
-                        onClose: function (s) { if (s === "Deactivate") { fnRun(); } }
-                    });
-                }).catch(fnRun);
-        },
-
-        onBulkDelete: function () {
-            var aIds = this._selectedIds();
-            if (!aIds.length) { return; }
-            MessageBox.confirm("Delete " + aIds.length + " value table(s) with all their values? This cannot be undone.", {
-                title: "Confirm Deletion",
-                onClose: function (sAction) {
-                    if (sAction !== MessageBox.Action.OK) { return; }
-                    var oModel = this.getOwnerComponent().getModel();
-                    Promise.all(aIds.map(function (sId) {
-                        var oB = oModel.bindContext("/ValueTables('" + sId + "')", null, { $$updateGroupId: "$direct" });
-                        return oB.requestObject().then(function () { return oB.getBoundContext().delete("$direct"); });
-                    })).then(function () { MessageToast.show("Deleted successfully."); this._clearSelection(); }.bind(this))
-                        .catch(function (e) { MessageBox.error("Delete failed: " + e.message); this._clearSelection(); }.bind(this));
-                }.bind(this)
-            });
         },
 
         // ── Navigation ───────────────────────────────────────────────
@@ -200,30 +121,24 @@ sap.ui.define([
         onRowPress: function (oEvent) { this._open(oEvent.getSource().getBindingContext().getProperty("value_table_id")); },
         onAdd: function () { this.getOwnerComponent().getRouter().navTo("valueTableDetail", { valueTableId: "NEW" }); },
 
-        onDownloadTemplate: function () { ValueTableIO.downloadCombinedTemplate(); },
-        // Download: first Template or Data is chosen
-        onDownload: function () {
-            ValueTableIO.askDownloadType("Download Reference Data",
-                "The selected reference data tables with their values (all if none is selected), in the upload layout.",
-                function (bFormat) {
-                    var aIds = this.byId("valueTable").getSelectedContexts().map(function (c) { return c.getProperty("value_table_id"); });
-                    this.getView().setBusy(true);
-                    (bFormat ? ValueTableIO.downloadCombinedFormat() : ValueTableIO.downloadCombined(this.getOwnerComponent().getModel(), aIds))
-                        .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
-                        .then(function () { this.getView().setBusy(false); }.bind(this));
-                }.bind(this));
+        // Download menu: Data (selected tables, all if none) or Template (empty upload file)
+        onDownloadData: function () {
+            var aIds = this.byId("valueTable").getSelectedContexts().map(function (c) { return c.getProperty("value_table_id"); });
+            this._runDownload(ValueTableIO.downloadCombined(this.getOwnerComponent().getModel(), aIds));
+        },
+        onDownloadTemplate: function () {
+            this._runDownload(ValueTableIO.downloadCombinedFormat());
+        },
+        _runDownload: function (oPromise) {
+            this.getView().setBusy(true);
+            oPromise.catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
+                .then(function () { this.getView().setBusy(false); }.bind(this));
         },
 
         // ── Upload Value Tables (header level) ───
-        // Upload: first Delta or Full is chosen, then the file dialog opens
-        onUploadPress: function () {
-            ValueTableIO.askUploadType("Upload Reference Data",
-                "Delta: Adds new tables and values and updates existing ones. Nothing is deleted.",
-                "Full: The existing entries of the tables in the file are deleted and replaced by the file.",
-                function (bFullChoice) {
-                    ValueTableIO.pickFile(function (oFile) { this._uploadFile(oFile, bFullChoice); }.bind(this));
-                }.bind(this));
-        },
+        // Upload menu: Delta or Full, then the file dialog opens (Full is confirmed after the file is read)
+        onUploadDelta: function () { ValueTableIO.pickFile(function (oFile) { this._uploadFile(oFile, false); }.bind(this)); },
+        onUploadFull: function () { ValueTableIO.pickFile(function (oFile) { this._uploadFile(oFile, true); }.bind(this)); },
         _uploadFile: function (oFile, bFullChoice) {
             var oUploader = { clear: function () {} };
             ValueTableIO.parseCombinedFile(oFile).then(function (aRows) {

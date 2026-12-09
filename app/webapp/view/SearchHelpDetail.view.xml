@@ -98,17 +98,12 @@
                                             <HBox>
                                                 <Text text="{path: 'sh>ref_field', formatter: '.refText'}" wrapping="false"
                                                       visible="{= !${view>/editMode} }"/>
-                                                <ComboBox visible="{view>/editMode}" width="100%"
-                                                        selectedKey="{sh>ref_field}" selectionChange=".onChanged"
-                                                        showSecondaryValues="true" filterSecondaryValues="true"
-                                                        valueState="{= ${view>/editMode} &amp;&amp; !${sh>ref_field} ? 'Error' : 'None' }"
-                                                        valueStateText="Reference screen field is mandatory."
-                                                        placeholder="Select the screen field"
-                                                        items="{path: 'fieldList>/items', templateShareable: true}">
-                                                    <customData><core:CustomData key="mdmHeads" value="Technical Name|Description · Field ID"/></customData>
-                                                    <core:ListItem key="{fieldList>field_id}" text="{fieldList>technical_name}"
-                                                                   additionalText="{fieldList>description} · {fieldList>field_id}"/>
-                                                </ComboBox>
+                                                <Input visible="{view>/editMode}" width="100%"
+                                                       value="{sh>ref_field}" showValueHelp="true" valueHelpOnly="true"
+                                                       valueHelpRequest=".onRefValueHelp"
+                                                       valueState="{= ${view>/editMode} &amp;&amp; !${sh>ref_field} ? 'Error' : 'None' }"
+                                                       valueStateText="Reference screen field is mandatory."
+                                                       placeholder="Select the screen field"/>
                                             </HBox>
                                         </cells>
                                     </ColumnListItem>

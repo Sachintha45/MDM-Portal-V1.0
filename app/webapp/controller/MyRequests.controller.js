@@ -7,8 +7,9 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "mdm/portal/util/ApprovalHelper",
-    "mdm/portal/util/ListPaging"
-], function (Controller, JSONModel, Filter, FilterOperator, Sorter, MessageToast, MessageBox, ApprovalHelper, ListPaging) {
+    "mdm/portal/util/ListPaging",
+    "mdm/portal/util/ListFilterReset"
+], function (Controller, JSONModel, Filter, FilterOperator, Sorter, MessageToast, MessageBox, ApprovalHelper, ListPaging, ListFilterReset) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.MyRequests", {
@@ -76,6 +77,12 @@ sap.ui.define([
             // filters are applied again, so a request created since the last
             // visit (e.g. just submitted from Create BP) would not appear
             // until a browser refresh. Force a reload from the server too.
+            // Opened from another menu item: start without the header filters of the last visit.
+            if (ListFilterReset.enteredFromElsewhere("myRequests")) {
+                this.byId("selStatus").setSelectedKey("");
+                this.byId("selType").setSelectedKey("");
+                this.byId("sfSearch").setValue("");
+            }
             this._pMyUserId.then(function () {
                 this._applyFilters();
                 var oBinding = this.byId("crTable").getBinding("items");

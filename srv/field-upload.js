@@ -2,7 +2,12 @@
 /**
  * Maintain Fields — Excel upload (UploadFieldMasters).
  *
- * Sheet columns: Technical name | Label | Display type | Data type | Max length | Min length
+ * Sheet columns: Technical name | Label | Display type | Data type | Max length | Min length | Search Help
+ *
+ *  - Search Help (Search Help ID, optional column): filled → the field becomes an Input
+ *    field with that search help (stored as display type SEARCH_HELP, i.e. "Search Help"
+ *    ticked on the detail screen; Data Check is switched off, a field has one or the other).
+ *    Empty → the field has no search help. Column not in the file → left as it is.
  *
  *  - A field is matched by its Technical name (upper case, as on the Create screen).
  *    Unknown name → a new field; the Field ID is generated (BF0001… / MF0001…)
@@ -42,9 +47,18 @@ module.exports = (srv) => {
         const sDisplayList = [...new Set(Object.values(mDisplay))].join(', ');
         const sDataList = [...new Set(Object.values(mData))].join(', ');
 
+        // Search helps by ID (case ignored)
+        const mSh = new Map((await SELECT.from('mdm.portal.SearchHelp').columns('search_help_id', 'is_active'))
+            .map(h => [text(h.search_help_id).toUpperCase(), h]));
+
         const aExisting = await SELECT.from(FM).columns('field_id', 'technical_name', 'description', 'display_type',
-            'data_type', 'length', 'min_length', 'active', 'master_data_type_master_data_type_id');
+            'data_type', 'length', 'min_length', 'active', 'master_data_type_master_data_type_id',
+            'grid', 'search_help_search_help_id', 'sap_validation', 'sap_check_id');
         const mExisting = new Map(aExisting.map(f => [text(f.technical_name).toUpperCase(), f]));
+        const bTrue = v => v === true || v === 1 || v === 'true';
+        const same = (vCur, vNew) => typeof vNew === 'boolean'
+            ? bTrue(vCur) === vNew
+            : String(vCur === null || vCur === undefined ? '' : vCur) === String(vNew === null || vNew === undefined ? '' : vNew);
 
         // ── 1. check every row ──────────────────────────────────────────
         const errors = [];
@@ -89,10 +103,39 @@ module.exports = (srv) => {
                 }
             }
 
+            // Search Help: undefined = column not in the file (leave as it is), null = none, else the ID
+            const oCur = sTech ? mExisting.get(sTech) : undefined;
+            let sShId;
+            if (r.search_help !== null && r.search_help !== undefined) {
+                const sSh = text(r.search_help).toUpperCase();
+                if (sSh) {
+                    const oSh = mSh.get(sSh);
+                    if (!oSh) { aErr.push(`Search help "${sSh}" does not exist.`); }
+                    else if (oSh.is_active === false) { aErr.push(`Search help "${sSh}" is inactive.`); }
+                    else { sShId = oSh.search_help_id; }
+                    if (sDispCode && sDispCode !== 'INPUT' && sDispCode !== 'SEARCH_HELP') {
+                        aErr.push(`A search help needs Display type Input (the file has "${sDisp}").`);
+                    }
+                    if (oCur && bTrue(oCur.grid)) {
+                        aErr.push(`Field ${oCur.field_id} is a Grid field: set search helps on its grid columns, not on the field.`);
+                    }
+                } else if (sDispCode === 'SEARCH_HELP') {
+                    aErr.push('Search Help (Search Help ID) is required when the Display type is Search Help.');
+                } else {
+                    sShId = null;
+                }
+            }
+
             if (aErr.length) { aErr.forEach(m => errors.push({ row: iRow, message: m })); return; }
 
             const oVals = { description: sDesc, display_type: sDispCode, data_type: sTypeCode, length: iMax, min_length: iMin };
-            const oCur = mExisting.get(sTech);
+            if (sShId) {
+                // "Search Help" ticked: Input field with this search help, Data Check off
+                Object.assign(oVals, { display_type: 'SEARCH_HELP', search_help_search_help_id: sShId,
+                    sap_validation: false, sap_check_id: null });
+            } else if (sShId === null) {
+                oVals.search_help_search_help_id = null;
+            }
             if (!oCur) {
                 plan.push({ row: iRow, tech: sTech, op: 'create', data: Object.assign({
                     technical_name: sTech,
@@ -106,8 +149,7 @@ module.exports = (srv) => {
             // a field that is in the file is wanted: a Full upload also makes it active again
             const oChange = {};
             Object.keys(oVals).forEach(k => {
-                const vCur = oCur[k] === undefined ? null : oCur[k];
-                if (String(vCur === null ? '' : vCur) !== String(oVals[k] === null ? '' : oVals[k])) { oChange[k] = oVals[k]; }
+                if (!same(oCur[k], oVals[k])) { oChange[k] = oVals[k]; }
             });
             if (bFull && oCur.active === false && oCur.master_data_type_master_data_type_id === oMdt.master_data_type_id) {
                 oChange.active = true;

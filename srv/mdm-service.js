@@ -1612,6 +1612,25 @@ class MDMPortalService extends cds.ApplicationService {
             }
         });
 
+        // A field uses either Data Check (sap_validation) or Search Help (display type
+        // SEARCH_HELP), not both. Grid fields are not checked (their columns carry their
+        // own display types).
+        this.before(['CREATE', 'UPDATE'], 'FieldMasters', async (req) => {
+            const d = req.data || {};
+            if (Array.isArray(d)) { return; }
+            if (!('sap_validation' in d) && !('display_type' in d) && !('grid' in d)) { return; }
+            const sId = d.field_id || (req.params && req.params[0] && (req.params[0].field_id || req.params[0]));
+            const oOld = (req.event === 'UPDATE' && sId)
+                ? await SELECT.one.from('mdm.portal.FieldMaster')
+                    .columns('sap_validation', 'display_type', 'grid').where({ field_id: sId })
+                : null;
+            const pick = k => (k in d ? d[k] : (oOld ? oOld[k] : null));
+            const bOn = v => v === true || v === 1 || v === 'true';
+            if (!bOn(pick('grid')) && bOn(pick('sap_validation')) && pick('display_type') === 'SEARCH_HELP') {
+                return req.reject(400, (sId ? `Field ${sId}: ` : '') + 'select either Data Check or Search Help, not both.');
+            }
+        });
+
         this.before('DELETE', 'FieldGroups', async (req) => {
             // the section(s) this DELETE hits, whatever form the request has
             const aIds = (await SELECT.from(req.subject).columns('group_id')).map(g => g.group_id);
@@ -1624,6 +1643,130 @@ class MDMPortalService extends cds.ApplicationService {
                         `${aShow.join(', ')}${aUsed.length > 10 ? ', …' : ''}. Move those fields to another section first.`);
                 }
             }
+        });
+
+        // =====================================================================
+        //  SECTION ACTIVE STATUS FOLLOWS THE PARENT
+        //  - deactivating a section deactivates all of its child sections
+        //  - a child section can't be active (activated, created or moved)
+        //    under a parent section that is inactive
+        // =====================================================================
+        const isOn = v => v === true || v === 1 || v === 'true';
+        this.before(['CREATE', 'UPDATE'], 'FieldGroups', async (req) => {
+            const d = req.data || {};
+            const sId = d.group_id || (req.params && req.params[0] &&
+                (req.params[0].group_id || req.params[0]));
+            const oOld = (req.event === 'UPDATE' && sId)
+                ? await SELECT.one.from('mdm.portal.FieldGroup')
+                    .columns('active', 'parent_group_id_group_id', 'master_data_type_master_data_type_id', 'description')
+                    .where({ group_id: sId })
+                : null;
+            const bActive = 'active' in d ? isOn(d.active) : (oOld ? isOn(oOld.active) : true);
+            const sParent = 'parent_group_id_group_id' in d
+                ? d.parent_group_id_group_id : (oOld && oOld.parent_group_id_group_id);
+            const sMdt = d.master_data_type_master_data_type_id
+                || (oOld && oOld.master_data_type_master_data_type_id) || '';
+
+            // a child section must be in the same master data type as its parent section
+            const oParent = sParent ? await SELECT.one.from('mdm.portal.FieldGroup')
+                .columns('active', 'master_data_type_master_data_type_id').where({ group_id: sParent }) : null;
+            if (oParent && sMdt && oParent.master_data_type_master_data_type_id !== sMdt) {
+                return req.reject(400, `Master Data Type mismatch: child section is "${sMdt}" but its ` +
+                    `parent section ${sParent} is "${oParent.master_data_type_master_data_type_id}". ` +
+                    `A child section must use the same Master Data Type as its parent section.`);
+            }
+
+            // the label must be unique among the sections at the same level of the same
+            // master data type: parent sections among parent sections, child sections
+            // among the child sections of the same parent (case and spaces ignored).
+            // Checked on create and on every edit of a section.
+            const sDesc = 'description' in d ? d.description : (oOld && oOld.description);
+            const norm = v => String(v || '').trim().replace(/\s+/g, ' ').toUpperCase();
+            if (norm(sDesc) && sMdt) {
+                const aSame = await SELECT.from('mdm.portal.FieldGroup')
+                    .columns('group_id', 'description', 'parent_group_id_group_id')
+                    .where({ master_data_type_master_data_type_id: sMdt });
+                const oDup = aSame.find(g => g.group_id !== sId &&
+                    (g.parent_group_id_group_id || null) === (sParent || null) &&
+                    norm(g.description) === norm(sDesc));
+                if (oDup) {
+                    return req.reject(400, `The label "${String(sDesc).trim()}" already exists for ` +
+                        (sParent ? `a child section of parent section ${sParent}` : `a parent section`) +
+                        ` in Master Data Type "${sMdt}" (Section ID ${oDup.group_id}). Enter a different label.`);
+                }
+            }
+
+            // ...and when a parent section moves to another master data type, its
+            // child sections (at every level) move with it
+            if (req.event === 'UPDATE' && sId && oOld && d.master_data_type_master_data_type_id &&
+                d.master_data_type_master_data_type_id !== oOld.master_data_type_master_data_type_id) {
+                const sNew = d.master_data_type_master_data_type_id;
+                const aAll = await SELECT.from('mdm.portal.FieldGroup')
+                    .columns('group_id', 'parent_group_id_group_id', 'master_data_type_master_data_type_id');
+                const aKids = [], oSeen = new Set([sId]);
+                for (let aLevel = [sId]; aLevel.length;) {
+                    const aNext = aAll.filter(g => aLevel.includes(g.parent_group_id_group_id) && !oSeen.has(g.group_id));
+                    aNext.forEach(g => { oSeen.add(g.group_id); aKids.push(g); });
+                    aLevel = aNext.map(g => g.group_id);
+                }
+                const aMove = aKids.filter(g => g.master_data_type_master_data_type_id !== sNew);
+                if (aMove.length) {
+                    await UPDATE('mdm.portal.FieldGroup').set({ master_data_type_master_data_type_id: sNew })
+                        .where({ group_id: { in: aMove.map(g => g.group_id) } });
+                    const actor = req.user?.id || 'system';
+                    for (const g of aMove) {
+                        try {
+                            await this.createAuditLog('FieldGroup', g.group_id, 'UPDATE', actor,
+                                { master_data_type: g.master_data_type_master_data_type_id },
+                                { master_data_type: sNew, reason: `Parent section ${sId} moved to ${sNew}` });
+                        } catch (e) { /* the log must not block the save */ }
+                    }
+                }
+            }
+
+            if (!bActive || !sParent) { return; }
+            if (oParent && !isOn(oParent.active)) {
+                return req.reject(400, `Parent section ${sParent} is inactive. ` +
+                    `Activate the parent section first, or keep this child section inactive.`);
+            }
+        });
+
+        // Deactivates every active section that has an inactive parent at any
+        // level above it. Runs after each section save and once at server start,
+        // so sections deactivated earlier (before this rule) are corrected too.
+        const syncSectionStatus = async (actor) => {
+            const aAll = await SELECT.from('mdm.portal.FieldGroup')
+                .columns('group_id', 'active', 'parent_group_id_group_id');
+            const mById = new Map(aAll.map(g => [g.group_id, g]));
+            const aOff = [];
+            for (const g of aAll) {
+                if (!isOn(g.active)) { continue; }
+                const oSeen = new Set([g.group_id]);   // guards against a bad parent loop
+                let p = mById.get(g.parent_group_id_group_id);
+                while (p && !oSeen.has(p.group_id)) {
+                    if (!isOn(p.active)) { aOff.push({ id: g.group_id, parent: p.group_id }); break; }
+                    oSeen.add(p.group_id);
+                    p = mById.get(p.parent_group_id_group_id);
+                }
+            }
+            if (!aOff.length) { return; }
+            await UPDATE('mdm.portal.FieldGroup').set({ active: false })
+                .where({ group_id: { in: aOff.map(o => o.id) } });
+            for (const o of aOff) {
+                try {
+                    await this.createAuditLog('FieldGroup', o.id, 'UPDATE', actor,
+                        { active: true }, { active: false, reason: `Parent section ${o.parent} is inactive` });
+                } catch (e) { /* the log must not block the save */ }
+            }
+        };
+        this.after('UPDATE', 'FieldGroups', async (_res, req) => {
+            const d = req.data || {};
+            if ('active' in d && isOn(d.active)) { return; }   // activating never deactivates others
+            await syncSectionStatus(req.user?.id || 'system');
+        });
+        cds.once('served', () => {
+            syncSectionStatus('system')
+                .catch(e => console.error('[sections] status sync at start failed:', e.message));
         });
 
         // a field that is no longer a grid keeps no grid columns (or their dropdown values)
@@ -2105,9 +2248,11 @@ class MDMPortalService extends cds.ApplicationService {
         //  GENERATED IDS — FieldMaster, FieldGroup, BPRole, AccountGroup
         //  ID = prefix + running number of at least 3 digits (BPG001, ACG001),
         //  The next number is the highest stored one + 1, per prefix.
-        //  The prefix of a field group / role comes from its master data type
-        //  (Business Partner → BPG / BPR, Material → MTG / MTR, other → first
-        //  2 letters + G / R). Without one it is FLG / ROL.
+        //  The prefix of a role comes from its master data type (Business
+        //  Partner → BPR, Material → MTR, other → first 2 letters + R; none: ROL).
+        //  Sections (field groups), parent and child alike: BPG0001 … for
+        //  Business Partner, MG0001 … for Material (4 digits, always generated).
+        //  Sections created before this rule (BPG001, MTG001) keep their IDs.
         //
         //  Fields: BF0001, BF0002 … for Business Partner, MF0001 … for Material
         //  (other types: first letter + F, none: FL). The Field ID is ALWAYS
@@ -2129,6 +2274,15 @@ class MDMPortalService extends cds.ApplicationService {
             if (/^(BP|BUSINESSPARTNER)/.test(c)) { return 'BP' + sSuffix; }
             if (/^MATERIAL/.test(c))             { return 'MT' + sSuffix; }
             return c.slice(0, 2) + sSuffix;
+        };
+        // Sections (FieldGroup): BPG for Business Partner, MG for Material,
+        // other types first letter + G, none SG
+        const sectionPrefixFor = (sObjClass) => {
+            const c = String(sObjClass || '').toUpperCase().replace(/[^A-Z]/g, '');
+            if (!c) { return 'SG'; }
+            if (/^(BP|BUSINESSPARTNER)/.test(c)) { return 'BPG'; }
+            if (/^MATERIAL/.test(c))             { return 'MG'; }
+            return c.charAt(0) + 'G';
         };
         const loadObjectClasses = async () => {
             const aMdt = await SELECT.from('mdm.portal.MasterDataType')
@@ -2153,11 +2307,22 @@ class MDMPortalService extends cds.ApplicationService {
             },
             {
                 entity: 'FieldGroups', table: 'mdm.portal.FieldGroup', key: 'group_id', label: 'Field Group ID',
+                // Section IDs: parent and child sections share one prefix per master
+                // data type and a 4-digit running number — BPG0001 (Business Partner),
+                // MG0001 (Material). Always generated, never taken from the caller.
+                genDigits: 4,
+                alwaysGenerate: true,
                 // the section's technical name is not entered on screen: it is the Section ID
                 techNameFromId: true,
                 prefixes: async () => {
                     const objectClass = await loadObjectClasses();
-                    return (o) => prefixFor(objectClass(o.master_data_type_master_data_type_id), 'G', 'FLG');
+                    const aGrp = await SELECT.from('mdm.portal.FieldGroup')
+                        .columns('group_id', 'master_data_type_master_data_type_id');
+                    const mGrp = {};
+                    aGrp.forEach(g => { mGrp[g.group_id] = g.master_data_type_master_data_type_id; });
+                    // a child section without its own type takes its parent's
+                    return (o) => sectionPrefixFor(objectClass(
+                        o.master_data_type_master_data_type_id || mGrp[o.parent_group_id_group_id]));
                 }
             },
             {

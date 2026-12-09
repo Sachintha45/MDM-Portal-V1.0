@@ -38,15 +38,6 @@
 
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
-                        <!-- Object-type toggle: Business Partner | Material -->
-                        <SegmentedButton id="objectClassToggle"
-                                         selectionChange=".onObjectClassChange"
-                                         selectedKey="BP">
-                            <items>
-                                <SegmentedButtonItem key="BP"       text="{i18n>toggle.businessPartner}"/>
-                                <SegmentedButtonItem key="MATERIAL" text="{i18n>toggle.material}"/>
-                            </items>
-                        </SegmentedButton>
                         <Button id="addGroupBtn" text="Create" icon="sap-icon://add" type="Emphasized" press=".onAdd">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
@@ -90,38 +81,45 @@
                             <Label text="{i18n>filter.groupName}" labelFor="filterSearch" design="Bold"/>
                             <Input id="filterSearch" placeholder="Search…"
                                    showClearIcon="true" width="100%"
-                                   liveChange=".onFilterLiveChange"/>
+                                   showSuggestion="true" autocomplete="false"
+                                   maxSuggestionWidth="30rem"
+                                   suggestionItems="{path: 'ui>/sections', templateShareable: false}"
+                                   suggestionItemSelected=".onSearchSuggestionSelected"
+                                   liveChange=".onFilterLiveChange">
+                                <suggestionItems>
+                                    <core:ListItem key="{ui>id}" text="{ui>id}" additionalText="{ui>desc}"/>
+                                </suggestionItems>
+                            </Input>
                         </VBox>
                     </l:content>
                     <l:content>
                         <VBox>
-                            <Label text="{i18n>filter.groupType}" labelFor="filterGroupType" design="Bold"/>
-                            <Select id="filterGroupType" width="100%"
-                                    change=".onFilterChange" forceSelection="false">
-                                <core:Item key=""    text="{i18n>lbl.all}"/>
-                                <core:Item key="MAIN" text="{i18n>lbl.mainGroupBadge}"/>
-                                <core:Item key="SUB"  text="{i18n>lbl.subGroupBadge}"/>
-                            </Select>
-                        </VBox>
-                    </l:content>
-                    <l:content>
-                        <VBox>
-                            <Label text="{i18n>col.parent}" labelFor="filterParent" design="Bold"/>
-                            <mdm:SearchComboBox id="filterParent" width="100%"
-                                    selectionChange=".onFilterChange"
-                                    items="{path: 'filters>/parentGroups'}">
-                                <core:ListItem key="{filters>key}" text="{filters>text}"/>
+                            <Label text="{i18n>filter.masterDataType}"
+                                   labelFor="filterMasterDataType" design="Bold"/>
+                            <mdm:SearchComboBox id="filterMasterDataType" width="100%"
+                                    selectionChange=".onFilterChange" selectedKey=""
+                                    items="{path: 'ui>/masterDataTypes'}">
+                                <core:ListItem key="{ui>key}" text="{ui>text}"/>
                             </mdm:SearchComboBox>
+                        </VBox>
+                    </l:content>
+                    <l:content>
+                        <VBox>
+                            <Label text="Section Type" labelFor="filterGroupType" design="Bold"/>
+                            <Select id="filterGroupType" width="100%"
+                                    change=".onFilterChange" forceSelection="false" selectedKey=""
+                                    items="{path: 'ui>/groupTypes', templateShareable: false}">
+                                <core:Item key="{ui>key}" text="{ui>text}"/>
+                            </Select>
                         </VBox>
                     </l:content>
                     <l:content>
                         <VBox>
                             <Label text="{i18n>lbl.status}" labelFor="filterStatus" design="Bold"/>
                             <Select id="filterStatus" width="100%"
-                                    change=".onFilterChange" forceSelection="false">
-                                <core:Item key=""      text="{i18n>lbl.all}"/>
-                                <core:Item key="true"  text="{i18n>lbl.active}"/>
-                                <core:Item key="false" text="{i18n>lbl.inactive}"/>
+                                    change=".onFilterChange" forceSelection="false" selectedKey=""
+                                    items="{path: 'ui>/statuses', templateShareable: false}">
+                                <core:Item key="{ui>key}" text="{ui>text}"/>
                             </Select>
                         </VBox>
                     </l:content>
@@ -183,7 +181,7 @@
                             <Label text="Section ID" design="Bold"/>
                         </Column>
                         <Column id="colDescription" width="auto" vAlign="Middle" importance="High">
-                            <Label text="{i18n>col.description}" design="Bold"/>
+                            <Label text="Label" design="Bold"/>
                         </Column>
                         <Column id="colMdt"        width="11rem" vAlign="Middle" importance="High">
                             <Label text="Master Data Type" design="Bold"/>

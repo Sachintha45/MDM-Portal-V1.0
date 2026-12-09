@@ -2,8 +2,9 @@ sap.ui.define([
     "sap/ui/core/mvc/Controller",
     "sap/ui/model/json/JSONModel",
     "sap/m/MessageBox",
-    "mdm/portal/util/ApprovalHelper"
-], function (Controller, JSONModel, MessageBox, ApprovalHelper) {
+    "mdm/portal/util/ApprovalHelper",
+    "mdm/portal/util/ListFilterReset"
+], function (Controller, JSONModel, MessageBox, ApprovalHelper, ListFilterReset) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.MyApprovals", {
@@ -34,6 +35,14 @@ sap.ui.define([
         },
 
         _onRouteMatched: function () {
+            // opened from another menu item: start without the header filters of the last visit
+            // (back on the default "Pending" chip)
+            if (ListFilterReset.enteredFromElsewhere("myApprovals")) {
+                this._sStatFilter = "pending";
+                this.byId("statFilterBar").setSelectedKey("pending");
+                this.byId("selApType").setSelectedKey("");
+                this.byId("apSearch").setValue("");
+            }
             this._loadApprovals();
         },
 

@@ -29,15 +29,34 @@
                         <Button id="addSearchHelpBtn" text="Create" icon="sap-icon://add" type="Emphasized" press=".onAdd">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
-                        <Button id="downloadBtn" text="Download Search Helps" icon="sap-icon://download"
-                                tooltip="Download the upload template, or the data of the selected search helps with their fields (all if none is selected)"
-                                press=".onDownload">
+                        <MenuButton id="downloadBtn" text="Download Search Helps" icon="sap-icon://download"
+                                    tooltip="Download the search helps, or the empty upload template">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Download Data" icon="sap-icon://excel-attachment"
+                                              tooltip="The checked search helps with their fields (all if none is checked), in the upload layout"
+                                              press=".onDownloadData"/>
+                                    <MenuItem text="Download Template (Search Helps)" icon="sap-icon://document"
+                                              tooltip="Empty upload file with the columns the Search Helps upload reads"
+                                              press=".onDownloadTemplate"/>
+                                </Menu>
+                            </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
-                        </Button>
-                        <Button id="listUploader" class="mdmUploadBtn" text="Upload Search Helps" icon="sap-icon://upload"
-                                tooltip="Choose Delta or Full Upload, then select the file" press=".onUploadPress">
+                        </MenuButton>
+                        <MenuButton id="listUploader" class="mdmUploadBtn" text="Upload Search Helps" icon="sap-icon://upload"
+                                    tooltip="Choose Delta or Full Upload, then select the file">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Delta Upload" icon="sap-icon://add-document"
+                                              tooltip="Adds new search helps and updates existing ones. Nothing is deleted."
+                                              press=".onUploadDelta"/>
+                                    <MenuItem text="Full Upload" icon="sap-icon://upload-to-cloud"
+                                              tooltip="Search helps of the reference data tables in the file that are not in the file are deleted (unless a screen field uses them)."
+                                              press=".onUploadFull"/>
+                                </Menu>
+                            </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
-                        </Button>
+                        </MenuButton>
                     </OverflowToolbar>
                 </f:actions>
             </f:DynamicPageTitle>

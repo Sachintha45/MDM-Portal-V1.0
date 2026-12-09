@@ -105,6 +105,7 @@ sap.ui.define(
           isDirty: false,
           selectedTab: "general",
           displayKey: "",
+          searchHelpOn: false,
         });
         this.getView().setModel(this._oViewModel, "view");
 
@@ -146,8 +147,13 @@ sap.ui.define(
               };
             });
             oLookupsModel.setProperty("/displayTypes", aTypes);
-            // the field's own Display Type list also offers Grid (stored as the field's grid flag)
-            oLookupsModel.setProperty("/displayTypesField", aTypes.concat([{ key: "GRID", text: "Grid" }]));
+            // the field's own Display Type list also offers Grid (stored as the field's grid flag).
+            // Search Help is not a Display Type of the field any more: it is the "Search Help"
+            // check box next to Data Check (an Input field with a search help is still
+            // stored as display type SEARCH_HELP, so the BP request screens are unchanged).
+            oLookupsModel.setProperty("/displayTypesField", aTypes
+              .filter(function (t) { return t.key !== "SEARCH_HELP"; })
+              .concat([{ key: "GRID", text: "Grid" }]));
           });
 
         oModel
@@ -588,17 +594,27 @@ sap.ui.define(
 
       onSapValidationChange: function (oEvent) {
         var oCtx = this.getView().getBindingContext();
-        if (!oEvent.getParameter("selected") && oCtx && oCtx.getProperty("sap_check_id")) {
-          // unticked: the field validates as before, no Check ID kept
-          oCtx.setProperty("sap_check_id", null);
-        }
-        // the Validation tab exists only while SAP Level Validation is ticked
-        if (!oEvent.getParameter("selected") && this._oViewModel.getProperty("/selectedTab") === "validation") {
-          this._oViewModel.setProperty("/selectedTab", "general");
-          this.byId("detailTabs").setSelectedKey("general");
+        if (!oEvent.getParameter("selected")) {
+          this._dropSapValidation();
+        } else if (oCtx && oCtx.getProperty("display_type") === "SEARCH_HELP") {
+          // a field uses either Data Check or Search Help, not both
+          this._dropSearchHelp();
+          MessageToast.show("Search Help unticked: a field uses either Data Check or Search Help.");
         }
         this._updateSapCheckDetail(oCtx && oCtx.getProperty("sap_check_id"));
         this.onFieldChange();
+      },
+
+      // Data Check off: the field validates as before, no Check ID kept
+      _dropSapValidation: function () {
+        var oCtx = this.getView().getBindingContext();
+        if (oCtx && oCtx.getProperty("sap_check_id")) { oCtx.setProperty("sap_check_id", null); }
+        // the Validation tab exists only while SAP Level Validation is ticked
+        if (this._oViewModel.getProperty("/selectedTab") === "validation") {
+          this._oViewModel.setProperty("/selectedTab", "general");
+          this.byId("detailTabs").setSelectedKey("general");
+        }
+        this._updateSapCheckDetail(null);
       },
 
       onSapCheckChange: function (oEvent) {
@@ -915,21 +931,76 @@ sap.ui.define(
 
       _syncValueHelp: function () {
         this._refreshVtPreview();
-        // Display Type box: "Grid" stands for the field's grid flag
+        // Display Type box: "Grid" stands for the field's grid flag, and a Search Help
+        // field shows as Input with the "Search Help" check box ticked
         var oCtxK = this.getView().getBindingContext();
         if (oCtxK) {
-          this._oViewModel.setProperty("/displayKey",
-            oCtxK.getProperty("grid") === true ? "GRID" : (oCtxK.getProperty("display_type") || ""));
+          this._oViewModel.setProperty("/displayKey", this._displayKeyOf(oCtxK));
+          this._oViewModel.setProperty("/searchHelpOn",
+            oCtxK.getProperty("grid") !== true && oCtxK.getProperty("display_type") === "SEARCH_HELP");
         }
         var oSel = this.byId("selDisplayType");
         var oVb = this.byId("vbValueTable");
         var oPn = this.byId("pnlValueTablePreview");
         if (!oSel || !oVb) { return; }
-        var oCtx = this.getView().getBindingContext();
-        var sType = oSel.getSelectedKey() || (oCtx && oCtx.getProperty("display_type")) || "";
-        var bShow = sType === "SEARCH_HELP" && !this._isGrid();
+        var bShow = this._displayType() === "SEARCH_HELP";
         oVb.setVisible(bShow);
         if (oPn) { oPn.setVisible(bShow); }
+      },
+
+      // Key shown in the Display Type box for a field
+      _displayKeyOf: function (oCtx) {
+        if (!oCtx) { return ""; }
+        if (oCtx.getProperty("grid") === true) { return "GRID"; }
+        var s = oCtx.getProperty("display_type") || "";
+        return s === "SEARCH_HELP" ? "INPUT" : s;
+      },
+
+      // The field's effective display type as stored: GRID, SEARCH_HELP (Input with the
+      // Search Help check box ticked), INPUT, DROPDOWN, ...
+      _displayType: function () {
+        if (this._isGrid()) { return "GRID"; }
+        var oCtx = this.getView().getBindingContext();
+        return (oCtx && oCtx.getProperty("display_type")) || this.byId("selDisplayType").getSelectedKey() || "";
+      },
+
+      // "Search Help" check box (next to Data Check): an Input field takes its values from
+      // a search help. A field uses either Data Check or Search Help, not both.
+      onSearchHelpToggle: function (oEvent) {
+        var bOn = oEvent.getParameter("selected");
+        var oCtx = this.getView().getBindingContext();
+        if (!oCtx) { return; }
+        if (bOn) {
+          if (oCtx.getProperty("sap_validation") === true) {
+            oCtx.setProperty("sap_validation", false);
+            this._dropSapValidation();
+            MessageToast.show("Data Check unticked: a field uses either Data Check or Search Help.");
+          }
+          oCtx.setProperty("display_type", "SEARCH_HELP");
+          this._syncValueHelp();
+          // the search help itself is picked on the Search Help tab
+          this._oViewModel.setProperty("/selectedTab", "valuehelp");
+          this.byId("detailTabs").setSelectedKey("valuehelp");
+        } else {
+          this._dropSearchHelp();
+        }
+        this.onFieldChange();
+      },
+
+      // Search Help off: the field is a plain Input again, without a search help
+      _dropSearchHelp: function () {
+        var oCtx = this.getView().getBindingContext();
+        if (!oCtx) { return; }
+        if (oCtx.getProperty("display_type") === "SEARCH_HELP") { oCtx.setProperty("display_type", "INPUT"); }
+        if (oCtx.getProperty("search_help_search_help_id")) { oCtx.setProperty("search_help_search_help_id", null); }
+        this.byId("selValueTable").setSelectedKey("");
+        this._updateValueTablePreview(null);
+        this._oViewModel.setProperty("/searchHelpOn", false);
+        if (this._oViewModel.getProperty("/selectedTab") === "valuehelp") {
+          this._oViewModel.setProperty("/selectedTab", "general");
+          this.byId("detailTabs").setSelectedKey("general");
+        }
+        this._syncValueHelp();
       },
 
       onDisplayTypeChange: function () {
@@ -948,7 +1019,7 @@ sap.ui.define(
                 onClose: function (sAction) {
                   if (sAction !== MessageBox.Action.OK) {
                     // keep the previous display type
-                    this._oViewModel.setProperty("/displayKey", oCtx0.getProperty("display_type") || "");
+                    this._oViewModel.setProperty("/displayKey", this._displayKeyOf(oCtx0));
                     return;
                   }
                   this._purgeGridColumns(sFieldId, aCtx).then(function () { this._applyDisplayType(); }.bind(this));
@@ -991,8 +1062,13 @@ sap.ui.define(
       _applyDisplayType: function () {
         var sType = this.byId("selDisplayType").getSelectedKey();
         var bGridSel = sType === "GRID";
-        // "Grid" sets the field's grid flag; any other choice is the display type itself
+        // "Grid" sets the field's grid flag; any other choice is the display type itself.
+        // Input keeps a ticked Search Help (stored as SEARCH_HELP); any other type drops it.
         var oCtxDt = this.getView().getBindingContext();
+        if (sType === "INPUT" && oCtxDt && oCtxDt.getProperty("display_type") === "SEARCH_HELP") {
+          sType = "SEARCH_HELP";
+        }
+        this._oViewModel.setProperty("/searchHelpOn", sType === "SEARCH_HELP");
         if (oCtxDt) {
           if ((oCtxDt.getProperty("grid") === true) !== bGridSel) { oCtxDt.setProperty("grid", bGridSel); }
           if (!bGridSel && (oCtxDt.getProperty("display_type") || "") !== sType) {
@@ -1094,7 +1170,7 @@ sap.ui.define(
         var oModel = this.getView().getModel();
         var oDd = this.getView().getModel("dd");
         var bGrid = this._isGrid();
-        var sType = this.byId("selDisplayType").getSelectedKey();
+        var sType = this._displayType();
         var aOpts = (!bGrid && sType === "DROPDOWN") ? oDd.getProperty("/options") : [];
         var aFilter = [new Filter("field_field_id", FilterOperator.EQ, sFieldId)];
         var sGrp = "fieldDataEntry";
@@ -1675,6 +1751,16 @@ sap.ui.define(
           if (oCtxL.getProperty("min_length") !== vMinL) { oCtxL.setProperty("min_length", vMinL); }
         }
 
+        // A field uses either Data Check or Search Help, not both (also for fields saved earlier)
+        var oCtxX = this.getView().getBindingContext();
+        if (oCtxX && !this._isGrid() && oCtxX.getProperty("sap_validation") === true &&
+            oCtxX.getProperty("display_type") === "SEARCH_HELP") {
+          MessageBox.error("Select either Data Check or Search Help for this field, not both.");
+          this._oViewModel.setProperty("/selectedTab", "general");
+          this.byId("detailTabs").setSelectedKey("general");
+          return;
+        }
+
         // SAP Level Validation needs a Check ID; without it the field validates as before
         var oCtxS = this.getView().getBindingContext();
         if (oCtxS && oCtxS.getProperty("sap_validation") === true && !oCtxS.getProperty("sap_check_id")) {
@@ -1715,7 +1801,7 @@ sap.ui.define(
         // a Search Help field has no Validation Rule (it is checked against its reference
         // table), and an Input field set to "Validate via SAP" has none either.
         if (oCtxV) {
-          var sDispV = this._isGrid() ? "GRID" : (this.byId("selDisplayType").getSelectedKey() || oCtxV.getProperty("display_type"));
+          var sDispV = this._displayType();
           var sModeV = oCtxV.getProperty("validation_mode") || "RULE";
           if (sDispV === "SEARCH_HELP" && oCtxV.getProperty("validation_validation_id")) {
             oCtxV.setProperty("validation_validation_id", null);
@@ -1739,10 +1825,10 @@ sap.ui.define(
         // in that case (see visible="{= !${grid} }" in the view) and each grid
         // column carries its own display_type/value_table instead.
         var bGrid = this._isGrid();
-        var sDisplayType = this._isGrid() ? "GRID" : this.byId("selDisplayType").getSelectedKey();
+        var sDisplayType = this._displayType();
         var sValueTable  = this.byId("selValueTable").getSelectedKey();
         if (!bGrid && sDisplayType === "SEARCH_HELP" && !sValueTable) {
-          MessageBox.error("A Search Help is required when Display Type is Search Help. Select one on the Search Help tab before saving.");
+          MessageBox.error("Search Help is ticked: select a search help on the Search Help tab before saving.");
           this.byId("detailTabs").setSelectedKey("valuehelp");
           return;
         }
@@ -2419,7 +2505,9 @@ sap.ui.define(
               fnCell([new Label({ text: "Data Type", required: true }), oDataType], 6, true),
               fnCell([new HBox({ width: "100%", items: [oLenBox, oDecBox] })], 6),
               fnCell([new Label({ text: "Display Type", required: true }), oDisplayType], 6, true),
-              fnCell([new Label({ text: "Validation Rule" }), oValidation], 6),
+              // Validation Rule is not offered for grid columns: the control stays
+              // (hidden) so an existing column keeps its saved rule on edit.
+              fnCell([new Label({ text: "Validation Rule" }), oValidation], 6).setVisible(false),
               oShBox,
               oOptBox,
               oActiveBox

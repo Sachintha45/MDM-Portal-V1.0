@@ -6,10 +6,11 @@ sap.ui.define([
     "sap/ui/model/Sorter",
     "sap/m/MessageToast",
     "sap/m/MessageBox",
-    "mdm/portal/util/ListPaging"
+    "mdm/portal/util/ListPaging",
+    "mdm/portal/util/ListFilterReset"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, ListPaging) {
+    MessageToast, MessageBox, ListPaging, ListFilterReset) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.ReleaseStrategies", {
@@ -51,6 +52,9 @@ sap.ui.define([
         _onRouteMatched: function () {
             this._oComboCache = {};
             this._oCodesCache = {};
+            // opened from another menu item: start without the header filters of the last visit
+            var bReset = ListFilterReset.enteredFromElsewhere("releaseStrategies");
+            if (bReset) { this._clearFilterControls(); }
             var oTable = this.byId("strategiesTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");
@@ -60,7 +64,8 @@ sap.ui.define([
                 // needs its own rows added to the cache.
                 oBinding.detachEvent("dataReceived", this._onDataReceived, this);
                 oBinding.attachEvent("dataReceived", this._onDataReceived, this);
-                oBinding.refresh();
+                // dropping the filters reads afresh from the server; otherwise refresh
+                if (bReset && oBinding.getFilters("Application").length) { oBinding.filter([]); } else { oBinding.refresh(); }
             } else {
                 this.getView().attachEventOnce("afterRendering", function () {
                     var oB = this.byId("strategiesTable").getBinding("items");
@@ -155,10 +160,14 @@ sap.ui.define([
             oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
         },
 
-        onClearFilters: function () {
+        _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterAppliesTo").setSelectedKey("");
             this.byId("filterStatus").setSelectedKey("");
+        },
+
+        onClearFilters: function () {
+            this._clearFilterControls();
             var oBinding = this.byId("strategiesTable").getBinding("items");
             if (oBinding) {
                 oBinding.filter([]);

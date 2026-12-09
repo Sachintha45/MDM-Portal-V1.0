@@ -265,6 +265,9 @@ service MDMPortalService {
             data_type      : String(60);
             length         : String(20);
             min_length     : String(20);
+            // Search Help ID; null = column not in the file (search help left as it is),
+            // '' = no search help, an ID = Input field with that search help (Search Help ticked)
+            search_help    : String(60);
         },
         // used for the new fields of the file (and as the scope of a Full upload)
         master_data_type : String(40),

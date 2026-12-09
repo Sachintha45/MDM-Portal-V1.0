@@ -177,8 +177,6 @@
             <OverflowToolbar>
                 <ToolbarSpacer/>
                 <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
-                <Button id="btnCopy" text="Copy" icon="sap-icon://copy"
-                        type="Transparent" press=".onCopy" visible="{view>/editMode}"/>
                 <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
                 <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>

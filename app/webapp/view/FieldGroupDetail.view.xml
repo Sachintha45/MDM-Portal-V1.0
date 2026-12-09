@@ -70,7 +70,7 @@
 
                                     <!-- Group ID -->
                                     <VBox>
-                                        <Label text="Field Group ID" labelFor="inGroupId"/>
+                                        <Label text="Section ID" labelFor="inGroupId"/>
                                         <Input id="inGroupId"
                                                value="{path: 'group_id', mode: 'OneWay'}"
                                                placeholder="Generated on save"
@@ -79,7 +79,7 @@
 
                                     <!-- Description -->
                                     <VBox>
-                                        <Label text="{i18n>lbl.description}" required="true" labelFor="inDescription"/>
+                                        <Label text="Label" required="true" labelFor="inDescription"/>
                                         <Input id="inDescription"
                                                value="{description}"
                                                placeholder="e.g. Company Code Data"
@@ -87,15 +87,27 @@
                                                liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
 
-                                    <!-- Parent Group -->
+                                    <!-- Section Type: Parent or Child -->
                                     <VBox>
-                                        <Label text="{i18n>filter.parentGroup}" labelFor="selParentGroup"/>
+                                        <Label text="Section Type" required="true" labelFor="rbgSectionType"/>
+                                        <RadioButtonGroup id="rbgSectionType" columns="2"
+                                                selectedIndex="{= ${view>/isSub} ? 1 : 0 }"
+                                                enabled="{view>/editMode}"
+                                                select=".onSectionTypeChange">
+                                            <RadioButton text="Parent Section"/>
+                                            <RadioButton text="Child Section"/>
+                                        </RadioButtonGroup>
+                                    </VBox>
+
+                                    <!-- Parent Section: only for a child section -->
+                                    <VBox visible="{view>/isSub}">
+                                        <Label text="Parent Section" required="true" labelFor="selParentGroup"/>
                                         <mdm:SearchComboBox editable="{view>/editMode}" id="selParentGroup" width="100%"
+                                                placeholder="Select the parent section"
                                                 selectionChange=".onParentGroupChange"
                                                 items="{path: 'lookups>/parentGroups'}">
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
                                         </mdm:SearchComboBox>
-                        
                                     </VBox>
 
                                     <!-- Active (next to Parent Group) -->
@@ -123,26 +135,21 @@
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="{i18n>tab.subGroups}" level="H4"/>
-                                <ToolbarSpacer/>
-                                <Button text="{i18n>fieldGroupDetail.addSubGroup}" icon="sap-icon://add"
-                                        type="Emphasized" press=".onAddSubGroup"
-                                        enabled="{= !${view>/isNew}}" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
 
+                            <!-- read-only: a child section is created from its own definition
+                                 (Section Type = Child Section, then pick this parent section) -->
                             <Table id="subGroupTable" class="sapMDMFormalTable mdmCompactRows"
-                                   noDataText="{= ${view>/isNew} ? 'Save the group first to add sub-groups.' : 'No sub-groups defined yet.'}"
+                                   noDataText="No child sections yet. To add one, create a section with Section Type 'Child Section' and select this section as its parent."
                                    fixedLayout="true"
                                    alternateRowColors="true"
                                    items="{subGroups>/items}">
                                 <columns>
                                     <Column width="8rem">
-                                        <Label text="Field Group ID" design="Bold"/>
+                                        <Label text="Section ID" design="Bold"/>
                                     </Column>
                                     <Column>
-                                        <Label text="{i18n>lbl.description}" design="Bold"/>
-                                    </Column>
-                                    <Column width="4rem" hAlign="End">
-                                        <Label text="{i18n>col.sequence}" design="Bold"/>
+                                        <Label text="Label" design="Bold"/>
                                     </Column>
                                     <Column width="5rem" hAlign="Center">
                                         <Label text="{i18n>lbl.status}" design="Bold"/>
@@ -153,7 +160,6 @@
                                         <cells>
                                             <Text text="{subGroups>group_id}" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{subGroups>description}" wrapping="false"/>
-                                            <Text text="{subGroups>sequence}" wrapping="false"/>
                                             <ObjectStatus
                                                 text="{= ${subGroups>active} ? 'Active' : 'Inactive'}"
                                                 state="{= ${subGroups>active} ? 'Success' : 'Error'}"/>
@@ -200,7 +206,7 @@
                                         <Label text="Technical Name" design="Bold"/>
                                     </Column>
                                     <Column>
-                                        <Label text="{i18n>lbl.description}" design="Bold"/>
+                                        <Label text="{i18n>col.description}" design="Bold"/>
                                     </Column>
                                     <Column width="6rem">
                                         <Label text="{i18n>col.dataType}" design="Bold"/>

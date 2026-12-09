@@ -121,7 +121,19 @@
                                     <u:FileUploader id="entryUploader" class="mdmUploadBtn mdmTbUpload" visible="{= ${view>/isNew} &amp;&amp; ${view>/editMode} }" style="Default" buttonOnly="true" buttonText="Upload"
                                                     icon="sap-icon://upload" fileType="xlsx,xls,csv" multiple="false"
                                                     sameFilenameAllowed="true" change=".onUploadFile"/>
-                                    <Button text="Download" class="mdmUploadBtn" icon="sap-icon://download" type="Default" press=".onDownloadValues" visible="{view>/isNew}"/>
+                                    <MenuButton text="Download" class="mdmUploadBtn" icon="sap-icon://download" visible="{view>/isNew}"
+                                                tooltip="Download the values, or the empty upload template">
+                                        <menu>
+                                            <Menu>
+                                                <MenuItem text="Download Data" icon="sap-icon://excel-attachment"
+                                                          tooltip="The values of this reference data table, in the upload layout"
+                                                          press="._downloadValueData"/>
+                                                <MenuItem text="Download Template (Values)" icon="sap-icon://document"
+                                                          tooltip="Empty upload file with the columns the values upload reads"
+                                                          press=".onDownloadValuesTemplate"/>
+                                            </Menu>
+                                        </menu>
+                                    </MenuButton>
                                 </OverflowToolbar></headerToolbar><content>
                                 <Table id="entriesTable" visible="{= !${view>/isNew} }"
                                        class="sapMDMFormalTable"
@@ -212,7 +224,7 @@
                     <IconTabFilter id="tabUsage" text="Assigned Search Helps" key="usage"
                                    count="{view>/usageCount}">
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Assigned Search Helps" level="H4"/></Toolbar></headerToolbar><content>
-                        <Table id="usageTable" class="sapMDMFormalTable" noDataText="Not used by any search help yet."
+                        <Table id="usageTable" class="sapMDMFormalTable" noDataText="Not Assigned by any search help yet."
                                fixedLayout="true" alternateRowColors="true" items="{usage>/items}">
                             <columns>
                                 <Column width="9rem"><Label text="Search Help ID" design="Bold"/></Column>
@@ -273,8 +285,6 @@
                 <ToolbarSpacer/>
                 <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 &amp;&amp; (${view>/selectedTab} !== 'entries' || ${view>/isNew}) }"/>
                 <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
-                <Button id="btnCopy" text="Copy" icon="sap-icon://copy" type="Transparent" press=".onCopy"
-                        visible="{= ${view>/editMode} &amp;&amp; !${view>/isNew} }"/>
                 <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
             </OverflowToolbar>
         </footer>

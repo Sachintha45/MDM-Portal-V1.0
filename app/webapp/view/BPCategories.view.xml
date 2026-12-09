@@ -104,8 +104,7 @@
                             <Label text="Category Name" design="Bold"/></Column>
                         <Column id="colDesc"      width="12rem" vAlign="Middle" importance="High">
                             <Label text="Description" design="Bold"/></Column>
-                        <Column id="colIcon"      width="5rem"  vAlign="Middle" hAlign="Center" importance="Low">
-                            <Label text="Icon" design="Bold"/></Column>
+                      
                         <Column id="colApplic"    width="10rem" vAlign="Middle" importance="Medium">
                             <Label text="Applicable To" design="Bold"/></Column>
                         <Column id="colFields"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Medium" visible="false">
@@ -120,7 +119,7 @@
                             <cells>
                                 <Link text="{category_id}" press=".onLinkPress" wrapping="false"/>
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
-                                <core:Icon src="{path: 'icon', formatter: '.formatIcon'}" size="1rem" color="Default"/>
+                              
                                 <Text text="Customer · Vendor · Both" wrapping="false"/>
                                 <ObjectStatus
                                     text="{parts: [{path: 'category_id'}, {path: 'ui>/fieldCounts'}], formatter: '.formatCount'}"

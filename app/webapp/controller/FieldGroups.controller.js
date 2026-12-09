@@ -8,11 +8,12 @@ sap.ui.define([
     "sap/m/MessageBox",
     "mdm/portal/util/ColumnSettings",
     "mdm/portal/util/PagerBar",
-    "mdm/portal/util/SectionFieldIO"
+    "mdm/portal/util/SectionFieldIO",
+    "mdm/portal/util/ListFilterReset"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
     JSONModel, MessageToast, MessageBox,
-    ColumnSettings, PagerBar, SectionFieldIO) {
+    ColumnSettings, PagerBar, SectionFieldIO, ListFilterReset) {
     "use strict";
 
     /**
@@ -27,13 +28,14 @@ sap.ui.define([
 
         // ── Lifecycle ────────────────────────────────────────────────
         onInit: function () {
-            this.getView().setModel(new JSONModel({ selectedClass: "BP" }), "ui")   // the Business Partner button is the one shown as selected;
-            this.getView().setModel(new JSONModel({ rows: [] }), "tree");
+            this.getView().setModel(new JSONModel({ masterDataTypes: [], groupTypes: [], statuses: [], sections: [] }), "ui");   // filter dropdown items, search suggestions
 
-            var oFiltersModel = new JSONModel({
-                parentGroups: [{ key: "", text: "All" }]
+            // search suggestions: a section shows when the typed text is anywhere in its ID or description
+            this.byId("filterSearch").setFilterFunction(function (sTerm, oItem) {
+                var s = (sTerm || "").trim().toLowerCase();
+                return !s || [oItem.getText(), oItem.getAdditionalText()].join(" ").toLowerCase().indexOf(s) >= 0;
             });
-            this.getView().setModel(oFiltersModel, "filters");
+            this.getView().setModel(new JSONModel({ rows: [] }), "tree");
 
             this._aAll      = [];     // every group read from the server (plain rows)
             this._mCtx      = {};     // group_id -> OData context (for activate / delete)
@@ -42,9 +44,7 @@ sap.ui.define([
             this._iPage     = 1;
             this._iSize     = 10;
 
-            // Load parent-group dropdown
-            this._loadParentGroups(oFiltersModel);
-            // Pre-load MDT IDs grouped by object_class for toggle filter
+            // Pre-load the Master Data Types (filter items + column text)
             this._pMdt = this._loadMasterDataTypeIds();
 
             var oRouter = this.getOwnerComponent().getRouter();
@@ -80,6 +80,8 @@ sap.ui.define([
         },
 
         _onRouteMatched: function () {
+            // opened from another menu item: start without the header filters of the last visit
+            if (ListFilterReset.enteredFromElsewhere("fieldGroups")) { this._clearFilterControls(); this._iPage = 1; }
             // re-read so changes saved on the detail page show up when coming back to the list
             this._reload();
         },
@@ -116,24 +118,60 @@ sap.ui.define([
         },
 
         // ── Tree build ───────────────────────────────────────────────
-        _filtered: function () {
-            var sSearch = (this.byId("filterSearch").getValue() || "").trim().toLowerCase();
-            var sType   = this.byId("filterGroupType").getSelectedKey();
-            var sParent = this.byId("filterParent").getSelectedKey();
-            var sActive = this.byId("filterStatus").getSelectedKey();
-            var sClass  = this.getView().getModel("ui").getProperty("/selectedClass");
-            var oIds = sClass === "BP" ? this._oBpMdtIds : sClass === "MATERIAL" ? this._oMaterialMdtIds : null;
+        // the current filter values
+        _filterValues: function () {
+            return {
+                search: (this.byId("filterSearch").getValue() || "").trim().toLowerCase(),
+                mdt:    this.byId("filterMasterDataType").getSelectedKey(),
+                type:   this.byId("filterGroupType").getSelectedKey(),
+                active: this.byId("filterStatus").getSelectedKey()
+            };
+        },
 
-            var aMatch = this._aAll.filter(function (g) {
-                if (oIds && !oIds[g.mdt]) { return false; }
-                if (sSearch && [g.id, g.desc].join(" ").toLowerCase().indexOf(sSearch) < 0) { return false; }
-                if (sType === "MAIN" && g.parent) { return false; }
-                if (sType === "SUB" && !g.parent) { return false; }
-                if (sParent && g.parent !== sParent) { return false; }
-                if (sActive !== "" && g.active !== (sActive === "true")) { return false; }
-                return true;
-            });
-            return { aMatch: aMatch, bFiltering: !!(sSearch || sType || sParent || sActive !== "") };
+        // does a section pass the filters? sSkip names one filter to leave out (to work out that filter's own options)
+        _passes: function (g, v, sSkip) {
+            if (sSkip !== "search" && v.search && [g.id, g.desc].join(" ").toLowerCase().indexOf(v.search) < 0) { return false; }
+            if (sSkip !== "mdt" && v.mdt && g.mdt !== v.mdt) { return false; }
+            if (sSkip !== "type" && v.type === "MAIN" && g.parent) { return false; }
+            if (sSkip !== "type" && v.type === "SUB" && !g.parent) { return false; }
+            if (sSkip !== "active" && v.active !== "" && g.active !== (v.active === "true")) { return false; }
+            return true;
+        },
+
+        _filtered: function () {
+            var v = this._filterValues();
+            var aMatch = this._aAll.filter(function (g) { return this._passes(g, v); }, this);
+            return { aMatch: aMatch, bFiltering: !!(v.search || v.mdt || v.type || v.active !== "") };
+        },
+
+        // each filter offers only the values found in the sections that match the other filters
+        // (a value already chosen stays in its list, so the choice is never hidden)
+        _updateFilterOptions: function () {
+            var v = this._filterValues(), oUi = this.getView().getModel("ui");
+            var fnPool = function (sSkip) { return this._aAll.filter(function (g) { return this._passes(g, v, sSkip); }, this); }.bind(this);
+
+            // Master Data Type
+            var oMdt = {};
+            fnPool("mdt").forEach(function (g) { if (g.mdt) { oMdt[g.mdt] = true; } });
+            if (v.mdt) { oMdt[v.mdt] = true; }
+            oUi.setProperty("/masterDataTypes", (this._aMdtAll || []).filter(function (m) { return oMdt[m.key]; }));
+
+            // Section Type
+            var aType = fnPool("type"), bMain = aType.some(function (g) { return !g.parent; }), bSub = aType.some(function (g) { return !!g.parent; });
+            var aTypes = [{ key: "", text: "All" }];
+            if (bMain || v.type === "MAIN") { aTypes.push({ key: "MAIN", text: "Parent Section" }); }
+            if (bSub  || v.type === "SUB")  { aTypes.push({ key: "SUB",  text: "Child Section" }); }
+            oUi.setProperty("/groupTypes", aTypes);
+
+            // Status
+            var aAct = fnPool("active"), bOn = aAct.some(function (g) { return g.active; }), bOff = aAct.some(function (g) { return !g.active; });
+            var aStat = [{ key: "", text: "All" }];
+            if (bOn  || v.active === "true")  { aStat.push({ key: "true",  text: "Active" }); }
+            if (bOff || v.active === "false") { aStat.push({ key: "false", text: "Inactive" }); }
+            oUi.setProperty("/statuses", aStat);
+
+            // search suggestions: sections that match the other filters
+            oUi.setProperty("/sections", fnPool("search").map(function (g) { return { id: g.id, desc: g.desc || "" }; }));
         },
 
         // [{ main, subs: [] }] - a main group shows when it matches itself or one of its sub groups does
@@ -167,7 +205,7 @@ sap.ui.define([
                 hasChildren: iSubs > 0, expanded: bOpen,
                 indent: ((iSubs > 0 ? iLevel : iLevel + 1) * INDENT) + "rem",
                 mdtText: (this._oMdtText && this._oMdtText[g.mdt]) || g.mdt || "\u2014",   // an id that is not in the Master Data Types shows as it is
-                typeText: g.parent ? "Sub Group" : "Main Group",
+                typeText: g.parent ? "Child Section" : "Parent Section",
                 parentText: g.parent || "\u2014",
                 statusText: g.active ? "Active" : "Inactive",
                 statusState: g.active ? "Success" : "Error",
@@ -176,6 +214,7 @@ sap.ui.define([
         },
 
         _render: function () {
+            this._updateFilterOptions();
             var oT = this._buildTree();
             this._aRoots = oT.aRoots;
             var iPages = this._pageCount();
@@ -209,52 +248,25 @@ sap.ui.define([
             this._toggle(oRow.id);
         },
 
-        // ── Load MDT IDs by object class (for toggle filter) ────────
+        // ── Load Master Data Types (filter items + column text) ──────
         _loadMasterDataTypeIds: function () {
             var oModel = this.getOwnerComponent().getModel();
-            this._oBpMdtIds       = {};
-            this._oMaterialMdtIds = {};
-            this._oMdtText        = {};     // master_data_type_id -> description (for the Master Data Type column)
-            return oModel.bindList("/MasterDataTypes", null, null, null, {
+            this._oMdtText = {};     // master_data_type_id -> description (for the Master Data Type column)
+            return oModel.bindList("/MasterDataTypes", null, [new Sorter("master_data_type_id")], null, {
                 $$groupId: "$direct",
-                $select: "master_data_type_id,description,object_class"
-            }).requestContexts(0, 50).then(function (aCtx) {
+                $select: "master_data_type_id,description"
+            }).requestContexts(0, Infinity).then(function (aCtx) {
+                var aItems = [];
                 aCtx.forEach(function (oCtx) {
-                    var sId    = oCtx.getProperty("master_data_type_id");
+                    var sId = oCtx.getProperty("master_data_type_id");
                     this._oMdtText[sId] = (oCtx.getProperty("description") || sId).trim();
-                    var sClass = oCtx.getProperty("object_class");
-                    if (sClass === "BP")       { this._oBpMdtIds[sId]       = true; }
-                    else if (sClass === "MATERIAL") { this._oMaterialMdtIds[sId] = true; }
+                    aItems.push({ key: sId, text: this._oMdtText[sId] });
                 }.bind(this));
-            }.bind(this)).catch(function () {});
-        },
-
-        // ── Parent-group dropdown ────────────────────────────────────
-        _loadParentGroups: function (oFiltersModel) {
-            var oModel = this.getOwnerComponent().getModel();
-            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")], null, { $$groupId: "$direct" })
-                .requestContexts(0, Infinity)
-                .then(function (aCtx) {
-                    var aItems = [{ key: "", text: "All" }];
-                    aCtx.forEach(function (oCtx) {
-                        if (!oCtx.getProperty("parent_group_id_group_id")) {
-                            // Only main groups can be parents
-                            aItems.push({
-                                key : oCtx.getProperty("group_id"),
-                                text: oCtx.getProperty("group_id") + " — " + oCtx.getProperty("description")
-                            });
-                        }
-                    });
-                    oFiltersModel.setProperty("/parentGroups", aItems);
-                });
-        },
-
-        // ── Object-class toggle ──────────────────────────────────────
-        onObjectClassChange: function (oEvent) {
-            var sKey = oEvent.getParameter("item").getKey();
-            this.getView().getModel("ui").setProperty("/selectedClass", sKey);
-            this._iPage = 1;
-            this._render();
+                this._aMdtAll = aItems;     // the full list; the filter shows the ones the sections use (see _updateFilterOptions)
+                this.getView().getModel("ui").setProperty("/masterDataTypes", aItems);
+            }.bind(this)).catch(function (e) {
+                MessageToast.show("Could not load Master Data Types: " + ((e && e.message) || ""));
+            });
         },
 
         // ── Formatters: active status ────────────────────────────────
@@ -274,14 +286,27 @@ sap.ui.define([
 
         // ── Filter handlers ──────────────────────────────────────────
         onFilterLiveChange: function () { this._iPage = 1; this._render(); },
+
+        // a section picked from the suggestions: search for its ID
+        onSearchSuggestionSelected: function (oEvent) {
+            var oItem = oEvent.getParameter("selectedItem");
+            if (!oItem) { return; }
+            this.byId("filterSearch").setValue(oItem.getText());
+            this._iPage = 1;
+            this._render();
+        },
         onFilterChange    : function () { this._iPage = 1; this._render(); },
         onGo              : function () { this._iPage = 1; this._render(); },
 
-        onClearFilters: function () {
+        _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
+            this.byId("filterMasterDataType").setSelectedKey("");
             this.byId("filterGroupType").setSelectedKey("");
-            this.byId("filterParent").setSelectedKey("");
             this.byId("filterStatus").setSelectedKey("");
+        },
+
+        onClearFilters: function () {
+            this._clearFilterControls();
             this._iPage = 1;
             this._render();
         },
@@ -336,14 +361,43 @@ sap.ui.define([
             // leave out rows that are already active
             var aIds = this._selectedIds().filter(function (id) { return !this._byId(id).active; }, this);
             if (!aIds.length) { MessageToast.show("The selected section(s) are already active."); return; }
+            // a child section can't be active while its parent is inactive:
+            // its parent must be active already or be activated together with it
+            var oPicked = {};
+            aIds.forEach(function (id) { oPicked[id] = true; });
+            var aBlocked = aIds.filter(function (id) {
+                var sParent = this._byId(id).parent;
+                return sParent && !oPicked[sParent] && this._aAll.some(function (g) {
+                    return g.id === sParent && !g.active;
+                });
+            }, this);
+            if (aBlocked.length) {
+                MessageBox.warning("These child section(s) can't be activated while their parent section is inactive:\n" +
+                    aBlocked.map(function (id) { return id + " (parent " + this._byId(id).parent + ")"; }, this).join("\n") +
+                    "\n\nActivate the parent section first, or select it as well.");
+                return;
+            }
+            // activate parents before their children: one level per request
+            var fnDepth = function (id) {
+                var n = 0, oSeen = {}, sP = that._byId(id).parent;
+                while (sP && oPicked[sP] && !oSeen[sP]) { oSeen[sP] = true; n++; sP = that._byId(sP).parent; }
+                return n;
+            };
+            var aLevels = [];
+            aIds.forEach(function (id) { var d = fnDepth(id); (aLevels[d] = aLevels[d] || []).push(id); });
             MessageBox.confirm("Activate " + aIds.length + " section(s)?", {
                 title  : "Confirm Activation",
                 onClose: function (sAction) {
                     if (sAction !== MessageBox.Action.OK) { return; }
-                    Promise.all(aIds.map(function (id) { return that._mCtx[id].setProperty("active", true); }))
-                        .then(function () { return that.getOwnerComponent().getModel().submitBatch("$auto"); })
+                    var oModel = that.getOwnerComponent().getModel();
+                    aLevels.filter(Boolean).reduce(function (p, aLvl) {
+                        return p.then(function () {
+                            return Promise.all(aLvl.map(function (id) { return that._mCtx[id].setProperty("active", true); }))
+                                .then(function () { return oModel.submitBatch("$auto"); });
+                        });
+                    }, Promise.resolve())
                         .then(function () { MessageToast.show("Activated successfully."); that._clearSelection(true); })
-                        .catch(function (e) { MessageBox.error("Activation failed: " + e.message); });
+                        .catch(function (e) { MessageBox.error("Activation failed: " + e.message); that._clearSelection(true); });
                 }
             });
         },

@@ -9,10 +9,11 @@ sap.ui.define([
     "sap/m/ActionSheet",
     "sap/m/Button",
     "mdm/portal/util/ListPaging",
-    "mdm/portal/util/RoleFieldIO"
+    "mdm/portal/util/RoleFieldIO",
+    "mdm/portal/util/ListFilterReset"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
-    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging, RoleFieldIO) {
+    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging, RoleFieldIO, ListFilterReset) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.BPRoles", {
@@ -79,12 +80,16 @@ sap.ui.define([
 
         _onRouteMatched: function () {
             this.getOwnerComponent()._oReturnTo = null;   // a stale "back to field" must not outlive this list
+            // opened from another menu item: start without the header filters of the last visit
+            var bReset = ListFilterReset.enteredFromElsewhere("bpRoles");
+            if (bReset) { this._clearFilterControls(); }
             var oTable = this.byId("roleTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");
             if (oBinding) {
                 oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
-                oBinding.refresh();
+                // dropping the filters reads afresh from the server; otherwise refresh
+                if (bReset && oBinding.getFilters("Application").length) { oBinding.filter([]); } else { oBinding.refresh(); }
             } else {
                 this.getView().attachEventOnce("afterRendering", function () {
                     var oB = this.byId("roleTable").getBinding("items");
@@ -167,10 +172,14 @@ sap.ui.define([
             oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
         },
 
-        onClearFilters: function () {
+        _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterMDT").setSelectedKey("");
             this.byId("filterStatus").setSelectedKey("");
+        },
+
+        onClearFilters: function () {
+            this._clearFilterControls();
             var oBinding = this.byId("roleTable").getBinding("items");
             if (oBinding) {
                 oBinding.filter([]);

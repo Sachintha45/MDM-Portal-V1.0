@@ -8,7 +8,8 @@ sap.ui.define([
     ,"mdm/portal/util/CascadeFilters"
     ,"mdm/portal/util/DropdownHeader"
     ,"mdm/portal/util/PanelToggle"
-], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager, LeaveGuard, CascadeFilters, DropdownHeader, PanelToggle) {
+    ,"mdm/portal/util/ListFilterReset"
+], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager, LeaveGuard, CascadeFilters, DropdownHeader, PanelToggle, ListFilterReset) {
     "use strict";
 
     // Update groups used by each detail screen. A failed Save leaves the new
@@ -54,6 +55,8 @@ sap.ui.define([
             LeaveGuard.install(oRouter);
             // header filters of the list pages narrow each other down
             CascadeFilters.install(oRouter);
+            // list header filters are cleared when the list is opened from another menu item
+            ListFilterReset.install(oRouter);
             oRouter.initialize();
         }
     });
