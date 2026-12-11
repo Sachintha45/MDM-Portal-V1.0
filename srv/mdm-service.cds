@@ -360,6 +360,45 @@ service MDMPortalService {
         errors       : array of { row : Integer; message : String; };
     };
 
+    // S/4HANA API field mappings (Screen Setup > API Mappings) — maintained by upload.
+    @readonly entity APIFieldMappings as projection on portal.APIFieldMapping;
+
+    // The S/4HANA API field list with a suggested field name per API property:
+    // the saved mappings, else the portal's built-in suggestions, plus API
+    // properties nobody is mapped to yet. Source of the API Mappings download.
+    function APIFieldList() returns array of {
+        field_name   : String;
+        api_entity   : String;
+        segment      : String;
+        api_property : String;
+        value_type   : String;
+        active       : Boolean;
+        status       : String;   // Saved | Suggested | Not mapped
+        suggested_name : String; // Not mapped: the usual SAP field name
+    };
+
+    // API Mappings upload. The file is the complete list: it replaces every
+    // saved mapping. Rows without a Technical Field Name are skipped. With any
+    // error nothing is saved.
+    action UploadAPIMappings(
+        rows : array of {
+            field_name   : String(100);
+            segment      : String(100);
+            api_property : String(100);
+            value_type   : String(100);
+            active       : String(20);
+        }
+    ) returns {
+        success   : Boolean;
+        message   : String;
+        created   : Integer;
+        updated   : Integer;
+        unchanged : Integer;
+        removed   : Integer;
+        skipped   : Integer;
+        errors    : array of { row : Integer; message : String; };
+    };
+
     entity ValidationRules as projection on portal.ValidationRule;
 
     // =========================================================================

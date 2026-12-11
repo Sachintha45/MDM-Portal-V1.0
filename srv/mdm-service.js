@@ -127,6 +127,9 @@ class MDMPortalService extends cds.ApplicationService {
         // Sections: assign fields to sections by Excel upload
         require('./section-upload')(this);
 
+        // Screen Setup > API Mappings: API field list download + upload
+        require('./api-mapping')(this);
+
         this.on('DeleteChangeRequest', async (req) => {
             const { cr_id, reason } = req.data;
             const db = cds.db;

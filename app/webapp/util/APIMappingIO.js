@@ -1,0 +1,148 @@
+sap.ui.define([
+    "sap/m/MessageBox",
+    "mdm/portal/util/ValueTableIO",
+    "mdm/portal/util/SectionFieldIO"
+], function (MessageBox, ValueTableIO, SectionFieldIO) {
+    "use strict";
+
+    // Excel download / upload of the S/4HANA API field mappings (Screen Setup > API Mappings).
+    // Sheet: Technical Field Name | API Entity | Segment | API Property | Value Type | Active
+    //        | Status | Suggested Field Name
+    // The download is the whole API field list: every mapping (saved, else the built-in
+    // suggestion) plus the API properties nobody is mapped to yet (Technical Field Name
+    // empty, the usual SAP name in Suggested Field Name). The upload replaces the saved
+    // mappings with the file; API Entity, Status and Suggested Field Name are only for
+    // reading, and rows without a Technical Field Name are skipped.
+    var HEAD = ["Technical Field Name", "API Entity", "Segment", "API Property", "Value Type", "Active",
+        "Status", "Suggested Field Name"];
+    var WIDTHS = [24, 40, 16, 32, 11, 8, 12, 22];
+    var cell = SectionFieldIO._cell, stamp = SectionFieldIO._stamp;
+    var TITLE = "Upload API Mappings";
+
+    var NOTES = [
+        "Technical Field Name: the portal field's technical name (Maintain Fields), or <source table>.<name> where the same name means something different per table (e.g. KNVV.WAERS). One row per field; several fields may map to the same API property.",
+        "Segment / API Property: where the value goes in API_BUSINESS_PARTNER. Segments: header, name, address, phone, mobile, fax, email, tax, kna1Tax, ident, industry, bank, customerGeneral, supplierGeneral, partnerLink, company, sales, purchasing.",
+        "Special segments: name → API Property 1-4 (name line, property depends on the BP category); kna1Tax → the tax number digit 0-5 (tax category from the address country); partnerLink → no API Property (linked vendor / customer).",
+        "Value Type: empty (text), date or flag.   Active: Yes or No (empty = Yes).",
+        "To map an API property that is not mapped yet, fill its Technical Field Name (see Suggested Field Name).",
+        "The upload replaces all saved API mappings with the rows of the file that have a Technical Field Name: a mapping missing from the file is removed. API Entity, Status and Suggested Field Name are ignored.",
+        "The file is checked first: if any row has an error, nothing is saved."
+    ];
+
+    var APIMappingIO = {
+
+        // the API field list from the server (APIFieldList function)
+        loadFieldList: function (oModel) {
+            var oOp = oModel.bindContext("/APIFieldList(...)");
+            return oOp.execute("$direct").then(function () {
+                var o = oOp.getBoundContext().getObject();
+                return Array.isArray(o) ? o : (o && o.value) || [];
+            });
+        },
+
+        download: function (oModel) {
+            return Promise.all([ValueTableIO.loadXlsx(), this.loadFieldList(oModel)]).then(function (a) {
+                var X = a[0];
+                var aoa = [HEAD];
+                a[1].forEach(function (r) {
+                    aoa.push([r.field_name || "", r.api_entity || "", r.segment || "", r.api_property || "",
+                        r.value_type || "", r.active === false ? "No" : "Yes", r.status || "", r.suggested_name || ""]);
+                });
+                var wb = X.utils.book_new();
+                var ws = X.utils.aoa_to_sheet(aoa);
+                ws["!cols"] = WIDTHS.map(function (w) { return { wch: w }; });
+                ws["!autofilter"] = { ref: X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: HEAD.length - 1 } }) };
+                X.utils.book_append_sheet(wb, ws, "API Mappings");
+                var wn = X.utils.aoa_to_sheet([["How to fill the API Mappings sheet"], []].concat(NOTES.map(function (t) { return [t]; })));
+                wn["!cols"] = [{ wch: 140 }];
+                X.utils.book_append_sheet(wb, wn, "Notes");
+                X.writeFile(wb, "API_Field_Mappings_" + stamp() + ".xlsx");
+                return a[1].length;
+            });
+        },
+
+        // ── Upload ────────────────────────────────────────────────────
+        pickFile: function (fnFile) { ValueTableIO.pickFile(fnFile); },
+
+        // Reads the sheet that has a "Technical Field Name" and a "Segment" column.
+        parseFile: function (oFile) {
+            return ValueTableIO.loadXlsx().then(function (X) {
+                return new Promise(function (resolve, reject) {
+                    var oReader = new FileReader();
+                    oReader.onerror = function () { reject(new Error("The file could not be read.")); };
+                    oReader.onload = function (e) {
+                        try {
+                            var wb = X.read(e.target.result, { type: "array" });
+                            var aoa = null;
+                            for (var k = 0; k < wb.SheetNames.length && !aoa; k++) {
+                                var a = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[k]], { header: 1, raw: false, defval: "", blankrows: true });
+                                var aH = a.length ? a[0].map(APIMappingIO._key) : [];
+                                if (aH.indexOf("technicalfieldname") >= 0 && aH.indexOf("segment") >= 0) { aoa = a; }
+                            }
+                            if (!aoa) { throw new Error("No sheet with \"Technical Field Name\" and \"Segment\" columns found. Use the file from Download API Field List."); }
+                            resolve(APIMappingIO._rows(aoa));
+                        } catch (ex) { reject(ex); }
+                    };
+                    oReader.readAsArrayBuffer(oFile);
+                });
+            });
+        },
+
+        _key: function (h) { return String(h || "").toLowerCase().replace(/[^a-z0-9]/g, ""); },
+
+        _rows: function (aoa) {
+            var col = { name: -1, seg: -1, prop: -1, type: -1, act: -1 };
+            aoa[0].forEach(function (h, i) {
+                var s = APIMappingIO._key(h);
+                if (s === "technicalfieldname") { col.name = i; }
+                else if (s === "segment") { col.seg = i; }
+                else if (s === "apiproperty") { col.prop = i; }
+                else if (s === "valuetype") { col.type = i; }
+                else if (s === "active") { col.act = i; }
+            });
+            if (col.prop < 0) { throw new Error("Column \"API Property\" missing in the file. Use the file from Download API Field List."); }
+            var aOut = [];
+            aoa.slice(1).forEach(function (r, idx) {
+                var o = { field_name: cell(r, col.name), segment: cell(r, col.seg), api_property: cell(r, col.prop),
+                          value_type: cell(r, col.type), active: cell(r, col.act), _sheetRow: idx + 2 };
+                if (!o.field_name && !o.segment && !o.api_property) { return; }
+                aOut.push(o);
+            });
+            if (!aOut.length) { throw new Error("The file contains no rows."); }
+            return aOut;
+        },
+
+        confirmUpload: function (aRows, iSaved, fnGo) {
+            var iMapped = aRows.filter(function (r) { return r.field_name; }).length;
+            MessageBox.confirm(aRows.length + " row(s) found in the file, " + iMapped + " with a Technical Field Name.\n\n" +
+                "The file replaces the saved API mappings" + (iSaved ? " (" + iSaved + " now)" : "") +
+                ": mappings not in the file are removed, rows without a Technical Field Name are skipped. " +
+                "The file is checked first: if any row has an error, nothing is saved. Continue?", {
+                title: TITLE, emphasizedAction: MessageBox.Action.OK,
+                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
+            });
+        },
+
+        upload: function (oModel, aRows) {
+            var oOp = oModel.bindContext("/UploadAPIMappings(...)");
+            oOp.setParameter("rows", aRows.map(function (r) {
+                return { field_name: r.field_name, segment: r.segment, api_property: r.api_property,
+                         value_type: r.value_type, active: r.active };
+            }));
+            return oOp.execute("$direct").then(function () {
+                var oRes = oOp.getBoundContext().getObject();
+                var aMap = aRows.map(function (r) { return r._sheetRow; });
+                (oRes.errors || []).forEach(function (e) { e.sheetRow = aMap[e.row - 1] || e.row; });
+                return oRes;
+            });
+        },
+
+        showResult: function (oRes) {
+            if (oRes.success) { MessageBox.success(oRes.message, { title: TITLE }); return; }
+            SectionFieldIO.showResult(oRes);
+        }
+    };
+
+    return APIMappingIO;
+});

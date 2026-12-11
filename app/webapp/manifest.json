@@ -125,6 +125,11 @@
                     "target": "fieldGroupDetail"
                 },
                 {
+                    "name": "apiMappings",
+                    "pattern": "apimappings",
+                    "target": "apiMappings"
+                },
+                {
                     "name": "valueTables",
                     "pattern": "referencedata",
                     "target": "valueTables"
@@ -265,6 +270,10 @@
                 "fieldGroupDetail": {
                     "viewName": "FieldGroupDetail",
                     "viewLevel": 2
+                },
+                "apiMappings": {
+                    "viewName": "APIMappings",
+                    "viewLevel": 1
                 },
                 "bpRoles": {
                     "viewName": "BPRoles",

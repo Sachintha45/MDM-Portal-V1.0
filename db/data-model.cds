@@ -319,6 +319,20 @@ entity BPRole : managed {
         dependencies        : Composition of many BPRoleDependency on dependencies.role = $self;
 }
 
+// S/4HANA API field mapping (Screen Setup > API Mappings): which API property a
+// portal field is sent to. field_name is the field's technical name, or
+// "<source table>.<name>" where the same name means something different per
+// table (KNVV.WAERS). segment names the API part (header, address, sales …);
+// api_property the property in it (for segment name: 1-4, kna1Tax: the tax
+// number digit 0-5, partnerLink: empty). Maintained by upload only.
+entity APIFieldMapping : managed {
+    key field_name   : String(80);
+        segment      : String(30)  not null;
+        api_property : String(80);
+        value_type   : String(10);            // empty = text, date, flag
+        active       : Boolean     not null default true;
+}
+
 entity BPRoleField : managed {
     key role            : Association to BPRole      not null;
     key field_field_id : String(40) not null;
