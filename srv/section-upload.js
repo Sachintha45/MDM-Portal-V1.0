@@ -356,33 +356,27 @@ const uploadSections = async (srv, req) => {
 /*
  * UploadRoleFields (BP Roles page) — sheet:
  *   BP Role ID | SAP Role Name | Description | BP Type | BP number required | Sequence no
- *   | Field ID | Field Sequence Number
- * One row per field of a role (the role columns repeated), or a row without Field ID
+ *   | Technical Field Name | Line Number | Line label | Position | Max Length
+ *   | Description field position (None/Beside) | Required
+ * One row per field of a role (the role columns repeated), or a row without a field
  * for a role on its own.
  *  - The role: by BP Role ID, else by SAP Role Name (technical name). An existing role
  *    is updated with the cells that are filled (empty = keep). An unknown one is
  *    created (SAP Role Name and Description required; Master Data Type Business
  *    Partner; BP Role ID kept when given, else generated).
- *  - BP number required: Yes / No (also Y, N, X, True, False, 1, 0).
- *  - Sequence no / Field Sequence Number: whole numbers greater than 0.
- *  - Field ID (or the field's Technical Name when unique): a new assignment is added
- *    as Optional (at the given Field Sequence Number, else at the end of the role);
- *    an existing one keeps its status and gets the given Field Sequence Number.
+ *  - BP number required / Required: Yes / No (also Y, N, X, True, False, 1, 0).
+ *  - Sequence no: whole number greater than 0.
+ *  - Technical Field Name (or the Field ID): a new assignment is added as Optional
+ *    (Required Yes: Required). For an existing one the filled cells are updated,
+ *    empty ones keep their value; Required No makes a Required field Optional.
+ *  - The screen layout cells (Line Number … Description field position) are checked
+ *    in role-layout.js; the field's sequence follows its line. Without a line it is
+ *    the old Field Sequence Number column when given, else the end of the role.
  * All rows are checked first; everything is saved in one transaction, through the
  * service (so the role screen's checks and the change history apply).
  */
-const yesNo = (s) => {
-    const t = text(s).toUpperCase();
-    if (!t) { return null; }
-    if (['YES', 'Y', 'X', 'TRUE', '1'].includes(t)) { return true; }
-    if (['NO', 'N', 'FALSE', '0'].includes(t)) { return false; }
-    return undefined;
-};
-const posInt = (s) => {
-    const t = text(s);
-    if (!t) { return null; }
-    return /^\d+$/.test(t) && parseInt(t, 10) > 0 ? parseInt(t, 10) : undefined;
-};
+const RL = require('./role-layout');
+const { yesNo, posInt } = RL;
 
 const uploadRoleFields = async (srv, req) => {
     const rows = req.data.rows || [];
@@ -390,11 +384,13 @@ const uploadRoleFields = async (srv, req) => {
 
     const aRoles = await SELECT.from('mdm.portal.BPRole').columns('role_id', 'technical_name', 'description',
         'sequence', 'bp_type', 'bp_number_required');
-    const aLinks = await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id', 'field_field_id', 'sequence');
-    const aFields = await SELECT.from('mdm.portal.FieldMaster').columns('field_id', 'technical_name');
+    const aLinks = await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id', 'field_field_id', 'sequence',
+        'field_status', ...RL.LAYOUT_COLS);
+    const aFields = await SELECT.from('mdm.portal.FieldMaster').columns(...RL.FIELD_COLS);
     const aMdt = await SELECT.from('mdm.portal.MasterDataType').columns('master_data_type_id', 'description');
     const oBp = aMdt.find(m => BP_ALIASES.includes(norm(m.master_data_type_id)) || BP_ALIASES.includes(norm(m.description)));
     const mFieldById = new Map(aFields.map(f => [f.field_id.toUpperCase(), f]));
+    const mField = new Map(aFields.map(f => [f.field_id, f]));
     const mLink = new Map(aLinks.map(l => [l.role_role_id + '|' + l.field_field_id, l]));
 
     const errors = [];
@@ -406,16 +402,20 @@ const uploadRoleFields = async (srv, req) => {
         const err = (m) => errors.push({ row: iRow, message: m });
         const o = { id: text(r.role_id), tech: text(r.sap_role_name), desc: text(r.description),
             bpType: text(r.bp_type), bpNo: yesNo(r.bp_number_required), seq: posInt(r.role_sequence),
-            field: text(r.field), fseq: posInt(r.field_sequence) };
-        if (!o.id && !o.tech && !o.desc && !o.bpType && o.bpNo === null && o.seq === null && !o.field && o.fseq === null) { return; }
+            field: text(r.field), fseq: posInt(r.field_sequence), req: yesNo(r.required) };
+        const bLayout = RL.LAYOUT_COLS.some(k => text(r[k]));
+        if (!o.id && !o.tech && !o.desc && !o.bpType && o.bpNo === null && o.seq === null && !o.field &&
+            o.fseq === null && o.req === null && !bLayout) { return; }
         if (!o.id && !o.tech) { return err('BP Role ID or SAP Role Name is required.'); }
         if (o.bpNo === undefined) { err(`BP number required "${text(r.bp_number_required)}" must be Yes or No.`); }
+        if (o.req === undefined) { err(`Required "${text(r.required)}" must be Yes or No.`); }
         if (o.seq === undefined) { err(`Sequence no "${text(r.role_sequence)}" must be a whole number greater than 0.`); }
         if (o.fseq === undefined) { err(`Field Sequence Number "${text(r.field_sequence)}" must be a whole number greater than 0.`); }
         if (o.tech.length > 10) { err(`SAP Role Name "${o.tech}" is longer than 10 characters.`); }
         if (o.id.length > 10) { err(`BP Role ID "${o.id}" is longer than 10 characters.`); }
         if (o.desc.length > 100) { err('Description is longer than 100 characters.'); }
         if (o.bpType.length > 40) { err('BP Type is longer than 40 characters.'); }
+        const L = RL.parseLayout(r, err);
 
         const oExist = (o.id && aRoles.find(x => x.role_id.toUpperCase() === o.id.toUpperCase()))
             || (!o.id && aRoles.find(x => text(x.technical_name).toUpperCase() === o.tech.toUpperCase())) || null;
@@ -435,8 +435,8 @@ const uploadRoleFields = async (srv, req) => {
             if (s.bpNo === null) { s.bpNo = o.bpNo; }
             if (s.seq === null) { s.seq = o.seq; }
         }
-        if (o.field) { s.fields.push({ value: o.field, seq: o.fseq, row: iRow }); }
-        else if (o.fseq) { err('Field Sequence Number is given but Field ID is empty.'); }
+        if (o.field) { s.fields.push({ value: o.field, seq: o.fseq, req: o.req, layout: L, row: iRow }); }
+        else if (o.fseq || o.req !== null || bLayout) { err('Field layout values are given but Technical Field Name is empty.'); }
     });
 
     // ── 2. role checks ──────────────────────────────────────────────────
@@ -455,7 +455,7 @@ const uploadRoleFields = async (srv, req) => {
             }
             if (!oBp) { err('No Business Partner master data type is maintained; a new BP role cannot be created.'); }
         }
-        // fields of the role
+        // fields of the role: a field once per role
         const mSeen = new Map();
         s.fields.forEach(f => {
             const ferr = (m) => errors.push({ row: f.row, message: m });
@@ -463,25 +463,41 @@ const uploadRoleFields = async (srv, req) => {
             if (!oF) {
                 const aT = aFields.filter(x => text(x.technical_name).toUpperCase() === f.value.toUpperCase());
                 if (aT.length === 1) { oF = aT[0]; }
-                else if (aT.length > 1) { return ferr(`Field "${f.value}" fits ${aT.length} fields (${aT.map(x => x.field_id).join(', ')}); use the Field ID.`); }
-                else { return ferr(`Field "${f.value}" does not exist (Field ID).`); }
+                else if (aT.length > 1) { return ferr(`Technical Field Name "${f.value}" fits ${aT.length} fields (${aT.map(x => x.field_id).join(', ')}); use the Field ID.`); }
+                else { return ferr(`Field "${f.value}" does not exist (Technical Field Name).`); }
             }
             const oPrev = mSeen.get(oF.field_id);
-            if (oPrev) {
-                if (f.seq && oPrev.seq && f.seq !== oPrev.seq) { ferr(`Field ${oF.field_id} is also in row ${oPrev.row} of this role with another Field Sequence Number.`); }
-                if (!oPrev.seq) { oPrev.seq = f.seq; }
-                return;
-            }
+            if (oPrev) { return ferr(`Field ${oF.technical_name || oF.field_id} is also in row ${oPrev.row} for this role; put it in one row only.`); }
             f.fieldId = oF.field_id;
             mSeen.set(oF.field_id, f);
         });
         s.fields = [...mSeen.values()];
+
+        // the role's complete layout after the upload (file cells over the stored ones)
+        const sRoleId = s.existing ? s.existing.role_id : null;
+        const aItems = [];
+        const oInFile = new Set(s.fields.map(f => f.fieldId));
+        if (sRoleId) {
+            aLinks.filter(l => l.role_role_id === sRoleId && !oInFile.has(l.field_field_id))
+                .forEach(l => aItems.push({ fieldId: l.field_field_id, layout: RL.layoutOf(l), row: null }));
+        }
+        s.fields.forEach(f => {
+            const l = sRoleId && mLink.get(sRoleId + '|' + f.fieldId);
+            const B = l ? RL.layoutOf(l) : { line: null, pos: null, label: null, maxLen: null, desc: 'NONE' };
+            const F = f.layout;
+            // a new line without a Position: the next free position on it (checkRoleLayout)
+            const bNewLine = F.line && F.line !== B.line;
+            f.final = { line: F.line || B.line, pos: F.pos || (bNewLine ? null : B.pos), label: F.label || B.label,
+                maxLen: F.maxLen || B.maxLen, desc: F.desc || B.desc };
+            aItems.push({ fieldId: f.fieldId, layout: f.final, row: f.row });
+        });
+        RL.checkRoleLayout(aItems, mField, (iRow, m) => errors.push({ row: iRow, message: m }));
     });
-    if (errors.length) { return rejected(errors, { rolesCreated: 0, rolesUpdated: 0, assigned: 0, resequenced: 0, unchanged: 0 }); }
+    if (errors.length) { return rejected(errors, { rolesCreated: 0, rolesUpdated: 0, assigned: 0, fieldsUpdated: 0, unchanged: 0 }); }
 
     // ── 3. save (one transaction: all or nothing) ───────────────────────
     const { BPRoles, BPRoleFields } = srv.entities;
-    let rolesCreated = 0, rolesUpdated = 0, assigned = 0, resequenced = 0, unchanged = 0;
+    let rolesCreated = 0, rolesUpdated = 0, assigned = 0, fieldsUpdated = 0, unchanged = 0;
     let iMaxRoleSeq = aRoles.reduce((n, x) => Math.max(n, x.sequence || 0), 0);
     const mMaxSeq = {};
     aLinks.forEach(l => { mMaxSeq[l.role_role_id] = Math.max(mMaxSeq[l.role_role_id] || 0, l.sequence || 0); });
@@ -517,19 +533,25 @@ const uploadRoleFields = async (srv, req) => {
 
             for (const f of s.fields) {
                 const oLink = mLink.get(s.roleId + '|' + f.fieldId);
+                const set = RL.layoutCols(f.final);
+                const iSeq = RL.seqOfLayout(f.final) || f.seq;
                 try {
                     if (oLink) {
-                        if (f.seq && f.seq !== oLink.sequence) {
-                            await srv.run(UPDATE(BPRoleFields, { role_role_id: s.roleId, field_field_id: f.fieldId }).with({ sequence: f.seq }));
-                            resequenced++;
-                        } else { unchanged++; }
+                        if (iSeq) { set.sequence = iSeq; }
+                        if (f.req === true) { set.field_status = 'REQUIRED'; }
+                        else if (f.req === false && oLink.field_status === 'REQUIRED') { set.field_status = 'OPTIONAL'; }
+                        const bSame = Object.keys(set).every(k => (oLink[k] === undefined ? null : oLink[k]) === set[k] ||
+                            (k === 'desc_display' && !oLink[k] && set[k] === 'NONE'));
+                        if (bSame) { unchanged++; continue; }
+                        await srv.run(UPDATE(BPRoleFields, { role_role_id: s.roleId, field_field_id: f.fieldId }).with(set));
+                        fieldsUpdated++;
                     } else {
-                        const iSeq = f.seq || ((mMaxSeq[s.roleId] || 0) + 10);
-                        mMaxSeq[s.roleId] = Math.max(mMaxSeq[s.roleId] || 0, iSeq);
-                        await srv.run(INSERT.into(BPRoleFields).entries({
+                        set.sequence = iSeq || ((mMaxSeq[s.roleId] || 0) + 10);
+                        mMaxSeq[s.roleId] = Math.max(mMaxSeq[s.roleId] || 0, set.sequence);
+                        await srv.run(INSERT.into(BPRoleFields).entries(Object.assign(set, {
                             role_role_id: s.roleId, field_field_id: f.fieldId,
-                            field_status: 'OPTIONAL', sequence: iSeq, read_only: false
-                        }));
+                            field_status: f.req ? 'REQUIRED' : 'OPTIONAL', read_only: false
+                        })));
                         assigned++;
                     }
                 } catch (e) { e.message = `Row ${f.row} (field ${f.fieldId}, BP role ${s.roleId}): ${e.message}`; throw e; }
@@ -538,9 +560,9 @@ const uploadRoleFields = async (srv, req) => {
     } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
 
     const sMsg = `BP roles: ${rolesCreated} created, ${rolesUpdated} updated. Fields: ${assigned} assigned, ` +
-        `${resequenced} re-sequenced, ${unchanged} unchanged.`;
+        `${fieldsUpdated} updated, ${unchanged} unchanged.`;
     console.log(`[UploadRoleFields] ${sMsg}`);
-    return { success: true, message: sMsg, rolesCreated, rolesUpdated, assigned, resequenced, unchanged, errors: [] };
+    return { success: true, message: sMsg, rolesCreated, rolesUpdated, assigned, fieldsUpdated, unchanged, errors: [] };
 };
 
 module.exports = (srv) => {
@@ -579,4 +601,5 @@ module.exports = (srv) => {
     });
 
     srv.on('UploadRoleFields', (req) => uploadRoleFields(srv, req));
+    srv.on('SaveRoleFieldLayout', (req) => RL.saveRoleFieldLayout(srv, req));
 };

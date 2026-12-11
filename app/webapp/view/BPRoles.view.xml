@@ -47,14 +47,14 @@
                                             tooltip="The checked roles (all roles in the list if none is checked) with their fields, one row per field, in the upload layout"
                                             press=".onDownloadAssignments"/>
                                     <MenuItem text="Download Template (Role Field Assignment)" icon="sap-icon://document"
-                                            tooltip="Empty upload file: BP Role ID, SAP Role Name, Description, BP Type, BP number required, Sequence no, Field ID, Field Sequence Number — with a list of the BP roles"
+                                            tooltip="Empty upload file: BP Role ID, SAP Role Name, Description, BP Type, BP number required, Sequence no, Technical Field Name, Line Number, Line label, Position, Max Length, Description field position, Required — with a list of the BP roles"
                                             press=".onDownloadTemplate"/>
                                 </Menu>
                             </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </MenuButton>
                         <Button id="uploadAssignBtn" class="mdmUploadBtn" text="Upload Field Assignment" icon="sap-icon://upload"
-                                tooltip="Create / update BP roles and add their fields from an Excel file (BP Role ID, SAP Role Name, Description, BP Type, BP number required, Sequence no, Field ID, Field Sequence Number)"
+                                tooltip="Create / update BP roles and add their fields from an Excel file (BP Role ID, SAP Role Name, Description, BP Type, BP number required, Sequence no, Technical Field Name, Line Number, Line label, Position, Max Length, Description field position, Required)"
                                 press=".onUploadPress">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>

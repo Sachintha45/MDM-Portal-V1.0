@@ -57,6 +57,8 @@ type MasterDataObjectClass  : String(20) @assert.range enum { BP; MATERIAL; };
 type DisplayType            : String(20) @assert.range enum { INPUT; DROPDOWN; SEARCH_HELP; CHECKBOX; DATEPICKER; };
 type DataType               : String(20) @assert.range enum { STRING; INTEGER; DECIMAL; DATE; BOOLEAN; };
 type FieldStatus            : String(10) @assert.range enum { REQUIRED; OPTIONAL; SUPPRESS; };
+// search help fields on the BP screens: the value description shown beside the input or not
+type DescDisplay            : String(10) @assert.range enum { NONE; BESIDE; };
 type ActiveStatus           : String(10) @assert.range enum { ACTIVE; INACTIVE; };
 type TriggerOn              : String(10) @assert.range enum { FIELD; SAVE; };
 type ValidationMode         : String(10) @assert.range enum { RULE; SAP; };
@@ -341,6 +343,14 @@ entity BPRoleField : managed {
         sequence        : Integer     not null;
         default_value   : String(200);
         read_only       : Boolean     not null default false;
+        // Screen layout of the field on this role's BP screen, within its section
+        // (role field assignment upload / Field Assignment tab). Fields with the
+        // same line number share one row; empty = a row of its own, by sequence.
+        line_number     : Integer;
+        line_position   : Integer;               // order on the line: 1, 2 …
+        line_label      : String(100);           // label of the line; empty = the field labels joined with " / "
+        max_length      : Integer;               // input length on this screen, <= the field's Max Length
+        desc_display    : DescDisplay default 'NONE';   // fields with a search help: description beside the input
 }
 
 entity BPRolePrereqField : managed {
