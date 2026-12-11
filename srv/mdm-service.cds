@@ -307,6 +307,30 @@ service MDMPortalService {
         errors    : array of { row : Integer; message : String; };
     };
 
+    // Sections upload: creates / updates sections. One row per section, or one
+    // row per field of a section: Section ID (existing ID = update; empty or a
+    // key of your own = new, ID generated), Master Data Type, Label, Parent
+    // Section (Section ID, label, or a key from the file) and Field ID
+    // (optional: the field is put into that section). With any error nothing
+    // is saved.
+    action UploadSections(
+        rows : array of {
+            section_id       : String(100);
+            master_data_type : String(100);
+            label            : String(100);
+            parent_section   : String(100);
+            field            : String(100);
+        }
+    ) returns {
+        success   : Boolean;
+        message   : String;
+        created   : Integer;
+        updated   : Integer;
+        unchanged : Integer;
+        assigned  : Integer;
+        errors    : array of { row : Integer; message : String; };
+    };
+
     // BP Roles upload: assigns fields to BP roles. Same sheet as the Sections
     // upload plus Role (the role's Technical Name).
     // A field may be in several roles (one row per role). The section columns are
