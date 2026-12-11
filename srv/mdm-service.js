@@ -620,45 +620,97 @@ class MDMPortalService extends cds.ApplicationService {
         //  HELPER FUNCTIONS
         // =====================================================================
 
-        // Evaluates one ReleaseStrategyValue condition row against one of
-        // the CR's actual submitted values for that characteristic's field.
-        // sDataType comes from StrategyCharacteristic.data_type (STRING or
-        // INTEGER) so BETWEEN compares numerically when appropriate rather
-        // than lexicographically (e.g. "9" vs "10").
-        this._evaluateStrategyCondition = function (oCondition, sCrValue, sDataType) {
-            const bNumeric = sDataType === 'INTEGER';
-            const norm = (v) => bNumeric ? Number(v) : String(v);
+        // Reduces one ReleaseStrategyValue condition row to the check it
+        // actually configures, or null when it configures nothing:
+        //   { mode: 'EXACT', value }    — a single value: exact match
+        //   { mode: 'RANGE', from, to } — both bounds: value must lie within
+        //   { mode: 'NE', value } / { mode: 'IN', values }
+        //   { mode: 'INVALID' }         — unknown operator: never met
+        //   null                        — no value configured (empty
+        //                                 value_from/value_to, or ANY):
+        //                                 the row is ignored, it is NOT
+        //                                 counted as a met condition.
+        // A BETWEEN row with only one bound, or with From = To, is a single
+        // value and is matched exactly.
+        this._configuredCondition = function (oCondition) {
+            const trim = (v) => (v === null || v === undefined) ? '' : String(v).trim();
+            const sFrom = trim(oCondition.value_from);
+            const sTo = trim(oCondition.value_to);
 
-            const sVal = norm(sCrValue);
-            const sFrom = norm(oCondition.value_from);
-            const sTo = norm(oCondition.value_to);
+            if (!sFrom && !sTo) { return null; }
 
             switch (oCondition.operator) {
-                case 'EQ': return sVal === sFrom;
-                case 'NE': return sVal !== sFrom;
-                case 'BETWEEN': return sVal >= sFrom && sVal <= sTo;
-                // IN has no dedicated list column in the schema — treat
-                // value_from as a comma-separated list as a reasonable
-                // interpretation until confirmed otherwise.
-                case 'IN': return String(oCondition.value_from || '')
-                    .split(',').map(s => s.trim()).includes(String(sCrValue));
-                // ANY = "don't care" — always met (determineReleaseStrategy
-                // also lets it pass when the request has no value for the field).
-                case 'ANY': return true;
-                default: return false;
+                case 'EQ':
+                    return sFrom ? { mode: 'EXACT', value: sFrom } : null;
+                case 'BETWEEN':
+                    if (sFrom && sTo && sFrom !== sTo) { return { mode: 'RANGE', from: sFrom, to: sTo }; }
+                    return { mode: 'EXACT', value: sFrom || sTo };
+                case 'NE':
+                    return sFrom ? { mode: 'NE', value: sFrom } : null;
+                // IN has no dedicated list column in the schema — value_from
+                // holds a comma-separated list.
+                case 'IN': {
+                    const aValues = sFrom.split(',').map(s => s.trim()).filter(Boolean);
+                    return aValues.length ? { mode: 'IN', values: aValues } : null;
+                }
+                // ANY = "don't care": configures no value, so it is ignored
+                case 'ANY':
+                    return null;
+                default:
+                    return { mode: 'INVALID' };
+            }
+        };
+
+        // Checks one of the CR's submitted values against one configured
+        // condition (from _configuredCondition). Values are compared trimmed.
+        // EXACT is a case-sensitive text match; for an INTEGER characteristic
+        // numbers are compared as numbers ("010" = "10"). RANGE compares
+        // numerically when the value and both bounds are numbers (so "900"
+        // lies between "100" and "1000"), otherwise as text; reversed bounds
+        // are accepted. An empty CR value never meets a condition.
+        this._evaluateStrategyCondition = function (oCheck, sCrValue, sDataType) {
+            const sVal = (sCrValue === null || sCrValue === undefined) ? '' : String(sCrValue).trim();
+            if (!sVal) { return false; }
+
+            const bInteger = sDataType === 'INTEGER';
+            const isNum = (s) => /^-?\d+(\.\d+)?$/.test(s);
+            const equals = (a, b) => (bInteger && isNum(a) && isNum(b)) ? Number(a) === Number(b) : a === b;
+
+            switch (oCheck.mode) {
+                case 'EXACT':
+                    return equals(sVal, oCheck.value);
+                case 'RANGE': {
+                    if (isNum(sVal) && isNum(oCheck.from) && isNum(oCheck.to)) {
+                        const n = Number(sVal);
+                        const nLow = Math.min(Number(oCheck.from), Number(oCheck.to));
+                        const nHigh = Math.max(Number(oCheck.from), Number(oCheck.to));
+                        return n >= nLow && n <= nHigh;
+                    }
+                    if (bInteger) { return false; } // INTEGER field with a non-numeric value
+                    const sLow = oCheck.from <= oCheck.to ? oCheck.from : oCheck.to;
+                    const sHigh = oCheck.from <= oCheck.to ? oCheck.to : oCheck.from;
+                    return sVal >= sLow && sVal <= sHigh;
+                }
+                case 'NE':
+                    return !equals(sVal, oCheck.value);
+                case 'IN':
+                    return oCheck.values.some((s) => equals(sVal, s));
+                default:
+                    return false;
             }
         };
 
         // Determines the release strategy (approval flow) for a submitted
         // request by matching its field values against each active
-        // strategy's ReleaseStrategyValue conditions. ALL condition rows of a
-        // strategy must be met (AND) — every row is checked on its own, also
-        // when several rows use the same characteristic; one row that does
-        // not match disqualifies the strategy. (Several allowed values for one
-        // field are configured as ONE row with operator IN.) Strategies are
-        // tried in priority order (lowest first); the first one whose
-        // conditions are all met wins. A strategy with NO condition rows at
-        // all (the "Fallback" pattern) matches unconditionally.
+        // strategy's ReleaseStrategyValue conditions. Only condition rows
+        // that configure a value count (see _configuredCondition); empty /
+        // unconfigured rows are ignored and never count as met. ALL
+        // configured rows of a strategy must be met (AND) — one row that
+        // does not match disqualifies the strategy, there is no partial
+        // match. A strategy whose rows are ALL unconfigured is not selected.
+        // Strategies are tried in priority order (lowest first); the first
+        // one whose conditions are all met wins. A strategy with NO condition
+        // rows at all (the "Fallback" pattern) matches unconditionally.
         this.determineReleaseStrategy = async function (
             masterDataTypeId,
             scenarioCode,
@@ -707,12 +759,25 @@ class MDMPortalService extends cds.ApplicationService {
                     continue;
                 }
 
-                // AND over every condition row: the strategy applies only when
-                // each single row is met. (This used to group the rows by
-                // characteristic and accept a group when ANY of its rows
-                // matched — i.e. OR between rows of the same characteristic.)
+                // Only rows that actually configure a value take part; empty
+                // rows (no value_from/value_to, or ANY) are ignored.
+                const aConfigured = aConditions
+                    .map((oCond) => ({ oCond, oCheck: this._configuredCondition(oCond) }))
+                    .filter((o) => o.oCheck);
+
+                if (!aConfigured.length) {
+                    // Condition rows exist but none has a value: nothing was
+                    // really configured. Not a fallback (that has no rows at
+                    // all) and not a match — skip this strategy.
+                    console.warn(`[workflow] Release strategy ${oStrategy.strategy_id} has condition rows ` +
+                        `but none with a configured value — skipped.`);
+                    continue;
+                }
+
+                // AND over every configured row: the strategy applies only
+                // when each single row is met.
                 let bStrategyMatches = true;
-                for (const oCond of aConditions) {
+                for (const { oCond, oCheck } of aConfigured) {
                     const sCharacteristicId = oCond.characteristic_characteristic_id;
                     if (!(sCharacteristicId in oCharCache)) {
                         oCharCache[sCharacteristicId] = await SELECT.one.from('mdm.portal.StrategyCharacteristic')
@@ -724,15 +789,12 @@ class MDMPortalService extends cds.ApplicationService {
                     // rather than silently skipping it.
                     if (!oChar) { bStrategyMatches = false; break; }
 
-                    // ANY = "don't care": met whatever the request has, also when
-                    // the field is empty
-                    if (oCond.operator === 'ANY') { continue; }
-
                     // the request's value(s) for this field; a field with several
-                    // values (e.g. two sales orgs) meets the row when one of them does
+                    // values (e.g. two sales orgs) meets the row when one of them
+                    // does. A field the request left empty never meets it.
                     const aCrValues = Array.from(oCrValuesByField[oChar.field_field_id] || []);
                     const bRowMet = aCrValues.some((sCrVal) =>
-                        this._evaluateStrategyCondition(oCond, sCrVal, oChar.data_type));
+                        this._evaluateStrategyCondition(oCheck, sCrVal, oChar.data_type));
 
                     if (!bRowMet) {
                         bStrategyMatches = false;
