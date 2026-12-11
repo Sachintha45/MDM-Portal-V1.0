@@ -311,6 +311,9 @@ entity BPRole : managed {
         initial_bp_required : Boolean     not null default false;
         sequence            : Integer     not null;
         active              : Boolean     not null default true;
+        // set by the BP role field assignment upload; use to be defined
+        bp_type             : String(40);
+        bp_number_required  : Boolean     default false;
         fields              : Composition of many BPRoleField on fields.role = $self;
         prereq_fields       : Composition of many BPRolePrereqField on prereq_fields.role = $self;
         dependencies        : Composition of many BPRoleDependency on dependencies.role = $self;

@@ -331,27 +331,33 @@ service MDMPortalService {
         errors    : array of { row : Integer; message : String; };
     };
 
-    // BP Roles upload: assigns fields to BP roles. Same sheet as the Sections
-    // upload plus Role (the role's Technical Name).
-    // A field may be in several roles (one row per role). The section columns are
-    // for reference only: a field's section is never changed here. Only adds
-    // assignments; existing ones are kept. With any error nothing is saved.
+    // BP Roles upload: BP roles and their fields. One row per role field (the role
+    // columns repeated), or one row per role without a Field ID: BP Role ID, SAP
+    // Role Name, Description, BP Type, BP number required, Sequence no (the role),
+    // Field ID, Field Sequence Number (the assignment). An existing role is
+    // updated (empty cells keep their value), an unknown one is created. New
+    // assignments are added as Optional; existing ones keep their status (their
+    // sequence is updated when given). With any error nothing is saved.
     action UploadRoleFields(
         rows : array of {
-            master_data_type : String(100);
-            parent_section   : String(100);
-            sub_section      : String(100);
-            field            : String(100);
-            role             : String(100);
+            role_id            : String(100);
+            sap_role_name      : String(100);
+            description        : String(100);
+            bp_type            : String(100);
+            bp_number_required : String(20);
+            role_sequence      : String(20);
+            field              : String(100);
+            field_sequence     : String(20);
         }
     ) returns {
-        success    : Boolean;
-        message    : String;
-        assigned   : Integer;
-        unchanged  : Integer;
-        sectioned  : Integer;
-        skipped    : Integer;
-        errors     : array of { row : Integer; message : String; };
+        success      : Boolean;
+        message      : String;
+        rolesCreated : Integer;
+        rolesUpdated : Integer;
+        assigned     : Integer;
+        resequenced  : Integer;
+        unchanged    : Integer;
+        errors       : array of { row : Integer; message : String; };
     };
 
     entity ValidationRules as projection on portal.ValidationRule;

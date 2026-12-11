@@ -44,17 +44,17 @@
                                     <MenuItem text="Download Data" icon="sap-icon://excel-attachment"
                                             tooltip="The roles in the list, one row per role" press=".onExport"/>
                                     <MenuItem text="Download Data with Field Assignments" icon="sap-icon://excel-attachment"
-                                            tooltip="The checked roles (all roles in the list if none is checked) with their fields, one row per field and role, in the upload layout"
+                                            tooltip="The checked roles (all roles in the list if none is checked) with their fields, one row per field, in the upload layout"
                                             press=".onDownloadAssignments"/>
                                     <MenuItem text="Download Template (Role Field Assignment)" icon="sap-icon://document"
-                                            tooltip="Empty upload file: Master Data Type, Parent Section, Sub Section, Field Name, Role — with a list of the roles and sections"
+                                            tooltip="Empty upload file: BP Role ID, SAP Role Name, Description, BP Type, BP number required, Sequence no, Field ID, Field Sequence Number — with a list of the BP roles"
                                             press=".onDownloadTemplate"/>
                                 </Menu>
                             </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </MenuButton>
                         <Button id="uploadAssignBtn" class="mdmUploadBtn" text="Upload Field Assignment" icon="sap-icon://upload"
-                                tooltip="Add fields to BP roles from an Excel file (Master Data Type, Parent Section, Sub Section, Field Name, Role)"
+                                tooltip="Create / update BP roles and add their fields from an Excel file (BP Role ID, SAP Role Name, Description, BP Type, BP number required, Sequence no, Field ID, Field Sequence Number)"
                                 press=".onUploadPress">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
