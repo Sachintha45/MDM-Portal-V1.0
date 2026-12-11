@@ -7,7 +7,8 @@
           xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.FieldGroups"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <f:DynamicPage
         id="fieldGroupsPage"
@@ -22,7 +23,11 @@
 
                 <f:heading>
                     <VBox>
-                        <Title text="Section - Maintain Section" level="H2" wrapping="false"/>
+                        <HBox alignItems="Center">
+                            <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                    press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                            <Title text="Section - Maintain Section" level="H2" wrapping="false"/>
+                        </HBox>
                         <!-- <HBox class="sapUiTinyMarginTop">
                             <ObjectStatus id="countMain" text="{ui>/mainCount} main"
                                           state="Information" class="sapUiTinyMarginEnd"/>
@@ -33,7 +38,11 @@
                 </f:heading>
 
                 <f:snappedHeading>
-                    <Title text="Section" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Section" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
 
                 <f:actions>
@@ -198,22 +207,17 @@
                     </columns>
 
                     <items>
+                        <!-- every section on the same level; parent sections in dark blue, child sections in black
+                             (data-mdm-section on the row, styled in Consistency.css) -->
                         <ColumnListItem type="Active" press=".onRowPress">
+                            <customData>
+                                <core:CustomData key="mdm-section" value="{tree>kind}" writeToDom="true"/>
+                            </customData>
                             <cells>
 
-                                <!-- tree: indent, expand / collapse arrow (main groups with sub groups), section id -->
-                                <HBox alignItems="Center" wrap="NoWrap">
-                                    <HBox width="{tree>indent}"/>
-                                    <core:Icon src="{= ${tree>expanded} ? 'sap-icon://navigation-down-arrow' : 'sap-icon://navigation-right-arrow'}"
-                                               visible="{tree>hasChildren}"
-                                               tooltip="{= ${tree>expanded} ? 'Collapse' : 'Expand'}"
-                                               useIconTooltip="false"
-                                               class="mdmTreeToggle sapUiTinyMarginEnd"
-                                               press=".onToggle"/>
-                                    <Link text="{tree>id}" press=".onGroupLinkPress" wrapping="false"/>
-                                </HBox>
+                                <Link text="{tree>id}" press=".onGroupLinkPress" wrapping="false" class="mdmSectionId"/>
 
-                                <Text text="{tree>desc}" wrapping="false" maxLines="1"/>
+                                <Text text="{tree>desc}" wrapping="false" maxLines="1" class="mdmSectionLabel"/>
 
                                 <Text text="{tree>mdtText}" wrapping="false"/>
 

@@ -146,10 +146,6 @@ sap.ui.define([
             });
         },
 
-        onCreateBP: function () {
-            this.getOwnerComponent().getRouter().navTo("createBP");
-        },
-
         onDeleteRow: function (oEvent) {
             // Stop the row press from firing too
             oEvent.stopPropagation ? oEvent.stopPropagation() : null;

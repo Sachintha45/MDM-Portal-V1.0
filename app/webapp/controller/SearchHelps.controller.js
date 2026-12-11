@@ -62,6 +62,7 @@ sap.ui.define([
                 columns: [
                     { id: "colDescription", label: "Description" },
                     { id: "colValueTable",  label: "Reference Data Table" },
+                    { id: "colBackendTable", label: "SAP Backend Table" },
                     { id: "colMax",         label: "Max Results", defaultHidden: true },
                     { id: "colActive",      label: "Status" }
                 ]
@@ -112,7 +113,8 @@ sap.ui.define([
                 a.push(new Filter({
                     filters: [
                         new Filter({ path: "search_help_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
-                        new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
+                        new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "backend_table", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ], and: false
                 }));
             }

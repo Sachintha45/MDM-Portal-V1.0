@@ -17,12 +17,13 @@ sap.ui.define([
     "use strict";
 
     /**
-     * Section list as a tree: main groups on the page, their sub groups underneath when the
-     * main group is expanded. All groups are read once (they are few), filtered and arranged
-     * here, and the table shows a flat "rows" list built from that tree.
-     * Paging is by main group: a page shows N main groups together with their expanded sub groups.
+     * Section list: every section on the same level (no expand / collapse, no indentation).
+     * Each parent section is followed by its child sections; the colour tells them apart
+     * (parent dark blue, child black — row attribute data-mdm-section, see Consistency.css).
+     * All groups are read once (they are few), filtered and arranged here, and the table
+     * shows a flat "rows" list. Paging is by parent section: a page shows N parent sections
+     * together with their child sections.
      */
-    var INDENT = 1.25;  // rem per tree level (= the width of the expand arrow)
 
     return Controller.extend("mdm.portal.controller.FieldGroups", {
 
@@ -39,7 +40,6 @@ sap.ui.define([
 
             this._aAll      = [];     // every group read from the server (plain rows)
             this._mCtx      = {};     // group_id -> OData context (for activate / delete)
-            this._oExpanded = {};     // group_id -> true / false (what the user chose)
             this._oSel      = {};     // group_id -> true (checked rows, kept while the table is rebuilt)
             this._iPage     = 1;
             this._iSize     = 10;
@@ -199,11 +199,10 @@ sap.ui.define([
             return Math.max(1, Math.ceil((this._aRoots ? this._aRoots.length : 0) / this._iSize));
         },
 
-        _row: function (g, iLevel, iSubs, bOpen) {
+        _row: function (g) {
             return {
-                id: g.id, tech: g.tech, desc: g.desc, level: iLevel,
-                hasChildren: iSubs > 0, expanded: bOpen,
-                indent: ((iSubs > 0 ? iLevel : iLevel + 1) * INDENT) + "rem",
+                id: g.id, tech: g.tech, desc: g.desc,
+                kind: g.parent ? "child" : "parent",     // colour of the row (data-mdm-section)
                 mdtText: (this._oMdtText && this._oMdtText[g.mdt]) || g.mdt || "\u2014",   // an id that is not in the Master Data Types shows as it is
                 typeText: g.parent ? "Child Section" : "Parent Section",
                 parentText: g.parent || "\u2014",
@@ -223,29 +222,14 @@ sap.ui.define([
 
             var aRows = [];
             oT.aRoots.slice((this._iPage - 1) * this._iSize, this._iPage * this._iSize).forEach(function (r) {
-                var v = this._oExpanded[r.main.id];
-                var bOpen = r.subs.length > 0 && (v === undefined ? oT.bFiltering : v);
-                aRows.push(this._row(r.main, 0, r.subs.length, bOpen));
-                if (bOpen) { r.subs.forEach(function (g) { aRows.push(this._row(g, 1, 0, false)); }, this); }
+                aRows.push(this._row(r.main));
+                r.subs.forEach(function (g) { aRows.push(this._row(g)); }, this);
             }, this);
 
             this.getView().getModel("tree").setProperty("/rows", aRows);
             this.byId("tableTitle").setText("Section (" + oT.iCount + ")");
             this._pb.setState({ page: this._iPage, pages: iPages, size: this._iSize, total: oT.aRoots.length });
             this._restoreSelection();
-        },
-
-        // ── Expand / collapse ────────────────────────────────────────
-        _toggle: function (sId) {
-            var oRow = this.getView().getModel("tree").getProperty("/rows").filter(function (r) { return r.id === sId; })[0];
-            if (!oRow || !oRow.hasChildren) { return; }
-            this._oExpanded[sId] = !oRow.expanded;
-            this._render();
-        },
-
-        onToggle: function (oEvent) {
-            var oRow = oEvent.getSource().getBindingContext("tree").getObject();
-            this._toggle(oRow.id);
         },
 
         // ── Load Master Data Types (filter items + column text) ──────
@@ -428,12 +412,9 @@ sap.ui.define([
             this._open(oEvent.getSource().getBindingContext("tree").getProperty("id"));
         },
 
-        // a main group with sub groups expands / collapses on click; every other row opens the section
+        // a click on any row (parent or child) opens the section
         onRowPress: function (oEvent) {
-            var oSrc = oEvent.getParameter("srcControl");
-            if (oSrc && oSrc.hasStyleClass && oSrc.hasStyleClass("mdmTreeToggle")) { return; }   // the arrow handles itself
-            var oRow = oEvent.getSource().getBindingContext("tree").getObject();
-            if (oRow.hasChildren) { this._toggle(oRow.id); } else { this._open(oRow.id); }
+            this._open(oEvent.getSource().getBindingContext("tree").getProperty("id"));
         },
 
         onAdd: function () {

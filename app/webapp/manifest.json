@@ -205,32 +205,32 @@
                     "target": "approvalDetail"
                 },
                 {
-                    "pattern": "releasecriteria",
+                    "pattern": "approvalconditions",
                     "name": "releaseCriteria",
                     "target": "releaseCriteria"
                 },
                 {
-                    "pattern": "releasecriteria/{criteriaId}/{appliesTo}",
+                    "pattern": "approvalconditions/{criteriaId}/{appliesTo}",
                     "name": "releaseCriteriaDetail",
                     "target": "releaseCriteriaDetail"
                 },
                 {
-                    "pattern": "releasecodes",
+                    "pattern": "approvallevels",
                     "name": "releaseCodes",
                     "target": "releaseCodes"
                 },
                 {
-                    "pattern": "releasestrategies",
+                    "pattern": "approvalflows",
                     "name": "releaseStrategies",
                     "target": "releaseStrategies"
                 },
                 {
-                    "pattern": "releasestrategies/{strategyId}/{appliesTo}",
+                    "pattern": "approvalflows/{strategyId}/{appliesTo}",
                     "name": "releaseStrategyDetail",
                     "target": "releaseStrategyDetail"
                 },
                 {
-                    "pattern": "releasecodes/{codeId}",
+                    "pattern": "approvallevels/{codeId}",
                     "name": "releaseCodeDetail",
                     "target": "releaseCodeDetail"
                 },

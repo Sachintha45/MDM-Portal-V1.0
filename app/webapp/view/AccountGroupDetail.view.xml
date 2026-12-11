@@ -69,19 +69,18 @@
                                       
                                     </VBox>
                                     <VBox>
-                                        <Label text="Number Range" labelFor="selNumberRange"/>
-                                        <Select id="selNumberRange" width="100%" change=".onFieldChange" enabled="{view>/editMode}">
-                                            <core:Item key="INTERNAL" text="Internal — 1–999999"/>
-                                            <core:Item key="EXTERNAL" text="External — A–Z"/>
-                                        </Select>
+                                        <!-- Internal / External number assignment flag (stored in assignment_mode) -->
+                                        <Label text="Number Assignment" labelFor="selNumberRange"/>
+                                        <SegmentedButton id="selNumberRange" selectedKey="INTERNAL"
+                                                         selectionChange=".onFieldChange" enabled="{view>/editMode}">
+                                            <items>
+                                                <SegmentedButtonItem key="INTERNAL" text="Internal"/>
+                                                <SegmentedButtonItem key="EXTERNAL" text="External"/>
+                                            </items>
+                                        </SegmentedButton>
                                         
                                     </VBox>
-                                </l:content>
-                            </l:Grid>
-
-                            <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
-                                <l:content>
-                                    <VBox>
+                                     <VBox>
                                         <Label text="Active" labelFor="swActive"/>
                                         <Switch id="swActive" state="{active}"
                                                 customTextOn="Yes" customTextOff="No"
@@ -89,6 +88,7 @@
                                     </VBox>
                                 </l:content>
                             </l:Grid>
+
 
                            
                         </content></Panel>

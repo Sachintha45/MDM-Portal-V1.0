@@ -7,7 +7,8 @@
     xmlns:l="sap.ui.layout"
     xmlns:u="sap.ui.unified"
     controllerName="mdm.portal.controller.ValueTables"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <f:DynamicPage
         id="valueTablesPage"
@@ -19,10 +20,18 @@
         <f:title>
             <f:DynamicPageTitle>
                 <f:heading>
-                    <Title text="Reference Data - Maintain Reference Data" level="H2" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Reference Data - Maintain Reference Data" level="H2" wrapping="false"/>
+                    </HBox>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="Reference Data" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Reference Data" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">

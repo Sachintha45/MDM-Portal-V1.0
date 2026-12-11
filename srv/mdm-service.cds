@@ -103,6 +103,7 @@ service MDMPortalService {
         h.description, h.max_results, h.is_active,
         h.value_table.value_table_id as value_table_id : String,
         h.value_table.description    as value_table_description : String,
+        h.value_table.backend_table  as backend_table : String,
         (select count(*) from portal.FieldMaster as f where f.search_help.search_help_id = h.search_help_id) as field_count : Integer
     };
 
@@ -268,6 +269,9 @@ service MDMPortalService {
             // Search Help ID; null = column not in the file (search help left as it is),
             // '' = no search help, an ID = Input field with that search help (Search Help ticked)
             search_help    : String(60);
+            // Search Help Description: mapped to an existing search help by its description;
+            // null = column not in the file
+            search_help_desc : String(200);
         },
         // used for the new fields of the file (and as the scope of a Full upload)
         master_data_type : String(40),

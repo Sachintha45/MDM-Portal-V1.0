@@ -72,7 +72,7 @@ sap.ui.define([
             if (oHeaderCtx) {
                 oHeaderCtx.requestProperty("$count").then(function (iTotal) {
                     var oTitle = this.byId("tableTitle");
-                    if (oTitle) { oTitle.setText("Release Criteria (" + (iTotal || 0) + ")"); }
+                    if (oTitle) { oTitle.setText("Approval Conditions (" + (iTotal || 0) + ")"); }
                 }.bind(this));
             }
         },
@@ -151,7 +151,7 @@ sap.ui.define([
             var that = this;
             var aSelected = this.byId("criteriaTable").getSelectedItems();
             if (!aSelected.length) { return; }
-            MessageBox.confirm("Delete " + aSelected.length + " release criteria? This cannot be undone.", {
+            MessageBox.confirm("Delete " + aSelected.length + " approval condition(s)? This cannot be undone.", {
                 title  : "Confirm Deletion",
                 onClose: function (sAction) {
                     if (sAction === MessageBox.Action.OK) {
@@ -201,7 +201,7 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Criteria ID" : oCtx.getProperty("characteristic_id"),
+                        "Condition ID" : oCtx.getProperty("characteristic_id"),
                         "Description" : oCtx.getProperty("description"),
                         "Applies To"  : oCtx.getProperty("master_data_type_master_data_type_id"),
                         "Source Field": oCtx.getProperty("field_field_id"),
@@ -209,7 +209,7 @@ sap.ui.define([
                         "Active"      : oCtx.getProperty("active")
                     };
                 });
-                this._downloadCSV(aData, "release-criteria.csv");
+                this._downloadCSV(aData, "approval-conditions.csv");
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Export failed: " + e.message);
             });

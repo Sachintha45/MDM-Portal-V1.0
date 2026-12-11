@@ -7,7 +7,8 @@
     xmlns:u="sap.ui.unified"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.SearchHelps"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <f:DynamicPage
         id="searchHelpsPage"
@@ -19,10 +20,18 @@
         <f:title>
             <f:DynamicPageTitle>
                 <f:heading>
-                    <Title text="Search Help - Maintain Search Help" level="H2" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Search Help - Maintain Search Help" level="H2" wrapping="false"/>
+                    </HBox>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="Search Help" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Search Help" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
@@ -69,7 +78,7 @@
                         class="sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom mdmFilterReserve">
                     <l:content>
                         <VBox>
-                            <Label text="Search Help ID / Description" labelFor="filterSearch" design="Bold"/>
+                            <Label text="Search Help ID / Description / SAP Table" labelFor="filterSearch" design="Bold"/>
                             <Input id="filterSearch" placeholder="Search…" showClearIcon="true"
                                    width="100%" liveChange=".onFilterLiveChange"/>
                         </VBox>
@@ -142,6 +151,8 @@
                             <Label text="Description" design="Bold"/></Column>
                         <Column id="colValueTable"  width="12rem"  vAlign="Middle" importance="High">
                             <Label text="Reference Data Table" design="Bold"/></Column>
+                        <Column id="colBackendTable" width="12rem" vAlign="Middle" importance="Medium">
+                            <Label text="SAP Reference Table" design="Bold" tooltip="SAP table the reference data table is read from"/></Column>
                         <Column id="colMax"         width="8rem"  vAlign="Middle" importance="Low">
                             <Label text="Max Results" design="Bold"/></Column>
                         <Column id="colActive"      width="5rem"  vAlign="Middle" importance="High">
@@ -154,6 +165,7 @@
                                 <Link text="{search_help_id}" press=".onLinkPress" wrapping="false"/>
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
                                 <Text text="{value_table_id}" wrapping="false" tooltip="{value_table_description}"/>
+                                <Text text="{= ${backend_table} || '–' }" wrapping="false" tooltip="{backend_table}"/>
                                 <Text text="{max_results}" wrapping="false"/>
                                 <ObjectStatus text="{= ${path:'is_active',targetType:'any'} ? 'Active' : 'Inactive'}"
                                               state="{= ${path:'is_active',targetType:'any'} ? 'Success' : 'Error'}"/>

@@ -11,10 +11,7 @@
             <Bar>
                 <contentLeft>
                     <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
-                    <VBox>
-                        <Title id="pageTitle" text="{view>/crId}" level="H4"/>
-                        <Text text="{view>/subtitle}" class="mdmSubtitleText"/>
-                    </VBox>
+                    <Title id="pageTitle" text="{view>/crId}" level="H4"/>
                 </contentLeft>
             </Bar>
         </customHeader>
@@ -54,7 +51,7 @@
                                  class="sapUiSmallMarginBottom"/>
 
                 <!-- ── Tabs: General / active role's Field Groups / Attachments / History ─── -->
-                <IconTabBar id="approvalTabs" expanded="true"
+                <IconTabBar id="approvalTabs" expanded="true" headerMode="Inline"
                             class="sapUiResponsiveContentPadding"/>
 
             </VBox>

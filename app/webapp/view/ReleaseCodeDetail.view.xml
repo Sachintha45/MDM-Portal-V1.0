@@ -17,8 +17,8 @@
                     <contentLeft>
                         <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
                         <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
-                            <Link text="Release Strategy" press=".onNavBack"/>
-                            <Link text="Release Codes" press=".onNavBack"/>
+                            <Link text="Approval Setup" press=".onNavBack"/>
+                            <Link text="Approval Levels" press=".onNavBack"/>
                         </Breadcrumbs>
                     </contentLeft>
                 </Bar>
@@ -49,7 +49,7 @@
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
-                                        <Label text="Code ID" required="true" labelFor="inId"/>
+                                        <Label text="Level ID" required="true" labelFor="inId"/>
                                         <Input id="inId" value="{release_code_id}" placeholder="e.g. MDS"
                                                editable="{view>/isNew}"
                                                maxLength="10" liveChange=".onFieldChange"/>
@@ -57,13 +57,13 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Description" required="true" labelFor="inDescription"/>
-                                        <Input id="inDescription" value="{description}"
+                                        <Input id="inDescription" value="{description}" editable="{view>/editMode}"
                                                placeholder="e.g. Master Data Steward"
                                                maxLength="100" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Master Data Type" labelFor="selAppliesTo"/>
-                                        <mdm:SearchComboBox id="selAppliesTo" width="100%" selectionChange=".onFieldChange"
+                                        <mdm:SearchComboBox id="selAppliesTo" width="100%" editable="{view>/editMode}" selectionChange=".onFieldChange"
                                                 items="{path: '/MasterDataTypes', sorter: {path: 'sequence'}}">
                                             <core:Item key="" text="Any"/>
                                             <core:Item key="{master_data_type_id}" text="{description}"/>
@@ -72,22 +72,22 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="SLA (hours)" required="true" labelFor="inSla"/>
-                                        <Input id="inSla" value="{sla_hours}" type="Number"
+                                        <Input id="inSla" value="{sla_hours}" editable="{view>/editMode}" type="Number"
                                                placeholder="e.g. 24" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Escalate To" labelFor="inEscalateTo"/>
-                                        <Input id="inEscalateTo" value="{escalation_to}"
+                                        <Input id="inEscalateTo" value="{escalation_to}" editable="{view>/editMode}"
                                                placeholder="e.g. manager@company.com" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Escalation After (hours)" labelFor="inEscalateHours"/>
-                                        <Input id="inEscalateHours" value="{escalation_hours}" type="Number"
+                                        <Input id="inEscalateHours" value="{escalation_hours}" editable="{view>/editMode}" type="Number"
                                                placeholder="e.g. 72" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Active"/>
-                                        <Switch id="swActive" state="false" change=".onFieldChange"/>
+                                        <Switch id="swActive" state="false" change=".onFieldChange" enabled="{view>/editMode}"/>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
@@ -102,13 +102,39 @@
                         <VBox class="sapUiMediumMarginBeginEnd">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
-                                <Title text="Users Assigned to This Release Code" level="H4"/>
+                                <Title text="Users Assigned to This Approval Level" level="H4"/>
                                 <ToolbarSpacer/>
-                                <Button text="Assign User" icon="sap-icon://add" type="Transparent" press=".onAddUser"/>
+                                <Button text="Assign User" icon="sap-icon://add" type="Transparent" press=".onAddUser" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
                             
+                            <!-- new (unsaved) approval level: the users to assign, saved together with the level -->
+                            <Table id="pendingUsersTable" class="sapMDMFormalTable mdmCompactRows"
+                                   noDataText="No users assigned yet. Assign at least one user before saving."
+                                   fixedLayout="true" alternateRowColors="true" visible="{view>/isNew}"
+                                   items="{view>/pendingUsers}">
+                                <columns>
+                                    <Column><Label text="User ID" design="Bold"/></Column>
+                                    <Column width="8rem"><Label text="Type" design="Bold"/></Column>
+                                    <Column width="6rem" hAlign="Center"><Label text="Active" design="Bold"/></Column>
+                                    <Column width="6rem" hAlign="End"/>
+                                </columns>
+                                <items>
+                                    <ColumnListItem type="Inactive">
+                                        <cells>
+                                            <ObjectIdentifier text="{view>user_id}"/>
+                                            <Text text="{view>assignment_type}" wrapping="false"/>
+                                            <core:Icon src="{path: 'view>active', formatter: '.formatActiveIcon'}"
+                                                       color="{path: 'view>active', formatter: '.formatActiveColor'}"/>
+                                            <HBox justifyContent="End">
+                                                <Button icon="sap-icon://delete" type="Transparent" tooltip="Remove user" press=".onDeletePendingUser" visible="{view>/editMode}"/>
+                                            </HBox>
+                                        </cells>
+                                    </ColumnListItem>
+                                </items>
+                            </Table>
+
                             <Table id="usersTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No users assigned yet."
-                                   fixedLayout="true" alternateRowColors="true"
+                                   fixedLayout="true" alternateRowColors="true" visible="{= !${view>/isNew} }"
                                    items="{path: 'users', sorter: {path: 'user_id'}, parameters: {$count: true, $$updateGroupId: 'releaseCodeUsersUpdate'}}">
                                 <columns>
                                     <Column><Label text="User ID" design="Bold"/></Column>
@@ -117,15 +143,14 @@
                                     <Column width="6rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onUserRowPress">
+                                    <ColumnListItem type="Inactive">
                                         <cells>
                                             <ObjectIdentifier text="{user_id}"/>
                                             <Text text="{assignment_type}" wrapping="false"/>
                                             <core:Icon src="{path: 'active', formatter: '.formatActiveIcon'}"
                                                        color="{path: 'active', formatter: '.formatActiveColor'}"/>
                                             <HBox justifyContent="End">
-                                                <Button icon="sap-icon://edit" type="Transparent" tooltip="Edit user" press=".onUserRowPress"/>
-                                                <Button icon="sap-icon://delete" type="Transparent" tooltip="Remove user" press=".onDeleteUser"/>
+                                                <Button icon="sap-icon://delete" type="Transparent" tooltip="Remove user" press=".onDeleteUser" visible="{view>/editMode}"/>
                                             </HBox>
                                         </cells>
                                     </ColumnListItem>
@@ -143,7 +168,7 @@
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Scope" level="H4"/>
                                 <ToolbarSpacer/>
-                                <Button text="Add" icon="sap-icon://add" type="Transparent" press=".onAddScope"/>
+                                <Button text="Add" icon="sap-icon://add" type="Transparent" press=".onAddScope" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
                             
                             <Table id="scopeTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No scope defined yet."
@@ -155,12 +180,12 @@
                                     <Column width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onScopeRowPress">
+                                    <ColumnListItem type="{= ${view>/editMode} ? 'Active' : 'Inactive'}" press=".onScopeRowPress">
                                         <cells>
                                             <ObjectStatus text="{path: 'scope_type', formatter: '.formatScopeTypeText'}" state="None"/>
                                             <ObjectIdentifier text="{scope_id}"/>
                                             <Button icon="sap-icon://delete" type="Transparent"
-                                                    tooltip="Remove from scope" press=".onDeleteScope"/>
+                                                    tooltip="Remove from scope" press=".onDeleteScope" visible="{view>/editMode}"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
@@ -170,19 +195,19 @@
                     </IconTabFilter>
 
                     <!-- TAB 4 - Used By Strategies -->
-                    <IconTabFilter id="tabUsage" text="Used By Strategies" key="usage"
+                    <IconTabFilter id="tabUsage" text="Used By Approval Flows" key="usage"
                                    count="{view>/usageCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
-                                <Title text="Release Strategies Using This Code" level="H4"/>
+                                <Title text="Approval Flows Using This Level" level="H4"/>
                                 <ToolbarSpacer/>
                             </Toolbar></headerToolbar><content>
-                            <Table class="sapMDMFormalTable" id="usageTable" noDataText="Not used by any release strategy yet."
+                            <Table class="sapMDMFormalTable" id="usageTable" noDataText="Not used by any approval flow yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{usage>/items}">
                                 <columns>
-                                    <Column width="8rem"><Label text="Strategy ID" design="Bold"/></Column>
+                                    <Column width="8rem"><Label text="Approval Flow ID" design="Bold"/></Column>
                                     <Column><Label text="Description" design="Bold"/></Column>
                                     <Column width="5rem" hAlign="Center"><Label text="Seq" design="Bold"/></Column>
                                     <Column width="7rem" hAlign="Center"><Label text="Flow" design="Bold"/></Column>
@@ -267,8 +292,9 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
-                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{= ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
-                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{= ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{= ${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{= ${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
             </OverflowToolbar>
         </footer>
 

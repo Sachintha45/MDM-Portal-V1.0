@@ -93,7 +93,7 @@ sap.ui.define([
 
                 var pSteps = fetchJson(
                     sBase + "/CRReleaseSteps?$filter=cr_cr_cr_id eq " + sCrKey +
-                    "&$select=cr_cr_cr_id,step_number,sequence_within_step," +
+                    "&$select=cr_cr_cr_id,step_number,sequence_within_step,parallel," +
                     "release_code_release_code_id,assigned_to,status,due_at,acted_by,acted_at,comment" +
                     "&$orderby=step_number,sequence_within_step&$top=200"
                 );
@@ -301,6 +301,8 @@ sap.ui.define([
                 // ── Determine current stage + "my" step ─────────────────
                 var aCurrentStage = ApprovalHelper.currentStageSteps(aSteps);
                 that._iCurrentStageNumber = aCurrentStage.length ? aCurrentStage[0].step_number : null;
+                // every step number of the current stage (several when its steps run in parallel)
+                that._aCurrentStageNumbers = aCurrentStage.map(function (s) { return s.step_number; });
 
                 var aStepsAtRoute = aSteps.filter(function (s) { return s.step_number === that._iStepNumber; });
                 var oIdentityStep = aStepsAtRoute.filter(function (s) {
@@ -311,7 +313,9 @@ sap.ui.define([
                 that._myStep = oIdentityStep || aStepsAtRoute[0] || null;
                 that._sMyReleaseCode = that._myStep ? that._myStep.release_code_release_code_id : null;
 
-                var bIsCurrentStage  = that._iCurrentStageNumber !== null && that._iCurrentStageNumber === that._iStepNumber;
+                // this step is actionable when it is ANY step of the current stage —
+                // in a parallel stage that is more than the stage's first step
+                var bIsCurrentStage  = aCurrentStage.some(function (s) { return s.step_number === that._iStepNumber; });
                 var bIdentityMatch   = !!oIdentityStep;
                 var bPending         = !!(that._myStep && that._myStep.status === "PENDING");
                 var bHeaderInApproval = that._oCr.status === "IN_APPROVAL";
@@ -429,7 +433,7 @@ sap.ui.define([
             });
 
             aOrdered.forEach(function (step, idx) {
-                oBox.addItem(that._buildProgressCard(step, step.step_number === that._iCurrentStageNumber));
+                oBox.addItem(that._buildProgressCard(step, (that._aCurrentStageNumbers || []).indexOf(step.step_number) >= 0));
                 if (idx < aOrdered.length - 1) {
                     oBox.addItem(new Icon({
                         src: "sap-icon://arrow-right",
@@ -628,8 +632,7 @@ sap.ui.define([
 
                 oTabs.addItem(new IconTabFilter({
                     key: sTabKey,
-                    text: sTabLabel,
-                    icon: oMainMeta.icon || "sap-icon://form",
+                    text: sTabLabel,
                     count: String(iTotal),
                     content: [oTabVBox]
                 }));
@@ -674,7 +677,7 @@ sap.ui.define([
             }
 
             return new IconTabFilter({
-                key: "__attachments", text: "Attachments", icon: "sap-icon://attachment",
+                key: "__attachments", text: "Attachments",
                 count: aAtts.length ? String(aAtts.length) : "", content: [oVBox]
             });
         },
@@ -731,7 +734,7 @@ sap.ui.define([
             }
 
             return new IconTabFilter({
-                key: "__history", text: "History", icon: "sap-icon://history",
+                key: "__history", text: "History",
                 content: [oVBox]
             });
         },

@@ -302,7 +302,8 @@ sap.ui.define([
 
         // upload format of the Search Helps list
         downloadSearchHelpFormat: function () {
-            return this._writeFormat(this._searchHelpHead, [22, 34, 8, 18, 28, 9, 9, 18, 8],
+            // template has no Active column: new search helps are created active
+            return this._writeFormat(this._searchHelpHead.filter(function (h) { return h !== "Active"; }), [22, 34, 8, 18, 28, 9, 9, 18],
                 "Search_Helps", "Search_Help_Upload_Template.xlsx");
         },
 
@@ -421,7 +422,7 @@ sap.ui.define([
         },
 
         // ── Search help file: header and fields together ──────────────
-        // Columns: Value table | Description | Field | Technical name | Field description | Import | Export | Ref screen field | Active
+        // Columns: Value table | Description | Field | Technical name | Field description | Import | Export | Ref screen field 
         parseSearchHelpFile: function (oFile) {
             return this.loadXlsx().then(function (X) {
                 return new Promise(function (resolve, reject) {

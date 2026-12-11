@@ -87,7 +87,7 @@ sap.ui.define([
             if (oHeaderCtx) {
                 oHeaderCtx.requestProperty("$count").then(function (iTotal) {
                     var oTitle = this.byId("tableTitle");
-                    if (oTitle) { oTitle.setText("Release Strategies (" + (iTotal || 0) + ")"); }
+                    if (oTitle) { oTitle.setText("Approval Flows (" + (iTotal || 0) + ")"); }
                 }.bind(this));
             }
 
@@ -197,7 +197,7 @@ sap.ui.define([
             var that = this;
             var aSelected = this.byId("strategiesTable").getSelectedItems();
             if (!aSelected.length) { return; }
-            MessageBox.confirm("Delete " + aSelected.length + " release strategies? This cannot be undone.", {
+            MessageBox.confirm("Delete " + aSelected.length + " approval flows? This cannot be undone.", {
                 title  : "Confirm Deletion",
                 onClose: function (sAction) {
                     if (sAction === MessageBox.Action.OK) {
@@ -247,15 +247,15 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Strategy ID"        : oCtx.getProperty("strategy_id"),
+                        "Approval Flow ID"   : oCtx.getProperty("strategy_id"),
                         "Description"        : oCtx.getProperty("description"),
                         "Applies To"         : oCtx.getProperty("master_data_type_master_data_type_id"),
-                        "Criteria Combination": this._computeCriteriaCombination(oCtx.getProperty("values")),
-                        "Release Codes"      : this._computeReleaseCodesCount(oCtx.getProperty("steps")),
+                        "Condition Combination": this._computeCriteriaCombination(oCtx.getProperty("values")),
+                        "Approval Levels"      : this._computeReleaseCodesCount(oCtx.getProperty("steps")),
                         "Active"             : oCtx.getProperty("active")
                     };
                 }.bind(this));
-                this._downloadCSV(aData, "release-strategies.csv");
+                this._downloadCSV(aData, "approval-flows.csv");
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Export failed: " + e.message);
             });

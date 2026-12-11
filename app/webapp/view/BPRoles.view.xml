@@ -4,10 +4,11 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
-          xmlns:mdm="mdm.portal.control"
+    xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.BPRoles"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <f:DynamicPage id="bpRolesPage" fitContent="true"
         toggleHeaderOnTitleClick="false" headerExpanded="true" preserveHeaderStateOnScroll="false"
@@ -17,15 +18,22 @@
             <f:DynamicPageTitle>
                 <f:heading>
                     <VBox>
-                        <Title text="BP Roles" level="H2" wrapping="false"/>
+                        <HBox alignItems="Center">
+                            <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                    press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                            <Title text="BP Roles" level="H2" wrapping="false"/>
+                        </HBox>
                         <!-- <HBox class="sapUiTinyMarginTop">
-                            <ObjectStatus id="countTotal" text="{ui>/totalCount} roles configured"
-                                          state="Information"/>
+                            <ObjectStatus id="countTotal" text="{ui>/totalCount} roles configured" state="Information"/>
                         </HBox> -->
                     </VBox>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="BP Roles" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="BP Roles" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
@@ -34,14 +42,13 @@
                             <menu>
                                 <Menu>
                                     <MenuItem text="Download Data" icon="sap-icon://excel-attachment"
-                                              tooltip="The roles in the list, one row per role"
-                                              press=".onExport"/>
+                                            tooltip="The roles in the list, one row per role" press=".onExport"/>
                                     <MenuItem text="Download Data with Field Assignments" icon="sap-icon://excel-attachment"
-                                              tooltip="The checked roles (all roles in the list if none is checked) with their fields, one row per field and role, in the upload layout"
-                                              press=".onDownloadAssignments"/>
+                                            tooltip="The checked roles (all roles in the list if none is checked) with their fields, one row per field and role, in the upload layout"
+                                            press=".onDownloadAssignments"/>
                                     <MenuItem text="Download Template (Role Field Assignment)" icon="sap-icon://document"
-                                              tooltip="Empty upload file: Master Data Type, Parent Section, Sub Section, Field Name, Role — with a list of the roles and sections"
-                                              press=".onDownloadTemplate"/>
+                                            tooltip="Empty upload file: Master Data Type, Parent Section, Sub Section, Field Name, Role — with a list of the roles and sections"
+                                            press=".onDownloadTemplate"/>
                                 </Menu>
                             </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
@@ -69,7 +76,7 @@
                             <VBox>
                                 <Label text="Role Name / Description" labelFor="filterSearch" design="Bold"/>
                                 <Input id="filterSearch" placeholder="Search…" showClearIcon="true"
-                                       width="100%" liveChange=".onFilterLiveChange"/>
+                                    width="100%" liveChange=".onFilterLiveChange"/>
                             </VBox>
                         </l:content>
                         <l:content>
@@ -102,8 +109,6 @@
 
         <f:content>
             <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
-             
-
                 <Table id="roleTable"
                     items="{
                         path: '/BPRoles',

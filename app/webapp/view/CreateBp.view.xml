@@ -154,7 +154,7 @@
             </VBox>
 
             <!-- ── Dynamic tabs (built in controller from selected roles) ── -->
-            <IconTabBar id="cbpTabs" visible="{rt>/hasRoles}" expanded="true"
+            <IconTabBar id="cbpTabs" headerMode="Inline" visible="{rt>/hasRoles}" expanded="true"
                         class="sapUiMediumMarginBeginEnd sapUiResponsiveContentPadding">
                 <items/>
             </IconTabBar>

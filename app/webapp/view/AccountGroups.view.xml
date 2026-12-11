@@ -6,7 +6,8 @@
     xmlns:core="sap.ui.core"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.AccountGroups"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <f:DynamicPage id="accountGroupsPage" fitContent="true"
         toggleHeaderOnTitleClick="false" headerExpanded="true" preserveHeaderStateOnScroll="false"
@@ -16,7 +17,11 @@
             <f:DynamicPageTitle>
                 <f:heading>
                     <VBox>
-                        <Title text="Account Groups" level="H2" wrapping="false"/>
+                        <HBox alignItems="Center">
+                            <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                    press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                            <Title text="Account Groups" level="H2" wrapping="false"/>
+                        </HBox>
                         <!-- <HBox class="sapUiTinyMarginTop">
                             <ObjectStatus id="countCustomer" text="{ui>/customerCount} customer"
                                           state="Information" class="sapUiTinyMarginEnd"/>
@@ -26,7 +31,11 @@
                     </VBox>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="Account Groups" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Account Groups" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
@@ -122,8 +131,8 @@
                             <Label text="Description" design="Bold"/></Column>
                         <Column id="colType"     width="7rem"  vAlign="Middle" importance="Medium">
                             <Label text="Type" design="Bold"/></Column>
-                        <Column id="colNumRange" width="9rem"  vAlign="Middle" importance="Medium">
-                            <Label text="Number Range" design="Bold"/></Column>
+                        <Column id="colNumbering" width="7rem" vAlign="Middle" importance="Medium">
+                            <Label text="Internal / External" design="Bold"/></Column>
                         <Column id="colFields"   width="7rem"  vAlign="Middle" hAlign="Center" importance="Low" visible="false">
                             <Label text="Additional Fields" design="Bold"/></Column>
                         <Column id="colStatus"   width="6rem"  vAlign="Middle" hAlign="Center" importance="High">
@@ -138,7 +147,8 @@
                                 <Text text="{technical_name}" wrapping="false"/>
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
                                 <ObjectStatus text="{path: 'type', formatter: '.formatType'}" state="None"/>
-                                <Text text="{path: 'assignment_mode', formatter: '.formatNumberRange'}" wrapping="false"/>
+                                <ObjectStatus text="{path: 'assignment_mode', formatter: '.formatNumbering'}"
+                                              state="{= ${assignment_mode} === 'EXTERNAL' ? 'Warning' : 'Information'}"/>
                                 <ObjectStatus
                                     text="{parts: [{path: 'account_group_id'}, {path: 'ui>/fieldCounts'}], formatter: '.formatCount'}"
                                     state="None"/>

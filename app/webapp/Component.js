@@ -57,6 +57,13 @@ sap.ui.define([
             CascadeFilters.install(oRouter);
             // list header filters are cleared when the list is opened from another menu item
             ListFilterReset.install(oRouter);
+            // the approval screens moved to new URLs (Approval Levels / Conditions / Flows):
+            // an old bookmark (#/releasecodes…, #/releasecriteria…, #/releasestrategies…) opens the same screen
+            var sHash = window.location.hash || "";
+            var sNew = sHash.replace(/^#\/releasecodes(?=\/|$)/, "#/approvallevels")
+                .replace(/^#\/releasecriteria(?=\/|$)/, "#/approvalconditions")
+                .replace(/^#\/releasestrategies(?=\/|$)/, "#/approvalflows");
+            if (sNew !== sHash) { window.history.replaceState(window.history.state, "", sNew); }
             oRouter.initialize();
         }
     });

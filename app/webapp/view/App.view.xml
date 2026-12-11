@@ -72,7 +72,7 @@
                         </tnt:NavigationListItem>
 
                         <tnt:NavigationListItem text="Approval Setup" icon="sap-icon://workflow-tasks" expanded="false">
-                            <tnt:NavigationListItem text="Approver Levels"     icon="sap-icon://unlocked"      key="releaseCodes"/>
+                            <tnt:NavigationListItem text="Approval Levels"     icon="sap-icon://unlocked"      key="releaseCodes"/>
                             <tnt:NavigationListItem text="Approval Conditions" icon="sap-icon://filter-fields" key="releaseCriteria"/>
                             <tnt:NavigationListItem text="Approval Flows"      icon="sap-icon://decision"      key="releaseStrategies"/>
                         </tnt:NavigationListItem>

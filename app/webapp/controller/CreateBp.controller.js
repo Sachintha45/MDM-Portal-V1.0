@@ -2665,8 +2665,8 @@ sap.ui.define([
                     }
                 }.bind(this),
                 items: [
-                    new IconTabFilter({ key: "single", text: "Standard Record", icon: "sap-icon://record", content: [oSingleContainer] }),
-                    new IconTabFilter({ key: "overview", text: "All Records", icon: "sap-icon://list", content: [oOverviewContainer] })
+                    new IconTabFilter({ key: "single", text: "Standard Record", content: [oSingleContainer] }),
+                    new IconTabFilter({ key: "overview", text: "All Records", content: [oOverviewContainer] })
                 ]
             });
             oMiniTabs.addStyleClass("sapUiTinyMarginTop");

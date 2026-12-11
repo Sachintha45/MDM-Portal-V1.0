@@ -143,8 +143,8 @@ sap.ui.define([
 
             var sType  = (oData.type === "VENDOR") ? "Vendor" : "Customer";
             var sRange = (oData.assignment_mode === "EXTERNAL")
-                ? "External number range A\u2013Z"
-                : "Internal number range 1\u2013999999";
+                ? "External number assignment"
+                : "Internal number assignment";
 
             var oSubtitle = this.byId("pageSubtitle");
             if (oSubtitle) { oSubtitle.setText(sType + " Account Group \u00b7 " + sRange); }

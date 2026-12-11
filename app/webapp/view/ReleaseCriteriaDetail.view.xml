@@ -17,8 +17,8 @@
                     <contentLeft>
                         <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
                         <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
-                            <Link text="Release Strategy" press=".onNavBack"/>
-                            <Link text="Release Criteria" press=".onNavBack"/>
+                            <Link text="Approval Setup" press=".onNavBack"/>
+                            <Link text="Approval Conditions" press=".onNavBack"/>
                         </Breadcrumbs>
                     </contentLeft>
                 </Bar>
@@ -53,26 +53,26 @@
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
-                                        <Label text="Criteria ID" labelFor="inId"/>
+                                        <Label text="Condition ID" labelFor="inId"/>
                                         <Input id="inId" value="{characteristic_id}"
                                                editable="false"
                                                maxLength="20"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Description" required="true" labelFor="inDescription"/>
-                                        <Input id="inDescription" value="{description}" placeholder="e.g. Sales Organisation"
+                                        <Input id="inDescription" value="{description}" editable="{view>/editMode}" placeholder="e.g. Sales Organisation"
                                                maxLength="100" liveChange=".onFieldChange"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Applies To" required="true" labelFor="selAppliesTo"/>
-                                        <mdm:SearchComboBox id="selAppliesTo" width="100%" selectionChange=".onFieldChange"
+                                        <mdm:SearchComboBox id="selAppliesTo" width="100%" editable="{view>/editMode}" selectionChange=".onFieldChange"
                                                 items="{path: '/MasterDataTypes', sorter: {path: 'sequence'}}">
                                             <core:Item key="{master_data_type_id}" text="{description}"/>
                                         </mdm:SearchComboBox>
                                     </VBox>
                                     <VBox>
                                         <Label text="Source Field" required="true" labelFor="selField"/>
-                                        <mdm:SearchComboBox id="selField" width="100%" selectionChange=".onFieldChange"
+                                        <mdm:SearchComboBox id="selField" width="100%" editable="{view>/editMode}" selectionChange=".onFieldChange"
                                                 items="{path: '/FieldMasters', sorter: {path: 'field_id'}}">
                                             <core:Item key="{field_id}" text="{field_id} — {technical_name} — {description}"/>
                                         </mdm:SearchComboBox>
@@ -80,14 +80,14 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Data Type" required="true" labelFor="selDataType"/>
-                                        <Select id="selDataType" width="100%" change=".onFieldChange" forceSelection="false">
+                                        <Select id="selDataType" width="100%" editable="{view>/editMode}" change=".onFieldChange" forceSelection="false">
                                             <core:Item key="STRING"  text="String"/>
                                             <core:Item key="INTEGER" text="Integer"/>
                                         </Select>
                                     </VBox>
                                     <VBox>
                                         <Label text="Active"/>
-                                        <Switch id="swActive" state="false" change=".onFieldChange"/>
+                                        <Switch id="swActive" state="false" change=".onFieldChange" enabled="{view>/editMode}"/>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
@@ -104,7 +104,7 @@
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Allowed Values" level="H4"/>
                                 <ToolbarSpacer/>
-                                <Button text="Add Value" icon="sap-icon://add" type="Transparent" press=".onAddValue"/>
+                                <Button text="Add Value" icon="sap-icon://add" type="Transparent" press=".onAddValue" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
                            
                             <Table id="valuesTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No allowed values defined yet."
@@ -117,14 +117,14 @@
                                     <Column width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onValueRowPress">
+                                    <ColumnListItem type="{= ${view>/editMode} ? 'Active' : 'Inactive'}" press=".onValueRowPress">
                                         <cells>
                                             <ObjectStatus text="{= ${operator} === 'BETWEEN' ? 'Range' : 'Single'}"
                                                           state="{= ${operator} === 'BETWEEN' ? 'Information' : 'None'}"/>
                                             <ObjectIdentifier text="{= ${operator} === 'BETWEEN' ? ${value_from} + ' \u2013 ' + ${value_to} : ${value_from} }"/>
                                             <Text text="{description}" wrapping="false"/>
                                             <Button icon="sap-icon://delete" type="Transparent"
-                                                    tooltip="Delete value" press=".onDeleteValue"/>
+                                                    tooltip="Delete value" press=".onDeleteValue" visible="{view>/editMode}"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
@@ -134,19 +134,19 @@
                     </IconTabFilter>
 
                     <!-- TAB 3 - Used By Strategies -->
-                    <IconTabFilter id="tabUsage" text="Used By Strategies" key="usage"
+                    <IconTabFilter id="tabUsage" text="Used By Approval Flows" key="usage"
                                    count="{view>/usageCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
-                                <Title text="Release Strategies Using This Criteria" level="H4"/>
+                                <Title text="Approval Flows Using This Condition" level="H4"/>
                                 <ToolbarSpacer/>
                             </Toolbar></headerToolbar><content>
-                            <Table class="sapMDMFormalTable" id="usageTable" noDataText="Not used by any release strategy yet."
+                            <Table class="sapMDMFormalTable" id="usageTable" noDataText="Not used by any approval flow yet."
                                    fixedLayout="true" alternateRowColors="true"
                                    items="{usage>/items}">
                                 <columns>
-                                    <Column width="8rem"><Label text="Strategy ID" design="Bold"/></Column>
+                                    <Column width="8rem"><Label text="Approval Flow ID" design="Bold"/></Column>
                                     <Column><Label text="Description" design="Bold"/></Column>
                                     <Column width="10rem"><Label text="Applies To" design="Bold"/></Column>
                                     <Column width="6rem" hAlign="Center"><Label text="Status" design="Bold"/></Column>
@@ -212,8 +212,9 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
-                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{= ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
-                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{= ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{= ${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
+                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{= ${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
             </OverflowToolbar>
         </footer>
 

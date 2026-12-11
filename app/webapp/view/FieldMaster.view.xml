@@ -7,7 +7,8 @@
           xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.FieldMaster"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <!--
         sapUiSizeCondensed on DynamicPage: propagates to ALL children
@@ -26,11 +27,19 @@
             <f:DynamicPageTitle>
 
                 <f:heading>
-                    <Title text="Fields - Maintain Fields" level="H2" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Fields - Maintain Fields" level="H2" wrapping="false"/>
+                    </HBox>
                 </f:heading>
 
                 <f:snappedHeading>
-                    <Title text="Fields - Maintain Fields" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Fields - Maintain Fields" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
 
                 <!--

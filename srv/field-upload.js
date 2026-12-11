@@ -3,7 +3,12 @@
  * Maintain Fields — Excel upload (UploadFieldMasters).
  *
  * Sheet columns: Technical name | Label | Display type | Data type | Max length | Min length | Search Help
+ *                | Search Help Description
  *
+ *  - Search Help Description (optional column): the description of an existing search help,
+ *    mapped to its ID (case and extra spaces ignored). Either column may be used; when both
+ *    are filled they must name the same search help. A description shared by several
+ *    search helps needs the ID.
  *  - Search Help (Search Help ID, optional column): filled → the field becomes an Input
  *    field with that search help (stored as display type SEARCH_HELP, i.e. "Search Help"
  *    ticked on the detail screen; Data Check is switched off, a field has one or the other).
@@ -47,9 +52,15 @@ module.exports = (srv) => {
         const sDisplayList = [...new Set(Object.values(mDisplay))].join(', ');
         const sDataList = [...new Set(Object.values(mData))].join(', ');
 
-        // Search helps by ID (case ignored)
-        const mSh = new Map((await SELECT.from('mdm.portal.SearchHelp').columns('search_help_id', 'is_active'))
-            .map(h => [text(h.search_help_id).toUpperCase(), h]));
+        // Search helps by ID (case ignored) and by description (case and extra spaces ignored)
+        const aShAll = await SELECT.from('mdm.portal.SearchHelp').columns('search_help_id', 'description', 'is_active');
+        const mSh = new Map(aShAll.map(h => [text(h.search_help_id).toUpperCase(), h]));
+        const shDesc = (s) => text(s).toLowerCase().replace(/\s+/g, ' ');
+        const mShByDesc = new Map();
+        aShAll.forEach(h => {
+            const k = shDesc(h.description);
+            if (k) { mShByDesc.set(k, (mShByDesc.get(k) || []).concat(h)); }
+        });
 
         const aExisting = await SELECT.from(FM).columns('field_id', 'technical_name', 'description', 'display_type',
             'data_type', 'length', 'min_length', 'active', 'master_data_type_master_data_type_id',
@@ -103,12 +114,39 @@ module.exports = (srv) => {
                 }
             }
 
-            // Search Help: undefined = column not in the file (leave as it is), null = none, else the ID
+            // Search Help: given by its ID and/or its description.
+            // undefined = neither column in the file (leave as it is), null = none, else the ID
             const oCur = sTech ? mExisting.get(sTech) : undefined;
             let sShId;
-            if (r.search_help !== null && r.search_help !== undefined) {
-                const sSh = text(r.search_help).toUpperCase();
-                if (sSh) {
+            const bShIdCol = r.search_help !== null && r.search_help !== undefined;
+            const bShDescCol = r.search_help_desc !== null && r.search_help_desc !== undefined;
+            if (bShIdCol || bShDescCol) {
+                let sSh = bShIdCol ? text(r.search_help).toUpperCase() : '';
+                const sShD = bShDescCol ? text(r.search_help_desc) : '';
+                let bShErr = false;
+                if (sShD) {
+                    const aMatch = mShByDesc.get(shDesc(sShD)) || [];
+                    if (!aMatch.length) {
+                        aErr.push(`Search help description "${sShD}" does not match any search help.`); bShErr = true;
+                    } else if (sSh) {
+                        if (!aMatch.some(h => text(h.search_help_id).toUpperCase() === sSh)) {
+                            aErr.push(`Search help "${sSh}" does not have the description "${sShD}" ` +
+                                `(that description belongs to ${aMatch.map(h => h.search_help_id).join(', ')}).`);
+                            bShErr = true;
+                        }
+                    } else {
+                        const aAct = aMatch.filter(h => h.is_active !== false);
+                        const aUse = aAct.length ? aAct : aMatch;
+                        if (aUse.length > 1) {
+                            aErr.push(`Search help description "${sShD}" is used by more than one search help ` +
+                                `(${aUse.map(h => h.search_help_id).join(', ')}): enter the Search Help ID.`);
+                            bShErr = true;
+                        } else { sSh = text(aUse[0].search_help_id).toUpperCase(); }
+                    }
+                }
+                if (bShErr) {
+                    // reported above
+                } else if (sSh) {
                     const oSh = mSh.get(sSh);
                     if (!oSh) { aErr.push(`Search help "${sSh}" does not exist.`); }
                     else if (oSh.is_active === false) { aErr.push(`Search help "${sSh}" is inactive.`); }
@@ -120,7 +158,7 @@ module.exports = (srv) => {
                         aErr.push(`Field ${oCur.field_id} is a Grid field: set search helps on its grid columns, not on the field.`);
                     }
                 } else if (sDispCode === 'SEARCH_HELP') {
-                    aErr.push('Search Help (Search Help ID) is required when the Display type is Search Help.');
+                    aErr.push('Search Help (Search Help ID or Search Help Description) is required when the Display type is Search Help.');
                 } else {
                     sShId = null;
                 }

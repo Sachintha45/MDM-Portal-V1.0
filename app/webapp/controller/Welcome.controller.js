@@ -14,6 +14,17 @@ sap.ui.define([
             .catch(function () { return []; });
     }
 
+    // exact row count of an OData query (…/ChangeRequests/$count?$filter=…), 0 when it fails
+    function _fetchCount(sUrl) {
+        return fetch(sUrl, { headers: { Accept: "text/plain" } })
+            .then(function (r) { return r.ok ? r.text() : "0"; })
+            .then(function (s) { var n = parseInt(s, 10); return isNaN(n) ? 0 : n; })
+            .catch(function () { return 0; });
+    }
+
+    // every request status, counted one by one for the tiles
+    var STATUSES = ["DRAFT", "IN_APPROVAL", "APPROVED", "SENT_BACK", "REJECTED", "POSTING_FAILED", "POSTED", "CANCELLED"];
+
     return Controller.extend("mdm.portal.controller.Welcome", {
 
         onInit: function () {
@@ -22,7 +33,7 @@ sap.ui.define([
                 greeting: "Welcome",
                 subtitle: "",
                 isApprover: false,
-                kpi: { pending: "0", pendingNote: "", open: "0", openNote: "",
+                kpi: { pending: "0", pendingNote: "", created: "0", createdNote: "", open: "0", openNote: "",
                        returned: "0", returnedNote: "", posted: "0", postedNote: "" },
                 actions: [],
                 activity: []
@@ -74,21 +85,39 @@ sap.ui.define([
                 oHome.setProperty("/greeting", this._greeting(sUserId));
                 var sUser = encodeURIComponent(String(sUserId).replace(/'/g, "''"));
 
-                var pMine = _fetchJson(sBase + "/ChangeRequests?$filter=requester eq '" + sUser + "'" +
+                var sMineFilter = "requester eq '" + sUser + "'";
+                // requests that need the user's correction (for the "Needs your action" list)
+                var pMine = _fetchJson(sBase + "/ChangeRequests?$filter=" + sMineFilter +
+                    " and (status eq 'SENT_BACK' or status eq 'REJECTED' or status eq 'POSTING_FAILED')" +
                     "&$select=cr_id,request_type,status,reference_object_no,posted_at,submitted_at,modifiedAt," +
                     "master_data_type_master_data_type_id,bp_category_category_id" +
-                    "&$orderby=modifiedAt desc&$top=300");
+                    "&$orderby=modifiedAt desc&$top=50");
                 var pCodes = _fetchJson(sBase + "/ReleaseCodeUsers?$filter=user_id eq '" + sUser +
                     "' and active eq true&$select=release_code_release_code_id&$top=50");
+
+                // tile numbers: exact counts from the server per status (no row limit)
+                var sCount = sBase + "/ChangeRequests/$count?$filter=" + sMineFilter;
+                var oWeekAgo = new Date(Date.now() - 7 * DAY).toISOString();
+                var pCounts = Promise.all(STATUSES.map(function (s) {
+                    return _fetchCount(sCount + " and status eq '" + s + "'");
+                }).concat([
+                    _fetchCount(sCount),
+                    _fetchCount(sCount + " and status eq 'POSTED' and posted_at ge " + oWeekAgo)
+                ])).then(function (a) {
+                    var o = { total: a[STATUSES.length], postedWeek: a[STATUSES.length + 1] };
+                    STATUSES.forEach(function (s, i) { o[s] = a[i]; });
+                    return o;
+                });
 
                 return Promise.all([
                     ApprovalHelper.getMyPendingApprovals(oModel, sUserId).catch(function () { return []; }),
                     pMine,
                     pCodes,
-                    ApprovalHelper.getMyNotifications(oModel, sUserId, 6).catch(function () { return []; })
+                    ApprovalHelper.getMyNotifications(oModel, sUserId, 6).catch(function () { return []; }),
+                    pCounts
                 ]);
             }.bind(this)).then(function (a) {
-                this._fill(a[0] || [], a[1] || [], a[2] || [], a[3] || []);
+                this._fill(a[0] || [], a[1] || [], a[2] || [], a[3] || [], a[4] || {});
             }.bind(this)).catch(function () {
                 /* leave the page with its defaults */
             }).then(function () {
@@ -102,33 +131,40 @@ sap.ui.define([
             return r.cr_id + (sType ? " · " + sType : "") + (sWhat ? " · " + sWhat : "");
         },
 
-        _fill: function (aPending, aMine, aCodes, aNotifs) {
+        // oCnt: my requests counted by status (DRAFT, IN_APPROVAL, …), plus total and postedWeek
+        _fill: function (aPending, aMine, aCodes, aNotifs, oCnt) {
             var oHome = this.getView().getModel("home");
             var iNow  = Date.now();
+            var n = function (s) { return oCnt[s] || 0; };
 
             var iOld = aPending.filter(function (p) {
                 return p.submitted_at && (iNow - new Date(p.submitted_at).getTime()) > 2 * DAY;
             }).length;
 
-            var aOpen     = aMine.filter(function (r) { return r.status === "DRAFT" || r.status === "IN_APPROVAL"; });
-            var iInAppr   = aOpen.filter(function (r) { return r.status === "IN_APPROVAL"; }).length;
-            var aReturned = aMine.filter(function (r) { return r.status === "SENT_BACK" || r.status === "REJECTED"; });
-            var iWeek     = aMine.filter(function (r) { return r.status === "POSTED" && r.posted_at && (iNow - new Date(r.posted_at).getTime()) <= 7 * DAY; }).length;
-            var iPrev     = aMine.filter(function (r) {
-                var t = r.posted_at ? iNow - new Date(r.posted_at).getTime() : 0;
-                return r.status === "POSTED" && t > 7 * DAY && t <= 14 * DAY;
-            }).length;
+            // open = not finished yet: draft, in approval, approved and waiting to be posted
+            var iOpen     = n("DRAFT") + n("IN_APPROVAL") + n("APPROVED");
+            // needs the user's correction: sent back, rejected, posting to S/4 failed
+            var iReturned = n("SENT_BACK") + n("REJECTED") + n("POSTING_FAILED");
+            var aReturned = aMine;
+            var aOpenNote = [n("DRAFT") + " draft", n("IN_APPROVAL") + " in approval"];
+            if (n("APPROVED")) { aOpenNote.push(n("APPROVED") + " approved, to be posted"); }
+            var aRetNote = [];
+            if (n("SENT_BACK"))      { aRetNote.push(n("SENT_BACK") + " sent back"); }
+            if (n("REJECTED"))       { aRetNote.push(n("REJECTED") + " rejected"); }
+            if (n("POSTING_FAILED")) { aRetNote.push(n("POSTING_FAILED") + " posting failed"); }
 
             oHome.setProperty("/isApprover", aPending.length > 0 || aCodes.length > 0);
             oHome.setProperty("/kpi", {
                 pending: String(aPending.length),
                 pendingNote: iOld ? iOld + " older than 2 days" : "",
-                open: String(aOpen.length),
-                openNote: iInAppr + " in approval, " + (aOpen.length - iInAppr) + " draft",
-                returned: String(aReturned.length),
-                returnedNote: aReturned.length ? "Needs your correction" : "",
-                posted: String(iWeek),
-                postedNote: (iWeek - iPrev >= 0 ? "+" : "") + (iWeek - iPrev) + " vs last week"
+                created: String(oCnt.total || 0),
+                createdNote: n("CANCELLED") ? n("CANCELLED") + " cancelled" : "All requests you created",
+                open: String(iOpen),
+                openNote: aOpenNote.join(", "),
+                returned: String(iReturned),
+                returnedNote: aRetNote.join(", "),
+                posted: String(n("POSTED")),
+                postedNote: (oCnt.postedWeek || 0) + " this week"
             });
 
             // Needs your action: approvals first (oldest waiting first), then fixes
@@ -145,7 +181,9 @@ sap.ui.define([
                 return {
                     kind: "fix", cr_id: r.cr_id,
                     title: this._label(r),
-                    description: (r.status === "REJECTED" ? "Rejected" : "Returned for changes") + " · " + this._ago(r.modifiedAt),
+                    description: (r.status === "REJECTED" ? "Rejected"
+                        : (r.status === "POSTING_FAILED" ? "Posting to SAP failed" : "Returned for changes")) +
+                        " · " + this._ago(r.modifiedAt),
                     tag: "Fix", tagState: "Error"
                 };
             }.bind(this)));
@@ -154,8 +192,8 @@ sap.ui.define([
             var iTodo = aPending.length;
             oHome.setProperty("/subtitle", iTodo
                 ? "You have " + this._plural(iTodo, "request") + " waiting for your decision."
-                : (aReturned.length
-                    ? this._plural(aReturned.length, "request") + " need your correction."
+                : (iReturned
+                    ? this._plural(iReturned, "request") + " need your correction."
                     : "You are all caught up."));
 
             oHome.setProperty("/activity", aNotifs.map(function (n) {

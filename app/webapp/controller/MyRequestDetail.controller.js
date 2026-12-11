@@ -126,6 +126,13 @@ sap.ui.define([
 
                 oVm.setProperty("/busy",         false);
                 oVm.setProperty("/status",       oData.status       || "\u2014");
+                // readable status + colour for the header (IN_APPROVAL -> In Approval)
+                var mState = { DRAFT: "None", IN_APPROVAL: "Warning", APPROVED: "Success", POSTED: "Success",
+                               REJECTED: "Error", SENT_BACK: "Warning", CANCELLED: "None", POSTING_FAILED: "Error" };
+                oVm.setProperty("/statusText", oData.status
+                    ? oData.status.toLowerCase().replace(/_/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); })
+                    : "\u2014");
+                oVm.setProperty("/statusState", mState[oData.status] || "None");
                 oVm.setProperty("/type",         oData.request_type || "\u2014");
                 oVm.setProperty("/category",     oData.bp_category_category_id        || "\u2014");
                 oVm.setProperty("/accountGroup", oData.account_group_account_group_id || "\u2014");
@@ -494,7 +501,6 @@ sap.ui.define([
                 oTabs.addItem(new IconTabFilter({
                     key    : "__empty",
                     text   : "No Values",
-                    icon   : "sap-icon://form",
                     content: [new Text({
                         text : "No field values were saved for this role.",
                         class: "sapUiSmallMargin"
@@ -518,7 +524,6 @@ sap.ui.define([
                 oTabs.addItem(new IconTabFilter({
                     key    : "__prereqs",
                     text   : "Prerequisites",
-                    icon   : "sap-icon://key",
                     count  : String(aPrereqs.length),
                     content: [oPrereqVBox]
                 }));
@@ -571,7 +576,6 @@ sap.ui.define([
             aMainOrder.forEach(function (sTrueTab) {
                 var oTabMeta  = that._mGroupMeta[sTrueTab] || {};
                 var sTabLabel = oTabMeta.description || sTrueTab.replace(/_/g, " ");
-                var sTabIcon  = oTabMeta.icon        || "sap-icon://form";
                 var mSubs     = mMainGroups[sTrueTab];
 
                 // Count total fields in this tab
@@ -626,7 +630,6 @@ sap.ui.define([
                 oTabs.addItem(new IconTabFilter({
                     key    : sTrueTab,
                     text   : sTabLabel,
-                    icon   : sTabIcon,
                     count  : String(iTotal),
                     content: [oTabVBox]
                 }));
@@ -690,7 +693,6 @@ sap.ui.define([
             return new IconTabFilter({
                 key    : "__attachments",
                 text   : "Attachments",
-                icon   : "sap-icon://attachment",
                 count  : aAtts.length ? String(aAtts.length) : "",
                 content: [oVBox]
             });
@@ -889,10 +891,9 @@ sap.ui.define([
                 oBox.addItem(new MessageStrip({
                     type: "Information",
                     showIcon: true,
-                    class: "sapUiSmallMarginBottom",
                     text: sStatus === "DRAFT"
-                        ? "This request hasn't been submitted yet — the release strategy, release codes and approvers are determined automatically when you submit it."
-                        : "No release strategy steps were found for this request."
+                        ? "This request hasn't been submitted yet — the approval flow, approval levels and approvers are determined automatically when you submit it."
+                        : "No approval steps were found for this request."
                 }));
                 return;
             }
@@ -927,30 +928,27 @@ sap.ui.define([
                 REJECTED: "Error", SENT_BACK: "Warning", CANCELLED: "None", POSTING_FAILED: "Error"
             };
 
-            oBox.addItem(new Panel({
-                class: "sapUiSmallMarginBottom",
-                content: [
-                    new HBox({
-                        alignItems: "Center",
-                        class: "sapUiSmallMargin",
-                        items: [
-                            new Icon({ src: "sap-icon://workflow-tasks", size: "1.5rem", class: "sapUiSmallMarginEnd", color: "Default" }),
-                            new VBox({ items: [
-                                new Title({ text: sStrategyTitle, level: "H5" }),
-                                new ObjectStatus({
-                                    text : sHeaderStatus || "—",
-                                    state: mHeaderStatusState[sHeaderStatus] || "None",
-                                    class: "sapUiTinyMarginTop"
-                                }),
-                                new Text({
-                                    text : oCrStrategy.determined_at ? "Determined " + that._fmtDate(oCrStrategy.determined_at) : "",
-                                    class: "sapMDMFlowArrowLabel sapUiTinyMarginTop"
-                                })
-                            ] })
-                        ]
-                    })
+            // Summary as label / value pairs on one row, left-aligned with the
+            // section titles below (same read-only look as the other detail screens)
+            var fnPair = function (sLabel, oValue) {
+                return new VBox({ items: [new Label({ text: sLabel }), oValue] })
+                    .addStyleClass("sapUiMediumMarginEnd sapUiSmallMarginBottom");
+            };
+            var sStatusLabel = (sHeaderStatus || "—").toLowerCase().replace(/_/g, " ")
+                .replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+            oBox.addItem(new HBox({
+                wrap: "Wrap",
+                items: [
+                    fnPair("Approval Flow", new Text({ text: sStrategyTitle.replace(/^Strategy /, "") })),
+                    fnPair("Status", new ObjectStatus({
+                        text : sStatusLabel,
+                        state: mHeaderStatusState[sHeaderStatus] || "None"
+                    })),
+                    fnPair("Determined On", new Text({
+                        text: oCrStrategy.determined_at ? that._fmtDate(oCrStrategy.determined_at) : "—"
+                    }))
                 ]
-            }));
+            }).addStyleClass("sapUiSmallMarginBottom"));
 
             // ── 2. Approval flow — the relevant approvers, grouped into
             //      stages exactly the way the Release Strategy admin
@@ -959,11 +957,11 @@ sap.ui.define([
             //      stage = the first one that isn't fully APPROVED yet —
             //      computed here rather than trusted from current_step
             //      (see the note above) ──────────────────────────────
-            oBox.addItem(new Title({ text: "Approval Flow", level: "H4", class: "sapUiTinyMarginBottom" }));
+            oBox.addItem(new Title({ text: "Approval Steps", level: "H5" }).addStyleClass("sapUiSmallMarginBottom"));
 
             var aStages = this._computeRsStages(aSteps);
             var iCurrentStageIdx = this._computeCurrentStageIndex(aStages);
-            var oFlow = new HBox({ alignItems: "Center", wrap: "Wrap", class: "sapUiSmallMarginBottom" });
+            var oFlow = new HBox({ alignItems: "Center", wrap: "Wrap" }).addStyleClass("sapUiSmallMarginBottom");
 
             aStages.forEach(function (aStageSteps, idx) {
                 if (idx > 0) { oFlow.addItem(that._buildRsFlowArrow("Then")); }
@@ -989,7 +987,7 @@ sap.ui.define([
             oBox.addItem(oFlow);
 
             // ── 3. Decision history ──────────────────────────────────
-            oBox.addItem(new Title({ text: "Decision History", level: "H4", class: "sapUiTinyMarginTop sapUiTinyMarginBottom" }));
+            oBox.addItem(new Title({ text: "Decision History", level: "H5" }).addStyleClass("sapUiSmallMarginTop sapUiSmallMarginBottom"));
 
             var mActionWord = { APPROVE: "Approved", REJECT: "Rejected", SEND_BACK: "Sent back" };
             var aEvents = (this._aRsDecisions || []).map(function (d) {
@@ -1008,15 +1006,14 @@ sap.ui.define([
             } else {
                 aEvents.forEach(function (ev) {
                     oBox.addItem(new HBox({
-                        class: "sapUiTinyMarginBottom",
                         items: [
-                            new Icon({ src: "sap-icon://record", size: "0.7rem", class: "sapUiTinyMarginTop sapUiTinyMarginEnd" }),
+                            new Icon({ src: "sap-icon://record", size: "0.7rem" }).addStyleClass("sapUiTinyMarginTop sapUiTinyMarginEnd"),
                             new VBox({ items: [
-                                new Text({ text: ev.title, class: "sapMDMFlowCodeName" }),
+                                new Text({ text: ev.title }).addStyleClass("sapMDMFlowCodeName"),
                                 new Text({ text: ev.meta })
                             ] })
                         ]
-                    }));
+                    }).addStyleClass("sapUiTinyMarginBottom"));
                 });
             }
         },
@@ -1116,7 +1113,7 @@ sap.ui.define([
                             new Text({ text: step.release_code_release_code_id + (sDesc ? " — " + sDesc : "") })
                                 .addStyleClass("sapMDMFlowCodeName"),
                             new Text({ text: "Approver: " + sApproverNames }).addStyleClass("sapMDMFlowArrowLabel"),
-                            new ObjectStatus({ text: sStatusText, state: sState, class: "sapUiTinyMarginTop" })
+                            new ObjectStatus({ text: sStatusText, state: sState }).addStyleClass("sapUiTinyMarginTop")
                         ]
                     })
                 ]

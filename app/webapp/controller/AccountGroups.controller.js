@@ -110,9 +110,10 @@ sap.ui.define([
             if (sType === "VENDOR")   { return "Vendor"; }
             return sType || "—";
         },
-        formatNumberRange: function (sMode) {
-            if (sMode === "INTERNAL") { return "Internal (1–999999)"; }
-            if (sMode === "EXTERNAL") { return "External (A–Z)"; }
+        // Internal / External number assignment flag
+        formatNumbering: function (sMode) {
+            if (sMode === "INTERNAL") { return "Internal"; }
+            if (sMode === "EXTERNAL") { return "External"; }
             return sMode || "—";
         },
         formatActiveText: function (vActive) {
@@ -302,7 +303,7 @@ sap.ui.define([
                         "Technical Name": oCtx.getProperty("technical_name"),
                         "Description"   : oCtx.getProperty("description"),
                         "Type"          : oCtx.getProperty("type"),
-                        "Number Range"  : oCtx.getProperty("assignment_mode"),
+                        "Internal / External": this.formatNumbering(oCtx.getProperty("assignment_mode")),
                         "Active"        : oCtx.getProperty("active") ? "Yes" : "No"
                     };
                 });

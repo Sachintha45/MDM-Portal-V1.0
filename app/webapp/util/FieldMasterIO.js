@@ -9,11 +9,15 @@ sap.ui.define([
 
     // Excel upload / download of the Maintain Fields list.
     // Upload sheet: Technical Name | Label | Display Type | Data Type | Max Length | Min Length | Search Help
+    //               | Search Help Description
     // Search Help = Search Help ID: filled → Input field with that search help ("Search Help" ticked).
+    // Search Help Description = the description of an existing search help; mapped to its ID on
+    // upload. Either column can be used; when both are filled they must name the same search help.
     // The data download adds Field ID and Master Data Type in front (for reference;
     // the upload ignores them), so a downloaded file can be changed and uploaded again.
-    var HEAD = ["Technical Name", "Label", "Display Type", "Data Type", "Max Length", "Min Length", "Search Help"];
-    var WIDTHS = [22, 40, 16, 14, 12, 12, 14];
+    var HEAD = ["Technical Name", "Label", "Display Type", "Data Type", "Max Length", "Min Length", "Search Help",
+        "Search Help Description"];
+    var WIDTHS = [22, 40, 16, 14, 12, 12, 14, 40];
 
     var cell = function (r, i) { return i < 0 || r[i] === undefined || r[i] === null ? "" : String(r[i]).trim(); };
 
@@ -54,8 +58,9 @@ sap.ui.define([
                 get("/MasterDataTypes", ["master_data_type_id", "description"]),
                 this._typeLists(oModel)
             ]).then(function (a) {
-                var X = a[0], aFields = a[1], mMdt = {};
+                var X = a[0], aFields = a[1], mMdt = {}, mShDesc = {};
                 a[2].forEach(function (m) { mMdt[m.master_data_type_id] = m.description; });
+                (a[3].searchHelp || []).forEach(function (s) { mShDesc[s.code] = s.name; });
                 if (aIds && aIds.length) { aFields = aFields.filter(function (f) { return aIds.indexOf(f.field_id) >= 0; }); }
                 aFields.sort(function (x, y) { return String(x.field_id).localeCompare(String(y.field_id)); });
                 var aoa = [["Field ID", "Master Data Type"].concat(HEAD)].concat(aFields.map(function (f) {
@@ -65,7 +70,8 @@ sap.ui.define([
                         f.technical_name || "", f.description || "", bSh ? "INPUT" : (f.display_type || ""), f.data_type || "",
                         f.length === null || f.length === undefined ? "" : f.length,
                         f.min_length === null || f.min_length === undefined ? "" : f.min_length,
-                        bSh ? (f.search_help_search_help_id || "") : ""];
+                        bSh ? (f.search_help_search_help_id || "") : "",
+                        bSh ? (mShDesc[f.search_help_search_help_id] || "") : ""];
                 }));
                 var wb = X.utils.book_new();
                 var ws = X.utils.aoa_to_sheet(aoa);
@@ -109,6 +115,8 @@ sap.ui.define([
             aoa.push([]);
             aoa.push(["Either the code or the name can be used in the upload file."]);
             aoa.push(["Search Help: enter the Search Help ID for an Input field that uses a search help; leave it empty for none."]);
+            aoa.push(["Search Help Description: instead of the ID, enter the search help's Description exactly as listed above " +
+                "(case is ignored). If both are filled they must belong to the same search help."]);
             var ws = X.utils.aoa_to_sheet(aoa);
             ws["!cols"] = [{ wch: 16 }, { wch: 18 }, { wch: 3 }, { wch: 12 }, { wch: 22 }, { wch: 3 }, { wch: 14 }, { wch: 40 }];
             return ws;
@@ -180,7 +188,7 @@ sap.ui.define([
         },
 
         _rows: function (aoa) {
-            var col = { tech: -1, desc: -1, disp: -1, type: -1, max: -1, min: -1, sh: -1 };
+            var col = { tech: -1, desc: -1, disp: -1, type: -1, max: -1, min: -1, sh: -1, shd: -1 };
             aoa[0].forEach(function (h, i) {
                 var s = String(h || "").toLowerCase().replace(/[^a-z0-9]/g, "");
                 if (/^(technicalname|techname|fieldname)$/.test(s)) { col.tech = i; }
@@ -190,6 +198,7 @@ sap.ui.define([
                 else if (/^(maxlength|maxlen|length)$/.test(s)) { col.max = i; }
                 else if (/^(minlength|minlen)$/.test(s)) { col.min = i; }
                 else if (/^(searchhelp|searchhelpid)$/.test(s)) { col.sh = i; }
+                else if (/^(searchhelpdescription|searchhelpdesc|searchhelptext|searchhelpname)$/.test(s)) { col.shd = i; }
             });
             var aMissing = [];
             if (col.tech < 0) { aMissing.push("Technical Name"); }
@@ -207,9 +216,11 @@ sap.ui.define([
                     display_type: cell(r, col.disp), data_type: cell(r, col.type),
                     length: cell(r, col.max), min_length: cell(r, col.min),
                     // null = no Search Help column in the file (an older template): search helps stay as they are
-                    search_help: col.sh < 0 ? null : cell(r, col.sh), _sheetRow: idx + 2
+                    search_help: col.sh < 0 ? null : cell(r, col.sh),
+                    search_help_desc: col.shd < 0 ? null : cell(r, col.shd), _sheetRow: idx + 2
                 };
-                if (!o.technical_name && !o.description && !o.display_type && !o.data_type && !o.length && !o.min_length && !o.search_help) { return; }   // blank line
+                if (!o.technical_name && !o.description && !o.display_type && !o.data_type && !o.length && !o.min_length &&
+                    !o.search_help && !o.search_help_desc) { return; }   // blank line
                 aOut.push(o);
             });
             if (!aOut.length) { throw new Error("The file contains no field rows."); }
@@ -233,7 +244,8 @@ sap.ui.define([
             oOp.setParameter("fullRefresh", !!bFull);
             oOp.setParameter("rows", aRows.map(function (r) {
                 return { technical_name: r.technical_name, description: r.description, display_type: r.display_type,
-                         data_type: r.data_type, length: r.length, min_length: r.min_length, search_help: r.search_help };
+                         data_type: r.data_type, length: r.length, min_length: r.min_length, search_help: r.search_help,
+                         search_help_desc: r.search_help_desc };
             }));
             return oOp.execute("$direct").then(function () {
                 var oRes = oOp.getBoundContext().getObject();

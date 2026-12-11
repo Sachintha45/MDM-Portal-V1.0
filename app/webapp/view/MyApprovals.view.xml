@@ -4,7 +4,8 @@
     xmlns="sap.m"
     xmlns:f="sap.f"
     xmlns:core="sap.ui.core"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <f:DynamicPage id="myApprovalsPage" fitContent="true"
         toggleHeaderOnTitleClick="false" headerExpanded="true" preserveHeaderStateOnScroll="false"
@@ -12,10 +13,18 @@
         <f:title>
             <f:DynamicPageTitle>
                 <f:heading>
-                    <Title text="My Approvals" level="H2" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="My Approvals" level="H2" wrapping="false"/>
+                    </HBox>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="My Approvals" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="My Approvals" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
                 <f:actions>
                     <Button icon="sap-icon://refresh" tooltip="Refresh" press=".onRefresh"/>

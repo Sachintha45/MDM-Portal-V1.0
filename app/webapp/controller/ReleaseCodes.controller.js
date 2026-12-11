@@ -85,7 +85,7 @@ sap.ui.define([
             if (oHeaderCtx) {
                 oHeaderCtx.requestProperty("$count").then(function (iTotal) {
                     var oTitle = this.byId("tableTitle");
-                    if (oTitle) { oTitle.setText("Release Codes (" + (iTotal || 0) + ")"); }
+                    if (oTitle) { oTitle.setText("Approval Levels (" + (iTotal || 0) + ")"); }
                 }.bind(this));
             }
 
@@ -224,7 +224,7 @@ sap.ui.define([
             var that = this;
             var aSelected = this.byId("codesTable").getSelectedItems();
             if (!aSelected.length) { return; }
-            MessageBox.confirm("Delete " + aSelected.length + " release code(s)? This cannot be undone.", {
+            MessageBox.confirm("Delete " + aSelected.length + " approval level(s)? This cannot be undone.", {
                 title  : "Confirm Deletion",
                 onClose: function (sAction) {
                     if (sAction === MessageBox.Action.OK) {
@@ -265,7 +265,7 @@ sap.ui.define([
                 var aData = aCtx.map(function (oCtx) {
                     var oData = oCtx.getObject();
                     return {
-                        "Code"             : oData.release_code_id,
+                        "Level ID"         : oData.release_code_id,
                         "Description"      : oData.description,
                         "Master Data Type" : oData.master_data_type_master_data_type_id || "Any",
                         "SLA (hours)"      : oData.sla_hours,
