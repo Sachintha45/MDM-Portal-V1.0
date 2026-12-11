@@ -9,15 +9,13 @@ sap.ui.define([
 
     // Excel upload / download of the Maintain Fields list.
     // Upload sheet: Technical Name | Label | Display Type | Data Type | Max Length | Min Length | Search Help
-    //               | Search Help Description
     // Search Help = Search Help ID: filled → Input field with that search help ("Search Help" ticked).
-    // Search Help Description = the description of an existing search help; mapped to its ID on
-    // upload. Either column can be used; when both are filled they must name the same search help.
+    // The template and download no longer carry a "Search Help Description" column; an older file
+    // that still has one is accepted (mapped to the search help ID on upload).
     // The data download adds Field ID and Master Data Type in front (for reference;
     // the upload ignores them), so a downloaded file can be changed and uploaded again.
-    var HEAD = ["Technical Name", "Label", "Display Type", "Data Type", "Max Length", "Min Length", "Search Help",
-        "Search Help Description"];
-    var WIDTHS = [22, 40, 16, 14, 12, 12, 14, 40];
+    var HEAD = ["Technical Name", "Label", "Display Type", "Data Type", "Max Length", "Min Length", "Search Help"];
+    var WIDTHS = [22, 40, 16, 14, 12, 12, 14];
 
     var cell = function (r, i) { return i < 0 || r[i] === undefined || r[i] === null ? "" : String(r[i]).trim(); };
 
@@ -58,9 +56,8 @@ sap.ui.define([
                 get("/MasterDataTypes", ["master_data_type_id", "description"]),
                 this._typeLists(oModel)
             ]).then(function (a) {
-                var X = a[0], aFields = a[1], mMdt = {}, mShDesc = {};
+                var X = a[0], aFields = a[1], mMdt = {};
                 a[2].forEach(function (m) { mMdt[m.master_data_type_id] = m.description; });
-                (a[3].searchHelp || []).forEach(function (s) { mShDesc[s.code] = s.name; });
                 if (aIds && aIds.length) { aFields = aFields.filter(function (f) { return aIds.indexOf(f.field_id) >= 0; }); }
                 aFields.sort(function (x, y) { return String(x.field_id).localeCompare(String(y.field_id)); });
                 var aoa = [["Field ID", "Master Data Type"].concat(HEAD)].concat(aFields.map(function (f) {
@@ -70,8 +67,7 @@ sap.ui.define([
                         f.technical_name || "", f.description || "", bSh ? "INPUT" : (f.display_type || ""), f.data_type || "",
                         f.length === null || f.length === undefined ? "" : f.length,
                         f.min_length === null || f.min_length === undefined ? "" : f.min_length,
-                        bSh ? (f.search_help_search_help_id || "") : "",
-                        bSh ? (mShDesc[f.search_help_search_help_id] || "") : ""];
+                        bSh ? (f.search_help_search_help_id || "") : ""];
                 }));
                 var wb = X.utils.book_new();
                 var ws = X.utils.aoa_to_sheet(aoa);
@@ -115,8 +111,6 @@ sap.ui.define([
             aoa.push([]);
             aoa.push(["Either the code or the name can be used in the upload file."]);
             aoa.push(["Search Help: enter the Search Help ID for an Input field that uses a search help; leave it empty for none."]);
-            aoa.push(["Search Help Description: instead of the ID, enter the search help's Description exactly as listed above " +
-                "(case is ignored). If both are filled they must belong to the same search help."]);
             var ws = X.utils.aoa_to_sheet(aoa);
             ws["!cols"] = [{ wch: 16 }, { wch: 18 }, { wch: 3 }, { wch: 12 }, { wch: 22 }, { wch: 3 }, { wch: 14 }, { wch: 40 }];
             return ws;

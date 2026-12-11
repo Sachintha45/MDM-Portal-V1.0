@@ -12,15 +12,9 @@
  *  - Field Name: the field's Technical Name. A field may only appear once in a
  *    file (or several times with the same placement).
  *
- * UploadRoleFields (BP Roles page) — the same sheet plus Role
- *  - Role (required): the BP role's Technical Name (or its BP Role ID).
- *  - A field may be in several roles: one row per role.
- *  - Master Data Type / Parent / Sub Section are for reference only: this upload
- *    never changes a field's section (use the Sections upload for that).
- *  - New assignments are added as Optional, at the end of the role; assignments
- *    that already exist are kept as they are.
+ * UploadRoleFields (BP Roles page) — see uploadRoleFields below.
  *
- * Both: rows without a field name are skipped (a data download lists empty
+ * Rows without a field name are skipped (a data download lists empty
  * sections that way). The whole file is checked first; with any error nothing is
  * saved. Changes go through the service, so the checks and the field's Change
  * History work as for a change made on screen.
@@ -156,7 +150,402 @@ const savePlacements = async (srv, mPlan) => {
 };
 
 
+/*
+ * UploadSections (Sections page) — sheet: Section ID | Master Data Type | Label | Parent Section | Field ID
+ * One row per section, or one row per field of a section (the section columns repeated):
+ *  - Section ID: an existing Section ID updates that section (Label, Parent Section).
+ *    Empty, or a key of your own (e.g. NEW1), creates a new section; its real ID is
+ *    generated (BPG0001 …). The key lets other rows of the file name it as their parent.
+ *  - Master Data Type (required for a new section): description or ID. The Master Data
+ *    Type of an existing section is not changed by the upload.
+ *  - Label (required for a new section).
+ *  - Parent Section (optional; empty = a parent section, or for an existing section: keep
+ *    its parent): an existing Section ID, the label
+ *    of a parent section of that Master Data Type, or a Section ID / key / label of a
+ *    section in the same file.
+ *  - Field ID (optional): the field is put into the section (a field's Field ID, or its
+ *    Technical Name when that is unique).
+ * New sections are added active, at the end of their level. All rows are checked first
+ * and everything is saved in one transaction: with any error nothing is saved. Sections
+ * are created through the service, so the checks of the Sections screen apply.
+ */
+const uploadSections = async (srv, req) => {
+    const rows = req.data.rows || [];
+    if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
+
+    const aMdt = await SELECT.from('mdm.portal.MasterDataType').columns('master_data_type_id', 'description');
+    const mMdt = {};
+    aMdt.forEach(m => { mMdt[norm(m.master_data_type_id)] = m; mMdt[norm(m.description)] = m; });
+    const oBp = aMdt.find(m => BP_ALIASES.includes(norm(m.master_data_type_id)) || BP_ALIASES.includes(norm(m.description)));
+    if (oBp) { BP_ALIASES.forEach(k => { if (!mMdt[k]) { mMdt[k] = oBp; } }); }
+    const family = (sId) => { const m = mMdt[norm(sId)]; return m ? m.master_data_type_id : sId; };
+
+    const aGroups = await SELECT.from('mdm.portal.FieldGroup')
+        .columns('group_id', 'description', 'parent_group_id_group_id', 'master_data_type_master_data_type_id', 'sequence');
+    const mById = new Map(aGroups.map(g => [g.group_id.toUpperCase(), g]));
+    const aFields = await SELECT.from('mdm.portal.FieldMaster')
+        .columns('field_id', 'technical_name', 'main_group_group_id', 'sub_group_group_id');
+    const mFieldById = new Map(aFields.map(f => [f.field_id.toUpperCase(), f]));
+
+    const errors = [];
+
+    // ── 1. group the rows into sections ─────────────────────────────────
+    // key: the Section ID / own key, else Master Data Type + Parent + Label
+    const aSec = []; const mSec = new Map();
+    rows.forEach((r, i) => {
+        const o = { id: text(r.section_id), mdt: text(r.master_data_type), label: text(r.label),
+            parent: text(r.parent_section), field: text(r.field), row: i + 1 };
+        if (!o.id && !o.mdt && !o.label && !o.parent && !o.field) { return; }
+        const k = o.id ? 'ID|' + o.id.toUpperCase() : 'NEW|' + norm(o.mdt) + '|' + norm(o.parent) + '|' + norm(o.label);
+        let s = mSec.get(k);
+        if (!s) {
+            s = { key: k, id: o.id, mdtIn: o.mdt, label: o.label, parentIn: o.parent, row: o.row, fields: [] };
+            mSec.set(k, s); aSec.push(s);
+        } else {
+            // repeated rows of one section must agree on its columns
+            const diff = (a, b) => a && b && norm(a) !== norm(b);
+            if (diff(o.mdt, s.mdtIn) || diff(o.label, s.label) || diff(o.parent, s.parentIn)) {
+                errors.push({ row: o.row, message: `Section ${o.id || o.label} is also in row ${s.row} with a different ` +
+                    'Master Data Type, Label or Parent Section.' });
+            }
+            s.mdtIn = s.mdtIn || o.mdt; s.label = s.label || o.label; s.parentIn = s.parentIn || o.parent;
+        }
+        if (o.field) { s.fields.push({ value: o.field, row: o.row }); }
+    });
+    if (!aSec.length) { return req.reject(400, 'The file contains no rows.'); }
+
+    // ── 2. check each section ───────────────────────────────────────────
+    aSec.forEach(s => {
+        const err = (m) => errors.push({ row: s.row, message: m });
+        s.existing = s.id ? mById.get(s.id.toUpperCase()) || null : null;
+        if (s.existing) {
+            s.mdt = family(s.existing.master_data_type_master_data_type_id);
+            const oIn = s.mdtIn ? mMdt[norm(s.mdtIn)] : null;
+            if (s.mdtIn && !oIn) { err(`Master Data Type "${s.mdtIn}" is not known. Use one of: ${aMdt.map(m => m.description).join(', ')}.`); }
+            else if (oIn && oIn.master_data_type_id !== s.mdt) {
+                err(`Section ${s.existing.group_id} belongs to Master Data Type "${s.existing.master_data_type_master_data_type_id}"; ` +
+                    'the upload does not change the Master Data Type of a section.');
+            }
+            s.mdtStored = s.existing.master_data_type_master_data_type_id;
+            s.label = s.label || s.existing.description;
+        } else {
+            const oIn = mMdt[norm(s.mdtIn)];
+            if (!s.mdtIn) { err('Master Data Type is required for a new section.'); }
+            else if (!oIn) { err(`Master Data Type "${s.mdtIn}" is not known. Use one of: ${aMdt.map(m => m.description).join(', ')}.`); }
+            else { s.mdt = oIn.master_data_type_id; s.mdtStored = oIn.master_data_type_id; }
+            if (!s.label) { err('Label is required for a new section.'); }
+        }
+        if (s.label && s.label.length > 100) { err('Label is longer than 100 characters.'); }
+    });
+
+    // ── 3. resolve the parents (existing sections or sections of the file) ──
+    const mFileKey = new Map();          // Section ID / own key (upper case) → file section
+    aSec.forEach(s => { if (s.id) { mFileKey.set(s.id.toUpperCase(), s); } });
+    aSec.forEach(s => {
+        const err = (m) => errors.push({ row: s.row, message: m });
+        s.parentSec = null; s.parentId = null;
+        if (!s.parentIn) {
+            // empty cell: a new section is a parent section; an existing one keeps its parent
+            if (s.existing) { s.parentId = s.existing.parent_group_id_group_id || null; }
+            return;
+        }
+        const sIn = s.parentIn.toUpperCase();
+        const oFile = mFileKey.get(sIn);
+        if (oFile && oFile !== s) { s.parentSec = oFile; return; }
+        const oDb = mById.get(sIn);
+        if (oDb) { s.parentId = oDb.group_id; return; }
+        // by label: a section of the file, else an existing parent section of the same type
+        const aFileHit = aSec.filter(x => x !== s && !x.parentIn && norm(x.label) === norm(s.parentIn) && x.mdt === s.mdt);
+        if (aFileHit.length === 1) { s.parentSec = aFileHit[0]; return; }
+        const aDbHit = aGroups.filter(g => !g.parent_group_id_group_id && family(g.master_data_type_master_data_type_id) === s.mdt
+            && norm(g.description) === norm(s.parentIn));
+        if (aDbHit.length === 1) { s.parentId = aDbHit[0].group_id; return; }
+        if (aFileHit.length + aDbHit.length > 1) {
+            return err(`Parent Section "${s.parentIn}" fits several sections; put the Section ID in the cell instead.`);
+        }
+        err(`Parent Section "${s.parentIn}" does not exist (use a Section ID, the label of a parent section, or a key from this file).`);
+    });
+    // parent loops inside the file
+    aSec.forEach(s => {
+        const seen = new Set([s]);
+        for (let p = s.parentSec; p; p = p.parentSec) {
+            if (seen.has(p)) { errors.push({ row: s.row, message: `Section ${s.id || s.label} is its own parent (loop in Parent Section).` }); break; }
+            seen.add(p);
+        }
+    });
+
+    // ── 4. fields: one section per field ────────────────────────────────
+    const mFieldPlan = new Map();        // field_id → { sec, row }
+    aSec.forEach(s => s.fields.forEach(f => {
+        const err = (m) => errors.push({ row: f.row, message: m });
+        let oF = mFieldById.get(f.value.toUpperCase());
+        if (!oF) {
+            const aT = aFields.filter(x => text(x.technical_name).toUpperCase() === f.value.toUpperCase());
+            if (aT.length === 1) { oF = aT[0]; }
+            else if (aT.length > 1) { return err(`Field "${f.value}" fits ${aT.length} fields (${aT.map(x => x.field_id).join(', ')}); use the Field ID.`); }
+            else { return err(`Field "${f.value}" does not exist (Field ID).`); }
+        }
+        const oPrev = mFieldPlan.get(oF.field_id);
+        if (oPrev && oPrev.sec !== s) { return err(`Field ${oF.field_id} is also in row ${oPrev.row} with a different section.`); }
+        if (!oPrev) { mFieldPlan.set(oF.field_id, { sec: s, row: f.row, field: oF }); }
+    }));
+    if (errors.length) { return rejected(errors, { created: 0, updated: 0, unchanged: 0, assigned: 0 }); }
+
+    // ── 5. save: parents before children, all in this transaction ───────
+    const { FieldGroups, FieldMasters } = srv.entities;
+    const mNextSeq = {};
+    const nextSeq = (sParent, sMdt) => {
+        const k = (sParent || '#') + '|' + sMdt;
+        if (mNextSeq[k] === undefined) {
+            mNextSeq[k] = aGroups.filter(g => (g.parent_group_id_group_id || null) === (sParent || null)
+                && (sParent || family(g.master_data_type_master_data_type_id) === family(sMdt)))
+                .reduce((n, g) => Math.max(n, g.sequence || 0), 0);
+        }
+        return ++mNextSeq[k];
+    };
+    let created = 0, updated = 0, unchanged = 0, assigned = 0;
+    const done = new Set();
+    const save = async (s) => {
+        if (done.has(s)) { return; }
+        if (s.parentSec) { await save(s.parentSec); s.parentId = s.parentSec.groupId; }
+        const sParent = s.parentId || null;
+        if (s.existing) {
+            s.groupId = s.existing.group_id;
+            const set = {};
+            if (s.label !== s.existing.description) { set.description = s.label; }
+            if (sParent !== (s.existing.parent_group_id_group_id || null)) { set.parent_group_id_group_id = sParent; }
+            if (Object.keys(set).length) { await srv.run(UPDATE(FieldGroups, s.groupId).with(set)); updated++; }
+            else { unchanged++; }
+        } else {
+            await srv.run(INSERT.into(FieldGroups).entries({
+                description: s.label, master_data_type_master_data_type_id: s.mdtStored,
+                parent_group_id_group_id: sParent, sequence: nextSeq(sParent, s.mdtStored), active: true
+            }));
+            // the generated ID: the label is unique at its level
+            const aNew = await SELECT.from('mdm.portal.FieldGroup').columns('group_id', 'description')
+                .where({ master_data_type_master_data_type_id: s.mdtStored, parent_group_id_group_id: sParent });
+            const oNew = aNew.find(g => norm(g.description) === norm(s.label));
+            if (!oNew) { throw new Error(`section "${s.label}" was not created`); }
+            s.groupId = oNew.group_id;
+            created++;
+        }
+        done.add(s);
+    };
+    try {
+        for (const s of aSec) {
+            try { await save(s); }
+            catch (e) { e.message = `Row ${s.row} (section ${s.id || s.label}): ${e.message}`; throw e; }
+        }
+        // fields: a parent section → main group; a child section → its parent as main group
+        for (const p of mFieldPlan.values()) {
+            const sec = p.sec, sId = sec.groupId, sPar = sec.parentId || null;
+            const sMain = sPar || sId, sSub = sPar ? sId : null;
+            if ((p.field.main_group_group_id || null) === sMain && (p.field.sub_group_group_id || null) === sSub) { continue; }
+            try { await srv.run(UPDATE(FieldMasters, p.field.field_id).with({ main_group_group_id: sMain, sub_group_group_id: sSub })); }
+            catch (e) { e.message = `Row ${p.row} (field ${p.field.field_id}): ${e.message}`; throw e; }
+            assigned++;
+        }
+    } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
+
+    const sMsg = `${created} section(s) created, ${updated} updated, ${unchanged} unchanged` +
+        (mFieldPlan.size ? `; ${assigned} field(s) assigned to their section` : '') + '.';
+    console.log(`[UploadSections] ${sMsg}`);
+    return { success: true, message: sMsg, created, updated, unchanged, assigned, errors: [] };
+};
+
+/*
+ * UploadRoleFields (BP Roles page) — sheet:
+ *   BP Role ID | SAP Role Name | Description | BP Type | BP number required | Sequence no
+ *   | Field ID | Field Sequence Number
+ * One row per field of a role (the role columns repeated), or a row without Field ID
+ * for a role on its own.
+ *  - The role: by BP Role ID, else by SAP Role Name (technical name). An existing role
+ *    is updated with the cells that are filled (empty = keep). An unknown one is
+ *    created (SAP Role Name and Description required; Master Data Type Business
+ *    Partner; BP Role ID kept when given, else generated).
+ *  - BP number required: Yes / No (also Y, N, X, True, False, 1, 0).
+ *  - Sequence no / Field Sequence Number: whole numbers greater than 0.
+ *  - Field ID (or the field's Technical Name when unique): a new assignment is added
+ *    as Optional (at the given Field Sequence Number, else at the end of the role);
+ *    an existing one keeps its status and gets the given Field Sequence Number.
+ * All rows are checked first; everything is saved in one transaction, through the
+ * service (so the role screen's checks and the change history apply).
+ */
+const yesNo = (s) => {
+    const t = text(s).toUpperCase();
+    if (!t) { return null; }
+    if (['YES', 'Y', 'X', 'TRUE', '1'].includes(t)) { return true; }
+    if (['NO', 'N', 'FALSE', '0'].includes(t)) { return false; }
+    return undefined;
+};
+const posInt = (s) => {
+    const t = text(s);
+    if (!t) { return null; }
+    return /^\d+$/.test(t) && parseInt(t, 10) > 0 ? parseInt(t, 10) : undefined;
+};
+
+const uploadRoleFields = async (srv, req) => {
+    const rows = req.data.rows || [];
+    if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
+
+    const aRoles = await SELECT.from('mdm.portal.BPRole').columns('role_id', 'technical_name', 'description',
+        'sequence', 'bp_type', 'bp_number_required');
+    const aLinks = await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id', 'field_field_id', 'sequence');
+    const aFields = await SELECT.from('mdm.portal.FieldMaster').columns('field_id', 'technical_name');
+    const aMdt = await SELECT.from('mdm.portal.MasterDataType').columns('master_data_type_id', 'description');
+    const oBp = aMdt.find(m => BP_ALIASES.includes(norm(m.master_data_type_id)) || BP_ALIASES.includes(norm(m.description)));
+    const mFieldById = new Map(aFields.map(f => [f.field_id.toUpperCase(), f]));
+    const mLink = new Map(aLinks.map(l => [l.role_role_id + '|' + l.field_field_id, l]));
+
+    const errors = [];
+    const aRoleSec = []; const mRole = new Map();
+
+    // ── 1. group rows by role and check them ────────────────────────────
+    rows.forEach((r, i) => {
+        const iRow = i + 1;
+        const err = (m) => errors.push({ row: iRow, message: m });
+        const o = { id: text(r.role_id), tech: text(r.sap_role_name), desc: text(r.description),
+            bpType: text(r.bp_type), bpNo: yesNo(r.bp_number_required), seq: posInt(r.role_sequence),
+            field: text(r.field), fseq: posInt(r.field_sequence) };
+        if (!o.id && !o.tech && !o.desc && !o.bpType && o.bpNo === null && o.seq === null && !o.field && o.fseq === null) { return; }
+        if (!o.id && !o.tech) { return err('BP Role ID or SAP Role Name is required.'); }
+        if (o.bpNo === undefined) { err(`BP number required "${text(r.bp_number_required)}" must be Yes or No.`); }
+        if (o.seq === undefined) { err(`Sequence no "${text(r.role_sequence)}" must be a whole number greater than 0.`); }
+        if (o.fseq === undefined) { err(`Field Sequence Number "${text(r.field_sequence)}" must be a whole number greater than 0.`); }
+        if (o.tech.length > 10) { err(`SAP Role Name "${o.tech}" is longer than 10 characters.`); }
+        if (o.id.length > 10) { err(`BP Role ID "${o.id}" is longer than 10 characters.`); }
+        if (o.desc.length > 100) { err('Description is longer than 100 characters.'); }
+        if (o.bpType.length > 40) { err('BP Type is longer than 40 characters.'); }
+
+        const oExist = (o.id && aRoles.find(x => x.role_id.toUpperCase() === o.id.toUpperCase()))
+            || (!o.id && aRoles.find(x => text(x.technical_name).toUpperCase() === o.tech.toUpperCase())) || null;
+        const k = oExist ? 'E|' + oExist.role_id : 'N|' + (o.id || o.tech).toUpperCase();
+        let s = mRole.get(k);
+        if (!s) {
+            s = { key: k, row: iRow, existing: oExist, id: oExist ? oExist.role_id : o.id.toUpperCase(),
+                tech: o.tech, desc: o.desc, bpType: o.bpType, bpNo: o.bpNo, seq: o.seq, fields: [] };
+            mRole.set(k, s); aRoleSec.push(s);
+        } else {
+            const clash = (a, b) => a !== null && a !== undefined && a !== '' && b !== null && b !== undefined && b !== '' &&
+                String(a).toUpperCase() !== String(b).toUpperCase();
+            if (clash(o.tech, s.tech) || clash(o.desc, s.desc) || clash(o.bpType, s.bpType) || clash(o.bpNo, s.bpNo) || clash(o.seq, s.seq)) {
+                err(`Role ${s.id || s.tech} is also in row ${s.row} with different role values (SAP Role Name, Description, BP Type, BP number required or Sequence no).`);
+            }
+            s.tech = s.tech || o.tech; s.desc = s.desc || o.desc; s.bpType = s.bpType || o.bpType;
+            if (s.bpNo === null) { s.bpNo = o.bpNo; }
+            if (s.seq === null) { s.seq = o.seq; }
+        }
+        if (o.field) { s.fields.push({ value: o.field, seq: o.fseq, row: iRow }); }
+        else if (o.fseq) { err('Field Sequence Number is given but Field ID is empty.'); }
+    });
+
+    // ── 2. role checks ──────────────────────────────────────────────────
+    aRoleSec.forEach(s => {
+        const err = (m) => errors.push({ row: s.row, message: m });
+        if (s.existing) {
+            if (s.tech && s.tech.toUpperCase() !== text(s.existing.technical_name).toUpperCase()) {
+                const oDup = aRoles.find(x => x !== s.existing && text(x.technical_name).toUpperCase() === s.tech.toUpperCase());
+                if (oDup) { err(`SAP Role Name ${s.tech} is already used by BP role ${oDup.role_id}.`); }
+            }
+        } else {
+            if (!s.tech) { err(`BP role ${s.id} does not exist; SAP Role Name is required to create it.`); }
+            if (!s.desc) { err(`BP role ${s.id || s.tech} does not exist; Description is required to create it.`); }
+            if (s.tech && aRoles.find(x => text(x.technical_name).toUpperCase() === s.tech.toUpperCase())) {
+                err(`SAP Role Name ${s.tech} is already used by another BP role; put that role's BP Role ID in the row.`);
+            }
+            if (!oBp) { err('No Business Partner master data type is maintained; a new BP role cannot be created.'); }
+        }
+        // fields of the role
+        const mSeen = new Map();
+        s.fields.forEach(f => {
+            const ferr = (m) => errors.push({ row: f.row, message: m });
+            let oF = mFieldById.get(f.value.toUpperCase());
+            if (!oF) {
+                const aT = aFields.filter(x => text(x.technical_name).toUpperCase() === f.value.toUpperCase());
+                if (aT.length === 1) { oF = aT[0]; }
+                else if (aT.length > 1) { return ferr(`Field "${f.value}" fits ${aT.length} fields (${aT.map(x => x.field_id).join(', ')}); use the Field ID.`); }
+                else { return ferr(`Field "${f.value}" does not exist (Field ID).`); }
+            }
+            const oPrev = mSeen.get(oF.field_id);
+            if (oPrev) {
+                if (f.seq && oPrev.seq && f.seq !== oPrev.seq) { ferr(`Field ${oF.field_id} is also in row ${oPrev.row} of this role with another Field Sequence Number.`); }
+                if (!oPrev.seq) { oPrev.seq = f.seq; }
+                return;
+            }
+            f.fieldId = oF.field_id;
+            mSeen.set(oF.field_id, f);
+        });
+        s.fields = [...mSeen.values()];
+    });
+    if (errors.length) { return rejected(errors, { rolesCreated: 0, rolesUpdated: 0, assigned: 0, resequenced: 0, unchanged: 0 }); }
+
+    // ── 3. save (one transaction: all or nothing) ───────────────────────
+    const { BPRoles, BPRoleFields } = srv.entities;
+    let rolesCreated = 0, rolesUpdated = 0, assigned = 0, resequenced = 0, unchanged = 0;
+    let iMaxRoleSeq = aRoles.reduce((n, x) => Math.max(n, x.sequence || 0), 0);
+    const mMaxSeq = {};
+    aLinks.forEach(l => { mMaxSeq[l.role_role_id] = Math.max(mMaxSeq[l.role_role_id] || 0, l.sequence || 0); });
+    try {
+        for (const s of aRoleSec) {
+            try {
+                if (s.existing) {
+                    const e = s.existing, set = {};
+                    if (s.tech && s.tech !== e.technical_name) { set.technical_name = s.tech.toUpperCase(); }
+                    if (s.desc && s.desc !== e.description) { set.description = s.desc; }
+                    if (s.bpType && s.bpType !== (e.bp_type || '')) { set.bp_type = s.bpType; }
+                    if (s.bpNo !== null && s.bpNo !== !!e.bp_number_required) { set.bp_number_required = s.bpNo; }
+                    if (s.seq !== null && s.seq !== e.sequence) { set.sequence = s.seq; }
+                    if (Object.keys(set).length) { await srv.run(UPDATE(BPRoles, e.role_id).with(set)); rolesUpdated++; }
+                    s.roleId = e.role_id;
+                } else {
+                    const oNew = {
+                        technical_name: s.tech.toUpperCase(), description: s.desc,
+                        master_data_type_master_data_type_id: oBp.master_data_type_id,
+                        sequence: s.seq || ++iMaxRoleSeq, active: true,
+                        bp_type: s.bpType || null, bp_number_required: s.bpNo === null ? false : s.bpNo
+                    };
+                    iMaxRoleSeq = Math.max(iMaxRoleSeq, oNew.sequence);
+                    if (s.id) { oNew.role_id = s.id; }
+                    await srv.run(INSERT.into(BPRoles).entries(oNew));
+                    const oRead = await SELECT.one.from('mdm.portal.BPRole').columns('role_id')
+                        .where({ technical_name: oNew.technical_name });
+                    if (!oRead) { throw new Error('the role was not created'); }
+                    s.roleId = oRead.role_id;
+                    rolesCreated++;
+                }
+            } catch (e) { e.message = `Row ${s.row} (BP role ${s.id || s.tech}): ${e.message}`; throw e; }
+
+            for (const f of s.fields) {
+                const oLink = mLink.get(s.roleId + '|' + f.fieldId);
+                try {
+                    if (oLink) {
+                        if (f.seq && f.seq !== oLink.sequence) {
+                            await srv.run(UPDATE(BPRoleFields, { role_role_id: s.roleId, field_field_id: f.fieldId }).with({ sequence: f.seq }));
+                            resequenced++;
+                        } else { unchanged++; }
+                    } else {
+                        const iSeq = f.seq || ((mMaxSeq[s.roleId] || 0) + 10);
+                        mMaxSeq[s.roleId] = Math.max(mMaxSeq[s.roleId] || 0, iSeq);
+                        await srv.run(INSERT.into(BPRoleFields).entries({
+                            role_role_id: s.roleId, field_field_id: f.fieldId,
+                            field_status: 'OPTIONAL', sequence: iSeq, read_only: false
+                        }));
+                        assigned++;
+                    }
+                } catch (e) { e.message = `Row ${f.row} (field ${f.fieldId}, BP role ${s.roleId}): ${e.message}`; throw e; }
+            }
+        }
+    } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
+
+    const sMsg = `BP roles: ${rolesCreated} created, ${rolesUpdated} updated. Fields: ${assigned} assigned, ` +
+        `${resequenced} re-sequenced, ${unchanged} unchanged.`;
+    console.log(`[UploadRoleFields] ${sMsg}`);
+    return { success: true, message: sMsg, rolesCreated, rolesUpdated, assigned, resequenced, unchanged, errors: [] };
+};
+
 module.exports = (srv) => {
+    srv.on('UploadSections', (req) => uploadSections(srv, req));
+
     srv.on('UploadSectionFields', async (req) => {
         const rows = req.data.rows || [];
         if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
@@ -189,68 +578,5 @@ module.exports = (srv) => {
         return { success: true, message: sMsg, updated: res.updated, unchanged: res.unchanged, skipped, errors: [] };
     });
 
-    srv.on('UploadRoleFields', async (req) => {
-        const rows = req.data.rows || [];
-        if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
-        const ctx = await loadContext();
-
-        const aRoles = await SELECT.from('mdm.portal.BPRole').columns('role_id', 'technical_name', 'description', 'account_scope');
-        const aLinks = await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id', 'field_field_id', 'sequence');
-        const mHave = new Set(aLinks.map(l => l.role_role_id + '|' + l.field_field_id));
-        const mMaxSeq = {};
-        aLinks.forEach(l => { mMaxSeq[l.role_role_id] = Math.max(mMaxSeq[l.role_role_id] || 0, l.sequence || 0); });
-
-        // ── 1. check every row ──────────────────────────────────────────
-        const errors = [];
-        const mAssign = new Map();    // role|field → { row, role, field }
-        let skipped = 0;
-        rows.forEach((r, i) => {
-            const iRow = i + 1;
-            const sField = text(r.field).toUpperCase();
-            if (!sField) { skipped++; return; }
-            const err = rowErrors(errors, iRow);
-            const iBefore = errors.length;
-
-            const sRoleIn = text(r.role);
-            let oRole = null;
-            if (!sRoleIn) { err('Role is required (the BP role\'s Technical Name).'); }
-            else {
-                oRole = aRoles.find(o => text(o.technical_name).toUpperCase() === sRoleIn.toUpperCase())
-                    || aRoles.find(o => o.role_id.toUpperCase() === sRoleIn.toUpperCase()) || null;
-                if (!oRole) { err(`BP role "${sRoleIn}" does not exist (Role = the role's Technical Name).`); }
-            }
-
-            const oField = ctx.field(sField, err);     // section columns: reference only, not used
-            if (errors.length > iBefore) { return; }
-
-            const k = oRole.role_id + '|' + oField.field_id;
-            if (!mAssign.has(k)) { mAssign.set(k, { row: iRow, role: oRole, field: oField }); }
-        });
-        if (errors.length) { return rejected(errors, { assigned: 0, unchanged: 0, sectioned: 0, skipped }); }
-
-        // ── 2. save (one transaction: all or nothing) ───────────────────
-        const { BPRoleFields } = srv.entities;
-        let assigned = 0, unchanged = 0;
-        try {
-            for (const a of mAssign.values()) {
-                if (mHave.has(a.role.role_id + '|' + a.field.field_id)) { unchanged++; continue; }
-                mMaxSeq[a.role.role_id] = (mMaxSeq[a.role.role_id] || 0) + 10;
-                try {
-                    await srv.run(INSERT.into(BPRoleFields).entries({
-                        role_role_id: a.role.role_id, field_field_id: a.field.field_id,
-                        field_status: 'OPTIONAL', sequence: mMaxSeq[a.role.role_id], read_only: false
-                    }));
-                } catch (e) {
-                    e.message = `Row ${a.row} (field ${a.field.field_id}, role ${a.role.technical_name}): ${e.message}`;
-                    throw e;
-                }
-                assigned++;
-            }
-        } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
-
-        const sMsg = `${assigned} field(s) assigned to BP roles, ${unchanged} already assigned` +
-            (skipped ? `; ${skipped} row(s) without a field name skipped` : '') + '.';
-        console.log(`[UploadRoleFields] ${sMsg}`);
-        return { success: true, message: sMsg, assigned, unchanged, sectioned: 0, skipped, errors: [] };
-    });
+    srv.on('UploadRoleFields', (req) => uploadRoleFields(srv, req));
 };

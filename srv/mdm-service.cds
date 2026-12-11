@@ -307,27 +307,96 @@ service MDMPortalService {
         errors    : array of { row : Integer; message : String; };
     };
 
-    // BP Roles upload: assigns fields to BP roles. Same sheet as the Sections
-    // upload plus Role (the role's Technical Name).
-    // A field may be in several roles (one row per role). The section columns are
-    // for reference only: a field's section is never changed here. Only adds
-    // assignments; existing ones are kept. With any error nothing is saved.
-    action UploadRoleFields(
+    // Sections upload: creates / updates sections. One row per section, or one
+    // row per field of a section: Section ID (existing ID = update; empty or a
+    // key of your own = new, ID generated), Master Data Type, Label, Parent
+    // Section (Section ID, label, or a key from the file) and Field ID
+    // (optional: the field is put into that section). With any error nothing
+    // is saved.
+    action UploadSections(
         rows : array of {
+            section_id       : String(100);
             master_data_type : String(100);
+            label            : String(100);
             parent_section   : String(100);
-            sub_section      : String(100);
             field            : String(100);
-            role             : String(100);
         }
     ) returns {
-        success    : Boolean;
-        message    : String;
-        assigned   : Integer;
-        unchanged  : Integer;
-        sectioned  : Integer;
-        skipped    : Integer;
-        errors     : array of { row : Integer; message : String; };
+        success   : Boolean;
+        message   : String;
+        created   : Integer;
+        updated   : Integer;
+        unchanged : Integer;
+        assigned  : Integer;
+        errors    : array of { row : Integer; message : String; };
+    };
+
+    // BP Roles upload: BP roles and their fields. One row per role field (the role
+    // columns repeated), or one row per role without a Field ID: BP Role ID, SAP
+    // Role Name, Description, BP Type, BP number required, Sequence no (the role),
+    // Field ID, Field Sequence Number (the assignment). An existing role is
+    // updated (empty cells keep their value), an unknown one is created. New
+    // assignments are added as Optional; existing ones keep their status (their
+    // sequence is updated when given). With any error nothing is saved.
+    action UploadRoleFields(
+        rows : array of {
+            role_id            : String(100);
+            sap_role_name      : String(100);
+            description        : String(100);
+            bp_type            : String(100);
+            bp_number_required : String(20);
+            role_sequence      : String(20);
+            field              : String(100);
+            field_sequence     : String(20);
+        }
+    ) returns {
+        success      : Boolean;
+        message      : String;
+        rolesCreated : Integer;
+        rolesUpdated : Integer;
+        assigned     : Integer;
+        resequenced  : Integer;
+        unchanged    : Integer;
+        errors       : array of { row : Integer; message : String; };
+    };
+
+    // S/4HANA API field mappings (Screen Setup > API Mappings) — maintained by upload.
+    @readonly entity APIFieldMappings as projection on portal.APIFieldMapping;
+
+    // The S/4HANA API field list with a suggested field name per API property:
+    // the saved mappings, else the portal's built-in suggestions, plus API
+    // properties nobody is mapped to yet. Source of the API Mappings download.
+    function APIFieldList() returns array of {
+        field_name   : String;
+        api_entity   : String;
+        segment      : String;
+        api_property : String;
+        value_type   : String;
+        active       : Boolean;
+        status       : String;   // Saved | Suggested | Not mapped
+        suggested_name : String; // Not mapped: the usual SAP field name
+    };
+
+    // API Mappings upload. The file is the complete list: it replaces every
+    // saved mapping. Rows without a Technical Field Name are skipped. With any
+    // error nothing is saved.
+    action UploadAPIMappings(
+        rows : array of {
+            field_name   : String(100);
+            segment      : String(100);
+            api_property : String(100);
+            value_type   : String(100);
+            active       : String(20);
+        }
+    ) returns {
+        success   : Boolean;
+        message   : String;
+        created   : Integer;
+        updated   : Integer;
+        unchanged : Integer;
+        removed   : Integer;
+        skipped   : Integer;
+        errors    : array of { row : Integer; message : String; };
     };
 
     entity ValidationRules as projection on portal.ValidationRule;

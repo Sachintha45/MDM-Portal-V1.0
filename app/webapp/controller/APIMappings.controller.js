@@ -1,0 +1,89 @@
+sap.ui.define([
+    "sap/ui/core/mvc/Controller",
+    "sap/ui/model/Filter",
+    "sap/ui/model/FilterOperator",
+    "sap/ui/model/json/JSONModel",
+    "sap/m/MessageBox",
+    "mdm/portal/util/APIMappingIO"
+], function (Controller, Filter, FilterOperator, JSONModel, MessageBox, APIMappingIO) {
+    "use strict";
+
+    // Screen Setup > API Mappings: the saved S/4HANA API field mappings, maintained by
+    // downloading the API field list, editing it in Excel and uploading it again.
+    var SEGMENTS = ["header", "name", "address", "phone", "mobile", "fax", "email", "tax", "kna1Tax", "ident",
+        "industry", "bank", "customerGeneral", "supplierGeneral", "partnerLink", "company", "sales", "purchasing"];
+
+    return Controller.extend("mdm.portal.controller.APIMappings", {
+
+        onInit: function () {
+            this.getView().setModel(new JSONModel({
+                segments: [{ key: "", text: "All" }].concat(SEGMENTS.map(function (s) { return { key: s, text: s }; })),
+                total: 0
+            }), "ui");
+            this.getOwnerComponent().getRouter().getRoute("apiMappings").attachPatternMatched(this._onRouteMatched, this);
+        },
+
+        _onRouteMatched: function () {
+            var oBinding = this.byId("mapTable").getBinding("items");
+            if (oBinding) { oBinding.refresh(); }
+            this._updateCount();
+        },
+
+        _binding: function () { return this.byId("mapTable").getBinding("items"); },
+
+        _updateCount: function () {
+            var oBinding = this._binding();
+            if (!oBinding) { return; }
+            oBinding.attachEventOnce("dataReceived", function () {
+                var oHeader = oBinding.getHeaderContext();
+                if (!oHeader) { return; }
+                oHeader.requestProperty("$count").then(function (iTotal) {
+                    this.byId("tableTitle").setText("API Mappings (" + (iTotal || 0) + ")");
+                    this.getView().getModel("ui").setProperty("/total", iTotal || 0);
+                }.bind(this));
+            }, this);
+        },
+
+        onFilterChange: function () {
+            var sSearch = (this.byId("filterSearch").getValue() || "").trim();
+            var sSeg = this.byId("filterSegment").getSelectedKey();
+            var aFilters = [];
+            if (sSearch) {
+                aFilters.push(new Filter({ and: false, filters: [
+                    new Filter({ path: "field_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                    new Filter({ path: "api_property", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
+                ] }));
+            }
+            if (sSeg) { aFilters.push(new Filter("segment", FilterOperator.EQ, sSeg)); }
+            var oBinding = this._binding();
+            if (!oBinding) { return; }
+            this._updateCount();
+            oBinding.filter(aFilters.length ? [new Filter({ filters: aFilters, and: true })] : []);
+        },
+
+        onDownload: function () {
+            this.getView().setBusy(true);
+            APIMappingIO.download(this.getOwnerComponent().getModel())
+                .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
+                .then(function () { this.getView().setBusy(false); }.bind(this));
+        },
+
+        onUploadPress: function () {
+            var iSaved = this.getView().getModel("ui").getProperty("/total");
+            APIMappingIO.pickFile(function (oFile) {
+                APIMappingIO.parseFile(oFile).then(function (aRows) {
+                    APIMappingIO.confirmUpload(aRows, iSaved, function () {
+                        this.getView().setBusy(true);
+                        APIMappingIO.upload(this.getOwnerComponent().getModel(), aRows)
+                            .then(function (oRes) {
+                                APIMappingIO.showResult(oRes);
+                                if (oRes.success) { this._onRouteMatched(); }
+                            }.bind(this))
+                            .catch(function (e) { MessageBox.error("Upload failed: " + (e.message || "Unknown error")); })
+                            .then(function () { this.getView().setBusy(false); }.bind(this));
+                    }.bind(this));
+                }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); });
+            }.bind(this));
+        }
+    });
+});

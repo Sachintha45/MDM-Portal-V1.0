@@ -13,6 +13,11 @@ sap.ui.define([
     var HEAD = ["Master Data Type", "Parent Section", "Sub Section", "Field Name"];
     var WIDTHS = [18, 32, 32, 24];
 
+    // Excel upload of the sections themselves (create / update), one row per section
+    // or one row per field of a section: Section ID | Master Data Type | Label | Parent Section | Field ID
+    var SEC_HEAD = ["Section ID", "Master Data Type", "Label", "Parent Section", "Field ID"];
+    var SEC_WIDTHS = [14, 20, 34, 22, 14];
+
     var cell = function (r, i) { return i < 0 || r[i] === undefined || r[i] === null ? "" : String(r[i]).trim(); };
 
     // all rows of an entity set, in pages (the server returns at most 1000 rows per request)
@@ -80,7 +85,7 @@ sap.ui.define([
         },
 
         // reference sheet: every section with its ID, so the user can see the exact descriptions
-        _sectionsSheet: function (X, o) {
+        _sectionsSheet: function (X, o, aNotes) {
             var mG = {};
             o.groups.forEach(function (g) { mG[g.group_id] = g; });
             var aoa = [["Section ID", "Section Description", "Master Data Type", "Section Type", "Main Section"]];
@@ -94,9 +99,11 @@ sap.ui.define([
                     g.parent_group_id_group_id ? "Sub" : "Main", p ? p.group_id + " — " + (p.description || "") : ""]);
             });
             aoa.push([]);
-            aoa.push(["Upload: Master Data Type (" + o.mdts.map(function (m) { return m.description; }).join(", ") +
-                "), Parent Section = a Main section, Sub Section (optional) = a Sub section of that Parent Section."]);
-            aoa.push(["Sections can be given by their description or their Section ID (use the ID when a description is used twice)."]);
+            (aNotes || [
+                "Upload: Master Data Type (" + o.mdts.map(function (m) { return m.description; }).join(", ") +
+                    "), Parent Section = a Main section, Sub Section (optional) = a Sub section of that Parent Section.",
+                "Sections can be given by their description or their Section ID (use the ID when a description is used twice)."
+            ]).forEach(function (s) { aoa.push([s]); });
             var ws = X.utils.aoa_to_sheet(aoa);
             ws["!cols"] = [{ wch: 12 }, { wch: 34 }, { wch: 18 }, { wch: 12 }, { wch: 34 }];
             return ws;
@@ -112,6 +119,27 @@ sap.ui.define([
                 X.utils.book_append_sheet(wb, ws, "Field Assignment");
                 X.utils.book_append_sheet(wb, SectionFieldIO._sectionsSheet(X, a[1]), "Sections");
                 X.writeFile(wb, "Section_Field_Assignment_Template.xlsx");
+            });
+        },
+
+        // Template for creating / updating sections, with the existing sections for reference
+        downloadSectionsTemplate: function (oModel) {
+            return Promise.all([ValueTableIO.loadXlsx(), this._load(oModel)]).then(function (a) {
+                var X = a[0], o = a[1];
+                var wb = X.utils.book_new();
+                var ws = X.utils.aoa_to_sheet([SEC_HEAD]);
+                ws["!cols"] = SEC_WIDTHS.map(function (w) { return { wch: w }; });
+                X.utils.book_append_sheet(wb, ws, "Sections Upload");
+                X.utils.book_append_sheet(wb, SectionFieldIO._sectionsSheet(X, o, [
+                    "Section ID: an existing Section ID updates that section (Label, Parent Section). Leave it empty, or enter a key of your own " +
+                        "(e.g. NEW1), to create a new section: its Section ID is generated. The key lets other rows name it as their Parent Section.",
+                    "Master Data Type: " + o.mdts.map(function (m) { return m.description; }).join(", ") +
+                        " (required for a new section; the Master Data Type of an existing section is not changed).",
+                    "Label: the section's label (required for a new section; unique among the sections at the same level).",
+                    "Parent Section: empty = a parent section. Otherwise an existing Section ID, the label of a parent section, or a key / label from the file.",
+                    "Field ID (optional): the field is put into the section. To put several fields into one section, repeat the section on more rows."
+                ]), "Existing Sections");
+                X.writeFile(wb, "Sections_Upload_Template.xlsx");
             });
         },
 
@@ -238,6 +266,92 @@ sap.ui.define([
             });
             if (!aOut.length) { throw new Error("The file contains no rows."); }
             return aOut;
+        },
+
+        // ── Upload of sections (create / update) ─────────────────────
+        // Reads the sheet that has a "Section ID" column and a Label (or Description) column.
+        parseSectionsFile: function (oFile) {
+            return ValueTableIO.loadXlsx().then(function (X) {
+                return new Promise(function (resolve, reject) {
+                    var oReader = new FileReader();
+                    oReader.onerror = function () { reject(new Error("The file could not be read.")); };
+                    oReader.onload = function (e) {
+                        try {
+                            var wb = X.read(e.target.result, { type: "array" });
+                            var aoa = null;
+                            for (var k = 0; k < wb.SheetNames.length && !aoa; k++) {
+                                var a = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[k]], { header: 1, raw: false, defval: "", blankrows: true });
+                                var aH = a.length ? a[0].map(function (h) { return String(h || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }) : [];
+                                if (aH.indexOf("sectionid") >= 0 && (aH.indexOf("label") >= 0 || aH.indexOf("description") >= 0)) { aoa = a; }
+                            }
+                            if (!aoa) { throw new Error("No sheet with \"Section ID\" and \"Label\" columns found. Use the template (Download Section > Download Template (Sections))."); }
+                            resolve(SectionFieldIO._sectionRows(aoa));
+                        } catch (ex) { reject(ex); }
+                    };
+                    oReader.readAsArrayBuffer(oFile);
+                });
+            });
+        },
+
+        _sectionRows: function (aoa) {
+            var col = { id: -1, mdt: -1, label: -1, parent: -1, parentId: -1, field: -1 };
+            aoa[0].forEach(function (h, i) {
+                var s = String(h || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+                if (s === "sectionid") { col.id = i; }
+                else if (/^(masterdatatype|mdt)$/.test(s)) { col.mdt = i; }
+                else if (s === "label" || (s === "description" && col.label < 0)) { col.label = i; }
+                else if (s === "parentsectionid") { col.parentId = i; }
+                else if (/^(parentsection|parent)$/.test(s)) { col.parent = i; }
+                else if (/^(fieldid|field)$/.test(s)) { col.field = i; }
+            });
+            // a data download has both "Parent Section ID" and "Parent Section" (label): the ID wins
+            if (col.parentId >= 0) { col.parent = col.parentId; }
+            var aMissing = [];
+            if (col.id < 0) { aMissing.push("Section ID"); }
+            if (col.mdt < 0) { aMissing.push("Master Data Type"); }
+            if (col.label < 0) { aMissing.push("Label"); }
+            if (aMissing.length) {
+                throw new Error("Column(s) missing in the file: " + aMissing.join(", ") + ". Use the template (Download Section > Download Template (Sections)).");
+            }
+            var aOut = [];
+            aoa.slice(1).forEach(function (r, idx) {
+                var o = { section_id: cell(r, col.id), master_data_type: cell(r, col.mdt), label: cell(r, col.label),
+                          parent_section: cell(r, col.parent), field: cell(r, col.field), _sheetRow: idx + 2 };
+                if (!o.section_id && !o.master_data_type && !o.label && !o.parent_section && !o.field) { return; }   // blank line
+                aOut.push(o);
+            });
+            if (!aOut.length) { throw new Error("The file contains no rows."); }
+            return aOut;
+        },
+
+        confirmSectionsUpload: function (aRows, fnGo) {
+            MessageBox.confirm(aRows.length + " row(s) found in the file.\n\n" +
+                "Rows with an existing Section ID update that section; the others create new sections (their Section ID is generated). " +
+                "A Field ID puts that field into the row's section. " +
+                "The file is checked first: if any row has an error, nothing is saved. Continue?", {
+                title: "Upload Sections", emphasizedAction: MessageBox.Action.OK,
+                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
+            });
+        },
+
+        uploadSections: function (oModel, aRows) {
+            var oOp = oModel.bindContext("/UploadSections(...)");
+            oOp.setParameter("rows", aRows.map(function (r) {
+                return { section_id: r.section_id, master_data_type: r.master_data_type, label: r.label,
+                         parent_section: r.parent_section, field: r.field };
+            }));
+            return oOp.execute("$direct").then(function () {
+                var oRes = oOp.getBoundContext().getObject();
+                var aMap = aRows.map(function (r) { return r._sheetRow; });
+                (oRes.errors || []).forEach(function (e) { e.sheetRow = aMap[e.row - 1] || e.row; });
+                return oRes;
+            });
+        },
+
+        showSectionsResult: function (oRes) {
+            if (oRes.success) { MessageBox.success(oRes.message, { title: "Upload Sections" }); return; }
+            SectionFieldIO.showResult(oRes);
         },
 
         confirmUpload: function (aRows, fnGo) {

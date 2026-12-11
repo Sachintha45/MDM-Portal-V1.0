@@ -682,7 +682,11 @@ module.exports = function registerValueTables(srv) {
 
         const vts = await tx.run(SELECT.from(T.VT));
         const helps = await tx.run(SELECT.from(T.SH));
-        const screenFields = await tx.run(SELECT.from(T.FM).columns('field_id', 'technical_name', 'description'));
+        // Default reference screen field: the screen field with the same technical
+        // name (first by Field ID when several share it) - same rule as the screen.
+        const screenFields = await tx.run(SELECT.from(T.FM).columns('field_id', 'technical_name').orderBy('field_id'));
+        const refByTech = {};
+        screenFields.forEach(f => { const t = norm(f.technical_name); if (t && !refByTech[t]) { refByTech[t] = f.field_id; } });
         let created = 0, updated = 0, skipped = 0;
         await dropOrphanFields(tx);
         await dropDanglingRefs(tx);
@@ -730,20 +734,11 @@ module.exports = function registerValueTables(srv) {
                         const dflt = clean(vt['field' + (k + 1) + '_desc'], 40) || names[k];
                         const row = { position: k + 1, technical_name: names[k],
                             description: o ? (clean(o.r.field_description, 40) || dflt) : dflt,
-                            is_import: o ? !!o.r.is_import : false, is_export: o ? !!o.r.is_export : false, ref_field_field_id: null };
+                            is_import: o ? !!o.r.is_import : false, is_export: o ? !!o.r.is_export : false, ref_field_field_id: refByTech[norm(names[k])] || null };
                         const i = o ? o.i : g.first;
                         if (row.description.length > 40) { gerr(i, `Description of ${names[k]} is longer than 40 characters.`); }
-                        const ref = o ? clean(o.r.ref_field, 100) : null;
-                        if (ref) {
-                            // Field ID first, then the technical name, then the description
-                            const tiers = [f => norm(f.field_id) === norm(ref), f => norm(f.technical_name) === norm(ref), f => norm(f.description) === norm(ref)];
-                            let hit = [];
-                            for (const t of tiers) { hit = screenFields.filter(t); if (hit.length) { break; } }
-                            if (hit.length === 1) { row.ref_field_field_id = hit[0].field_id; }
-                            else if (!hit.length) { gerr(i, `Reference screen field ${ref} does not exist (${names[k]}).`); }
-                            else { gerr(i, `Reference screen field ${ref} is not unique (${hit.map(f => f.field_id).join(', ')}); use the Field ID.`); }
-                        }
-                        if (!ref) { gerr(i, `Reference screen field is mandatory for ${names[k]}.`); }
+                        // The reference screen field is not part of the upload: it is
+                        // maintained on the search help screen (kept on re-upload below).
                         if (row.is_export) { exports++; }
                         rowsOut.push(row);
                     }
@@ -760,6 +755,11 @@ module.exports = function registerValueTables(srv) {
             let id;
             if (cur.length) {
                 id = cur[0].search_help_id;
+                // keep the reference screen fields already set on the screen, per field position;
+                // empty ones get the technical-name default
+                const oldF = await tx.run(SELECT.from(T.SHF).columns('position', 'ref_field_field_id').where({ search_help_search_help_id: id }));
+                const refAt = {}; oldF.forEach(f => { refAt[f.position] = f.ref_field_field_id || null; });
+                rowsOut.forEach(r => { r.ref_field_field_id = refAt[r.position] || r.ref_field_field_id || null; });
                 const set = { description: clean(g.description, 100).slice(0, 100) };
                 if (isActive !== null) { set.is_active = isActive; }
                 await tx.run(UPDATE(T.SH).set(set).where({ search_help_id: id }));

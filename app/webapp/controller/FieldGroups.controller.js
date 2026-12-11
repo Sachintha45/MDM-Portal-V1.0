@@ -444,6 +444,10 @@ sap.ui.define([
             this._runDownload(SectionFieldIO.downloadData(this.getOwnerComponent().getModel(), this._downloadIds()));
         },
 
+        onDownloadSectionsTemplate: function () {
+            this._runDownload(SectionFieldIO.downloadSectionsTemplate(this.getOwnerComponent().getModel()));
+        },
+
         onDownloadTemplate: function () {
             this._runDownload(SectionFieldIO.downloadTemplate(this.getOwnerComponent().getModel()));
         },
@@ -453,6 +457,24 @@ sap.ui.define([
             pDownload
                 .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
                 .then(function () { this.getView().setBusy(false); }.bind(this));
+        },
+
+        // Upload Sections: create / update the sections of the file (and put their fields in)
+        onUploadSectionsPress: function () {
+            SectionFieldIO.pickFile(function (oFile) {
+                SectionFieldIO.parseSectionsFile(oFile).then(function (aRows) {
+                    SectionFieldIO.confirmSectionsUpload(aRows, function () {
+                        this.getView().setBusy(true);
+                        SectionFieldIO.uploadSections(this.getOwnerComponent().getModel(), aRows)
+                            .then(function (oRes) {
+                                SectionFieldIO.showSectionsResult(oRes);
+                                if (oRes.success) { this._reload(); }
+                            }.bind(this))
+                            .catch(function (e) { MessageBox.error("Upload failed: " + (e.message || "Unknown error")); })
+                            .then(function () { this.getView().setBusy(false); }.bind(this));
+                    }.bind(this));
+                }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); });
+            }.bind(this));
         },
 
         // Upload: put the fields of the file into their sections

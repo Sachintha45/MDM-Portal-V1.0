@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mvc:View
+    xmlns:mvc="sap.ui.core.mvc"
+    xmlns="sap.m"
+    xmlns:f="sap.f"
+    xmlns:core="sap.ui.core"
+    xmlns:l="sap.ui.layout"
+    controllerName="mdm.portal.controller.APIMappings"
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
+
+    <f:DynamicPage id="apiMappingsPage" fitContent="true"
+        toggleHeaderOnTitleClick="false" headerExpanded="true" preserveHeaderStateOnScroll="false"
+        class="sapUiSizeCondensed sapMDMFieldMasterPage">
+
+        <f:title>
+            <f:DynamicPageTitle>
+                <f:heading>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="API Mappings" level="H2" wrapping="false"/>
+                    </HBox>
+                </f:heading>
+                <f:snappedHeading>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="API Mappings" level="H3" wrapping="false"/>
+                    </HBox>
+                </f:snappedHeading>
+                <f:actions>
+                    <OverflowToolbar style="Clear" class="mdmTitleActions">
+                        <Button id="downloadBtn" text="Download API Field List" icon="sap-icon://download"
+                                type="Transparent" press=".onDownload"
+                                tooltip="Every S/4HANA API field with its technical field name (saved, else suggested) — edit the field names and upload the file again">
+                            <layoutData><OverflowToolbarLayoutData priority="Low" overflowText="Download API Field List"/></layoutData>
+                        </Button>
+                        <Button id="uploadBtn" class="mdmUploadBtn" text="Upload" icon="sap-icon://upload"
+                                press=".onUploadPress"
+                                tooltip="Save the API mappings of an Excel file (the file replaces the saved mappings)">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
+                    </OverflowToolbar>
+                </f:actions>
+            </f:DynamicPageTitle>
+        </f:title>
+
+        <f:header>
+            <f:DynamicPageHeader pinnable="false" backgroundDesign="Translucent">
+                <l:Grid defaultSpan="XL4 L4 M6 S12" hSpacing="1" vSpacing="0.5" class="sapUiSmallMarginTopBottom">
+                    <l:content>
+                        <VBox>
+                            <Label text="Search" labelFor="filterSearch" design="Bold"/>
+                            <SearchField id="filterSearch" width="100%" placeholder="Technical field name or API property"
+                                         search=".onFilterChange" liveChange=".onFilterChange"/>
+                        </VBox>
+                    </l:content>
+                    <l:content>
+                        <VBox>
+                            <Label text="Segment" labelFor="filterSegment" design="Bold"/>
+                            <Select id="filterSegment" width="100%" change=".onFilterChange" forceSelection="false"
+                                    items="{ui>/segments}">
+                                <core:Item key="{ui>key}" text="{ui>text}"/>
+                            </Select>
+                        </VBox>
+                    </l:content>
+                </l:Grid>
+            </f:DynamicPageHeader>
+        </f:header>
+
+        <f:content>
+            <ScrollContainer height="100%" width="100%" vertical="true" horizontal="true" class="mdmListScroll">
+                <Table id="mapTable"
+                    items="{
+                        path: '/APIFieldMappings',
+                        parameters: {
+                            $count: true,
+                            $orderby: 'segment asc,api_property asc,field_name asc'
+                        }
+                    }"
+                    growing="true" growingThreshold="50" growingScrollToLoad="true"
+                    noDataText="No API mappings saved yet. Download the API field list, check the technical field names and upload the file."
+                    fixedLayout="true" alternateRowColors="true"
+                    sticky="ColumnHeaders,HeaderToolbar"
+                    class="sapMDMFormalTable">
+
+                    <headerToolbar>
+                        <OverflowToolbar style="Clear">
+                            <Title id="tableTitle" text="API Mappings" level="H3"/>
+                            <ToolbarSpacer/>
+                        </OverflowToolbar>
+                    </headerToolbar>
+
+                    <columns>
+                        <Column width="14rem" vAlign="Middle"><Label text="Technical Field Name" design="Bold"/></Column>
+                        <Column width="10rem" vAlign="Middle"><Label text="Segment" design="Bold"/></Column>
+                        <Column width="16rem" vAlign="Middle"><Label text="API Property" design="Bold"/></Column>
+                        <Column width="7rem"  vAlign="Middle" importance="Low"><Label text="Value Type" design="Bold"/></Column>
+                        <Column width="6rem"  vAlign="Middle" hAlign="Center"><Label text="Status" design="Bold"/></Column>
+                        <Column width="9rem"  vAlign="Middle" importance="Low"><Label text="Changed On" design="Bold"/></Column>
+                    </columns>
+
+                    <items>
+                        <ColumnListItem>
+                            <cells>
+                                <Text text="{field_name}" wrapping="false"/>
+                                <Text text="{segment}" wrapping="false"/>
+                                <Text text="{= ${api_property} || '—' }" wrapping="false"/>
+                                <Text text="{= ${value_type} || 'text' }" wrapping="false"/>
+                                <ObjectStatus text="{= ${active} ? 'Active' : 'Inactive' }"
+                                              state="{= ${active} ? 'Success' : 'Error' }"/>
+                                <Text text="{path: 'modifiedAt', type: 'sap.ui.model.odata.type.DateTimeOffset', formatOptions: {style: 'medium'}}"
+                                      wrapping="false"/>
+                            </cells>
+                        </ColumnListItem>
+                    </items>
+                </Table>
+            </ScrollContainer>
+        </f:content>
+    </f:DynamicPage>
+</mvc:View>
