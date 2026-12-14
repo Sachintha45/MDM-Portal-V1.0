@@ -51,7 +51,8 @@ sap.ui.define([
             if (sSearch) {
                 aFilters.push(new Filter({ and: false, filters: [
                     new Filter({ path: "field_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
-                    new Filter({ path: "api_property", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
+                    new Filter({ path: "api_property", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                    new Filter({ path: "api_entity", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                 ] }));
             }
             if (sSeg) { aFilters.push(new Filter("segment", FilterOperator.EQ, sSeg)); }
@@ -59,6 +60,11 @@ sap.ui.define([
             if (!oBinding) { return; }
             this._updateCount();
             oBinding.filter(aFilters.length ? [new Filter({ filters: aFilters, and: true })] : []);
+        },
+
+        onRowPress: function (oEvent) {
+            var sId = oEvent.getSource().getBindingContext().getProperty("mapping_id");
+            this.getOwnerComponent().getRouter().navTo("apiMappingDetail", { mappingId: encodeURIComponent(sId) });
         },
 
         onDownload: function () {

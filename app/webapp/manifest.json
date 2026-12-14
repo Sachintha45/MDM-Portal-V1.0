@@ -130,6 +130,11 @@
                     "target": "apiMappings"
                 },
                 {
+                    "name": "apiMappingDetail",
+                    "pattern": "apimappings/{mappingId}",
+                    "target": "apiMappingDetail"
+                },
+                {
                     "name": "valueTables",
                     "pattern": "referencedata",
                     "target": "valueTables"
@@ -274,6 +279,10 @@
                 "apiMappings": {
                     "viewName": "APIMappings",
                     "viewLevel": 1
+                },
+                "apiMappingDetail": {
+                    "viewName": "APIMappingDetail",
+                    "viewLevel": 2
                 },
                 "bpRoles": {
                     "viewName": "BPRoles",

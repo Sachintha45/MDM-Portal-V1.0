@@ -40,6 +40,7 @@ sap.ui.define([
         fieldGroups: "Screen Setup \u203a Section",
         fieldGroupDetail: "Screen Setup \u203a Section",
         apiMappings: "Screen Setup \u203a API Mappings",
+        apiMappingDetail: "Screen Setup \u203a API Mappings",
         releaseCodes: "Approval Setup \u203a Approval Levels",
         releaseCodeDetail: "Approval Setup \u203a Approval Levels",
         releaseCriteria: "Approval Setup \u203a Approval Conditions",

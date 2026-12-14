@@ -390,13 +390,35 @@ service MDMPortalService {
         errors  : array of { row : Integer; field_id : String; message : String; };
     };
 
-    // S/4HANA API field mappings (Screen Setup > API Mappings) — maintained by upload.
+    // S/4HANA API field mappings (Screen Setup > API Mappings) — maintained by
+    // upload, and on the detail page through SaveAPIMapping.
     @readonly entity APIFieldMappings as projection on portal.APIFieldMapping;
+
+    // The technical field names a mapping may use: every screen field and grid
+    // column of Maintain Fields by technical name / source field, with or
+    // without its source table in front (KNVV.WAERS). Picker of the detail page;
+    // the upload and SaveAPIMapping accept only these names.
+    function APIMappingFieldNames() returns array of {
+        field_name   : String;
+        field_ids    : String;   // the Field Master field(s) behind the name
+        description  : String;
+        source_table : String;
+        kind         : String;   // Field | Grid column
+    };
+
+    // Detail page save of one mapping: its field name (a name from
+    // APIMappingFieldNames, not used by another mapping) and active flag.
+    action SaveAPIMapping(
+        mapping_id : String(10),
+        field_name : String(80),
+        active     : Boolean
+    ) returns { mapping_id : String; };
 
     // The S/4HANA API field list with a suggested field name per API property:
     // the saved mappings, else the portal's built-in suggestions, plus API
     // properties nobody is mapped to yet. Source of the API Mappings download.
     function APIFieldList() returns array of {
+        mapping_id   : String;   // saved mappings only
         field_name   : String;
         api_entity   : String;
         segment      : String;
@@ -408,10 +430,13 @@ service MDMPortalService {
     };
 
     // API Mappings upload. The file is the complete list: it replaces every
-    // saved mapping. Rows without a Technical Field Name are skipped. With any
-    // error nothing is saved.
+    // saved mapping. A row with a Mapping ID updates that mapping, a row
+    // without one updates the mapping of its field name or creates a new one.
+    // Rows without a Technical Field Name are skipped. Every field name must be
+    // a field of Maintain Fields. With any error nothing is saved.
     action UploadAPIMappings(
         rows : array of {
+            mapping_id   : String(100);
             field_name   : String(100);
             segment      : String(100);
             api_property : String(100);

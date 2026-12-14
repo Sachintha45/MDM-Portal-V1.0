@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mvc:View
+    xmlns:mvc="sap.ui.core.mvc"
+    xmlns="sap.m"
+    xmlns:core="sap.ui.core"
+    xmlns:l="sap.ui.layout"
+    controllerName="mdm.portal.controller.APIMappingDetail"
+    displayBlock="true">
+
+    <Page class="mdmFieldDetailPage" busy="{view>/busy}" busyIndicatorDelay="0" id="detailPage" showHeader="false">
+
+        <content>
+            <VBox>
+                <Bar class="sapMPageHeader">
+                    <contentLeft>
+                        <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
+                        <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
+                            <Link text="Screen Setup" press=".onNavBack"/>
+                            <Link text="API Mappings" press=".onNavBack"/>
+                        </Breadcrumbs>
+                    </contentLeft>
+                </Bar>
+            </VBox>
+
+            <VBox class="sapUiMediumMarginBeginEnd mdmDetailTitle">
+                <HBox alignItems="Center">
+                    <Title id="pageTitle" text="{view>/title}" level="H2" wrapping="false"/>
+                </HBox>
+            </VBox>
+
+            <IconTabBar id="detailTabs" selectedKey="{view>/selectedTab}" select=".onTabSelect" expanded="true" class="sapUiResponsiveContentPadding mdmDetailTabs">
+                <items>
+
+                    <!-- TAB 1 - General -->
+                    <IconTabFilter text="General" key="general">
+                        <VBox class="sapUiMediumMarginBeginEnd">
+                            <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Screen Field" level="H4"/></Toolbar></headerToolbar><content>
+                            <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
+                                <l:content>
+                                    <VBox>
+                                        <Label text="Technical Field Name" required="true" labelFor="inFieldName"/>
+                                        <Input id="inFieldName" value="{map>/field_name}" width="100%"
+                                               editable="{view>/editMode}"
+                                               showValueHelp="{view>/editMode}" valueHelpOnly="true"
+                                               valueHelpRequest=".onFieldNameValueHelp"
+                                               placeholder="Select a screen field"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Screen Field(s)" labelFor="inFieldIds"/>
+                                        <Input id="inFieldIds" value="{path: 'map>/field_name', formatter: '.fieldIdsText'}" editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Description" labelFor="inFieldDesc"/>
+                                        <Input id="inFieldDesc" value="{path: 'map>/field_name', formatter: '.fieldDescText'}" editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Active" labelFor="swActive"/>
+                                        <Switch id="swActive" state="{map>/active}" enabled="{view>/editMode}"
+                                                customTextOn="Yes" customTextOff="No" change=".onChanged"/>
+                                    </VBox>
+                                </l:content>
+                            </l:Grid>
+                            </content></Panel>
+
+                            <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="S/4HANA API Target" level="H4"/></Toolbar></headerToolbar><content>
+                            <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
+                                <l:content>
+                                    <VBox>
+                                        <Label text="API Entity" labelFor="inEntity"/>
+                                        <Input id="inEntity" value="{= ${map>/api_entity} || '—' }" editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Segment" labelFor="inSegment"/>
+                                        <Input id="inSegment" value="{map>/segment}" editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="API Property" labelFor="inProperty"/>
+                                        <Input id="inProperty" value="{= ${map>/api_property} || '—' }" editable="false"/>
+                                    </VBox>
+                                    <VBox>
+                                        <Label text="Value Type" labelFor="inValueType"/>
+                                        <Input id="inValueType" value="{= ${map>/value_type} || 'text' }" editable="false"/>
+                                    </VBox>
+                                </l:content>
+                            </l:Grid>
+                            </content></Panel>
+                        </VBox>
+                    </IconTabFilter>
+
+                    <!-- Change History (same on every detail page) -->
+                    <IconTabFilter text="Change History" key="history">
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Change History" level="H4"/></Toolbar></headerToolbar><content>
+                        <Table id="historyTable" class="sapMDMFormalTable mdmCompactRows" noDataText="No changes recorded yet." fixedLayout="true"
+                               alternateRowColors="true" items="{history>/items}">
+                            <columns>
+                                <Column width="11rem"><Label text="Date / Time" design="Bold"/></Column>
+                                <Column width="9rem"><Label text="User" design="Bold"/></Column>
+                                <Column width="6rem"><Label text="Action" design="Bold"/></Column>
+                                <Column width="14rem"><Label text="Changed Field" design="Bold"/></Column>
+                                <Column><Label text="Old Value" design="Bold"/></Column>
+                                <Column><Label text="New Value" design="Bold"/></Column>
+                            </columns>
+                            <items>
+                                <ColumnListItem>
+                                    <cells>
+                                        <Text text="{= ${history>first} ? ${history>on} : '' }" wrapping="false"/>
+                                        <Text text="{= ${history>first} ? ${history>by} : '' }" wrapping="false"/>
+                                        <ObjectStatus text="{= ${history>first} ? ${history>action} : '' }" state="{history>state}"/>
+                                        <Text text="{history>param}" class="mdmBoldText"/>
+                                        <Text text="{history>oldv}" maxLines="3"/>
+                                        <Text text="{history>newv}" maxLines="3"/>
+                                    </cells>
+                                </ColumnListItem>
+                            </items>
+                        </Table>
+                    </content></Panel>
+                    </IconTabFilter>
+
+                </items>
+            </IconTabBar>
+        </content>
+
+        <footer>
+            <OverflowToolbar>
+                <ToolbarSpacer/>
+                <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ${view>/selectedTab} !== 'history' }"/>
+                <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
+                <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
+            </OverflowToolbar>
+        </footer>
+
+    </Page>
+</mvc:View>

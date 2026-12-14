@@ -52,8 +52,8 @@
                     <l:content>
                         <VBox>
                             <Label text="Search" labelFor="filterSearch" design="Bold"/>
-                            <SearchField id="filterSearch" width="100%" placeholder="Technical field name or API property"
-                                         search=".onFilterChange" liveChange=".onFilterChange"/>
+                            <Input id="filterSearch" width="100%" placeholder="Technical field name or API property"
+                                   showClearIcon="true" liveChange=".onFilterChange"/>
                         </VBox>
                     </l:content>
                     <l:content>
@@ -94,24 +94,18 @@
 
                     <columns>
                         <Column width="14rem" vAlign="Middle"><Label text="Technical Field Name" design="Bold"/></Column>
+                        <Column width="16rem" vAlign="Middle"><Label text="API Entity" design="Bold"/></Column>
                         <Column width="10rem" vAlign="Middle"><Label text="Segment" design="Bold"/></Column>
                         <Column width="16rem" vAlign="Middle"><Label text="API Property" design="Bold"/></Column>
-                        <Column width="7rem"  vAlign="Middle" importance="Low"><Label text="Value Type" design="Bold"/></Column>
-                        <Column width="6rem"  vAlign="Middle" hAlign="Center"><Label text="Status" design="Bold"/></Column>
-                        <Column width="9rem"  vAlign="Middle" importance="Low"><Label text="Changed On" design="Bold"/></Column>
                     </columns>
 
                     <items>
-                        <ColumnListItem>
+                        <ColumnListItem type="Navigation" press=".onRowPress">
                             <cells>
                                 <Text text="{field_name}" wrapping="false"/>
+                                <Text text="{= ${api_entity} || '—' }" wrapping="false"/>
                                 <Text text="{segment}" wrapping="false"/>
                                 <Text text="{= ${api_property} || '—' }" wrapping="false"/>
-                                <Text text="{= ${value_type} || 'text' }" wrapping="false"/>
-                                <ObjectStatus text="{= ${active} ? 'Active' : 'Inactive' }"
-                                              state="{= ${active} ? 'Success' : 'Error' }"/>
-                                <Text text="{path: 'modifiedAt', type: 'sap.ui.model.odata.type.DateTimeOffset', formatOptions: {style: 'medium'}}"
-                                      wrapping="false"/>
                             </cells>
                         </ColumnListItem>
                     </items>
