@@ -95,12 +95,12 @@ entity MasterDataType : managed {
 }
 
 // IDs of FieldGroup, ValueTable, SearchHelp, FieldMaster, BPRole and AccountGroup are generated on create
-// (prefix + running number, e.g. BPG001). technical_name holds the S/4HANA
+// (prefix + running number, e.g. BS0001). technical_name holds the S/4HANA
 // reference. It is @mandatory rather than NOT NULL so the column can be added
 // to HANA tables that already contain rows.
 @assert.unique.technicalName: [technical_name]
 entity FieldGroup : managed {
-    key group_id            : String(100);           // e.g. BPG0001 (Business Partner), MG0001 (Material)
+    key group_id            : String(100);           // e.g. BS0001 (Business Partner), MG0001 (Material)
         technical_name      : String(100) @mandatory;
         parent_group_id     : Association to FieldGroup;
         master_data_type    : Association to MasterDataType not null;
@@ -115,7 +115,7 @@ entity FieldGroup : managed {
 // with the SAP technical name of each field. A Search Help says how a screen
 // field uses a value table: description of each field, which screen fields are
 // imported as filters and which are exported back to the screen.
-// IDs are generated: VH001... for value tables, SH0001... for search helps.
+// IDs are generated: RD0001... for value tables, SH0001... for search helps.
 entity ValueTable : managed {
     key value_table_id    : String(30);              // e.g. VH001
         description       : String(100) not null;

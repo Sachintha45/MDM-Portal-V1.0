@@ -2551,13 +2551,13 @@ class MDMPortalService extends cds.ApplicationService {
 
         // =====================================================================
         //  GENERATED IDS — FieldMaster, FieldGroup, BPRole, AccountGroup
-        //  ID = prefix + running number of at least 3 digits (BPG001, ACG001),
+        //  ID = prefix + running number of at least 3 digits (BPR001, ACG001),
         //  The next number is the highest stored one + 1, per prefix.
         //  The prefix of a role comes from its master data type (Business
         //  Partner → BPR, Material → MTR, other → first 2 letters + R; none: ROL).
-        //  Sections (field groups), parent and child alike: BPG0001 … for
+        //  Sections (field groups), parent and child alike: BS0001 … for
         //  Business Partner, MG0001 … for Material (4 digits, always generated).
-        //  Sections created before this rule (BPG001, MTG001) keep their IDs.
+        //  Sections created before this rule (BPG…, MTG001) keep their IDs.
         //
         //  Fields: BF0001, BF0002 … for Business Partner, MF0001 … for Material
         //  (other types: first letter + F, none: FL). The Field ID is ALWAYS
@@ -2581,12 +2581,12 @@ class MDMPortalService extends cds.ApplicationService {
             if (/^MATERIAL/.test(c))             { return 'MT' + sSuffix; }
             return c.slice(0, 2) + sSuffix;
         };
-        // Sections (FieldGroup): BPG for Business Partner, MG for Material,
+        // Sections (FieldGroup): BS for Business Partner, MG for Material,
         // other types first letter + G, none SG
         const sectionPrefixFor = (sObjClass) => {
             const c = String(sObjClass || '').toUpperCase().replace(/[^A-Z]/g, '');
             if (!c) { return 'SG'; }
-            if (/^(BP|BUSINESSPARTNER)/.test(c)) { return 'BPG'; }
+            if (/^(BP|BUSINESSPARTNER)/.test(c)) { return 'BS'; }
             if (/^MATERIAL/.test(c))             { return 'MG'; }
             return c.charAt(0) + 'G';
         };
@@ -2614,7 +2614,7 @@ class MDMPortalService extends cds.ApplicationService {
             {
                 entity: 'FieldGroups', table: 'mdm.portal.FieldGroup', key: 'group_id', label: 'Field Group ID',
                 // Section IDs: parent and child sections share one prefix per master
-                // data type and a 4-digit running number — BPG0001 (Business Partner),
+                // data type and a 4-digit running number — BS0001 (Business Partner),
                 // MG0001 (Material). Always generated, never taken from the caller.
                 genDigits: 4,
                 alwaysGenerate: true,

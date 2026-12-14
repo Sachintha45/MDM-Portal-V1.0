@@ -156,7 +156,7 @@ const savePlaces = async (srv, aSame, aMove, oFrom, aPlaces) => {
  * One row per section, or one row per field of a section (the section columns repeated):
  *  - Section ID: an existing Section ID updates that section (Label, Parent Section).
  *    Empty, or a key of your own (e.g. NEW1), creates a new section; its real ID is
- *    generated (BPG0001 …). The key lets other rows of the file name it as their parent.
+ *    generated (BS0001 …). The key lets other rows of the file name it as their parent.
  *  - Master Data Type (required for a new section): description or ID. The Master Data
  *    Type of an existing section is not changed by the upload.
  *  - Label (required for a new section).

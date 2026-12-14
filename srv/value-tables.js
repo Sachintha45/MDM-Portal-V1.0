@@ -99,6 +99,7 @@ module.exports = function registerValueTables(srv) {
     const first = (a) => (Array.isArray(a) ? a : [a]);
 
     // ── ID generation: RD0001 / SH0001 (highest number in the DB + 1) ─────
+    const RD_FORMAT = /^RD\d{4}$/;    // an ID given for a new reference data table
     async function nextId(tx, table, key, prefix, extra) {
         const rows = await tx.run(SELECT.from(table).columns(key));
         let max = 0;
@@ -169,7 +170,7 @@ module.exports = function registerValueTables(srv) {
         if (err) { return req.reject(400, err); }
         if (o.value_table_id) {
             o.value_table_id = String(o.value_table_id).trim().toUpperCase();
-            if (!/^[A-Z0-9_]{1,30}$/.test(o.value_table_id)) { return req.reject(400, 'Value Table ID may contain letters, digits and underscore only (max 30).'); }
+            if (!RD_FORMAT.test(o.value_table_id)) { return req.reject(400, `Reference Data Table ID "${o.value_table_id}" must be RD followed by 4 digits, for example RD0001. Leave it empty to have it generated.`); }
             if (await loadVt(cds.tx(req), o.value_table_id)) { return req.reject(409, `Value Table ${o.value_table_id} already exists.`); }
         } else {
             o.value_table_id = await nextId(cds.tx(req), T.VT, 'value_table_id', 'RD');
@@ -348,6 +349,7 @@ module.exports = function registerValueTables(srv) {
             if (src && src !== 'SAP' && src !== 'MANUAL') { err(i, `Source "${r.source}" must be SAP or Manual.`); continue; }
             src = src ? (src === 'SAP' ? 'SAP' : 'Manual') : null;
             const cur = id ? await loadVt(tx, id) : null;
+            if (id && !cur && !RD_FORMAT.test(id)) { err(i, `ID "${id}" of a new table must be RD followed by 4 digits, for example RD0001. Leave it empty to have it generated.`); continue; }
             if (cur) {
                 if (src && src !== cur.source) { err(i, `The source of ${id} is ${cur.source} and cannot be changed.`); continue; }
                 const mb = await removalBlock(tx, cur, techNames(o));
