@@ -11,8 +11,8 @@ sap.ui.define([
     // Key: API Name + API Segment + API Property. API Name is saved as it is in the file.
     // The download is the whole API field list: every mapping (saved, else the built-in
     // suggestion) plus the API properties nobody is mapped to yet (Technical Field Name
-    // empty, the usual SAP name in Suggested Field Name). The upload replaces the saved
-    // mappings with the file; Suggested Field Name is only for reading. Rows
+    // empty, the usual SAP name in Suggested Field Name). The upload updates the
+    // saved mappings with the filled cells and adds new ones, nothing is removed; Suggested Field Name is only for reading. Rows
     // without a Technical Field Name are saved with an empty name (not mapped yet; the
     // field is picked on the detail page). A row updates the saved mapping of its API
     // property or is new.
@@ -30,8 +30,8 @@ sap.ui.define([
         "BP number, address ID, customer, supplier and the company code / sales area of a text, dunning … row are set by the portal. The BP category and grouping come from the request. Fields mapped to them are not sent.",
         "To map an API property that is not mapped yet, fill its Technical Field Name (see Suggested Field Name), or open it on the API Mappings screen and choose Edit.",
         "API Name: any name up to 80 characters. It is saved and shown exactly as it is in the file, the portal does not check or change it. It may be empty. Where a value goes in S/4HANA is decided by API Segment and API Property: two rows that differ only in API Name send to the same place.",
-        "The upload replaces all saved API mappings with the rows of the file, also the rows without a Technical Field Name: a mapping missing from the file is removed. Rows with an error are not saved and are listed after the upload; the other rows are saved, and then no missing mapping is removed. Suggested Field Name in the file is ignored.",
-        "The saved mappings are used when a request is posted to S/4HANA. An API property without a Technical Field Name is not sent: clear the name to stop sending a field. The same is true for an API property that is not in the list."
+        "The upload updates the saved API mappings with the filled cells and adds new ones, also rows without a Technical Field Name. An empty cell keeps the saved value, and a mapping that is not in the file stays as it is. To move a field to another API property, put both rows in the file: the new one with the field name, the old one without. Rows with an error are not saved and are listed after the upload; the other rows are saved. Suggested Field Name in the file is ignored.",
+        "The saved mappings are used when a request is posted to S/4HANA. An API property without a Technical Field Name is not sent: clear the name on the API Mappings screen to stop sending a field. The same is true for an API property that is not in the list."
     ];
 
     var APIMappingIO = {
@@ -118,13 +118,12 @@ sap.ui.define([
             return aOut;
         },
 
-        confirmUpload: function (aRows, iSaved, fnGo) {
+        confirmUpload: function (aRows, fnGo) {
             var iMapped = aRows.filter(function (r) { return r.field_name; }).length;
             MessageBox.confirm(aRows.length + " row(s) found in the file, " + iMapped + " with a Technical Field Name.\n" +
-                (iMapped < aRows.length ? "Rows without one are saved with an empty Technical Name; you can pick the field later on the screen.\n" : "") + "\n" +
-                "The file replaces the saved API mappings" + (iSaved ? " (" + iSaved + " now)" : "") +
-                ": mappings not in the file are removed.\n\n" +
-                "Rows with an error are not saved and are listed afterwards; the other rows are saved. In that case no mapping is removed. Continue?", {
+                (iMapped < aRows.length ? "Rows without one are saved without a field; you can pick the field later on the screen.\n" : "") + "\n" +
+                ValueTableIO.UPLOAD_RULE + "\n\n" +
+                "Rows with an error are not saved and are listed afterwards; the other rows are saved. Continue?", {
                 title: TITLE, emphasizedAction: MessageBox.Action.OK,
                 actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
                 onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }

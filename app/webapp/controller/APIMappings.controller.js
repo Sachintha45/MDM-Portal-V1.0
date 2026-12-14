@@ -89,15 +89,14 @@ sap.ui.define([
         },
 
         onUploadPress: function () {
-            var iSaved = this.getView().getModel("ui").getProperty("/total");
             APIMappingIO.pickFile(function (oFile) {
                 APIMappingIO.parseFile(oFile).then(function (aRows) {
-                    APIMappingIO.confirmUpload(aRows, iSaved, function () {
+                    APIMappingIO.confirmUpload(aRows, function () {
                         this.getView().setBusy(true);
                         APIMappingIO.upload(this.getOwnerComponent().getModel(), aRows)
                             .then(function (oRes) {
                                 APIMappingIO.showResult(oRes);
-                                if (oRes.success || oRes.created || oRes.updated || oRes.removed) { this._onRouteMatched(); }
+                                if (oRes.success || oRes.created || oRes.updated) { this._onRouteMatched(); }
                             }.bind(this))
                             .catch(function (e) { MessageBox.error("Upload failed: " + (e.message || "Unknown error")); })
                             .then(function () { this.getView().setBusy(false); }.bind(this));

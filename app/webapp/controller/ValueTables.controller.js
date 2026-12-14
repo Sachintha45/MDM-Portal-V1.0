@@ -136,18 +136,17 @@ sap.ui.define([
         },
 
         // ── Upload Value Tables (header level) ───
-        // Upload menu: Delta or Full, then the file dialog opens (Full is confirmed after the file is read)
-        onUploadDelta: function () { ValueTableIO.pickFile(function (oFile) { this._uploadFile(oFile, false); }.bind(this)); },
-        onUploadFull: function () { ValueTableIO.pickFile(function (oFile) { this._uploadFile(oFile, true); }.bind(this)); },
-        _uploadFile: function (oFile, bFullChoice) {
+        // existing ones are updated, new ones are added, nothing is deleted
+        onUploadPress: function () { ValueTableIO.pickFile(this._uploadFile.bind(this)); },
+        _uploadFile: function (oFile) {
             var oUploader = { clear: function () {} };
             ValueTableIO.parseCombinedFile(oFile).then(function (aRows) {
-                ValueTableIO.confirmCombinedUpload(aRows, bFullChoice, function (bFull) {
+                ValueTableIO.confirmCombinedUpload(aRows, function () {
                     this.getView().setBusy(true);
                     ValueTableIO.uploadCombined(this.getOwnerComponent().getModel(), aRows, function (iDone, iAll) {
                         this.getView().setBusyIndicatorDelay(0);
                         console.info("[MDM] value table upload " + iDone + " / " + iAll);
-                    }.bind(this), bFull)
+                    }.bind(this))
                         .then(function (oRes) {
                             ValueTableIO.showCombinedResult(oRes);
                             var oB = this.byId("valueTable").getBinding("items");

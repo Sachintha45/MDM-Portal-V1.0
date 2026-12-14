@@ -121,7 +121,8 @@ service MDMPortalService {
     ) returns { ID: UUID; };
 
     // Excel upload of value table headers: ID, Description, Backend table, Field1-5 (technical names), Source.
-    // A new ID creates a value table (active), an existing ID updates it. Last load time is set to the upload time.
+    // A new ID creates a value table (active), an existing ID updates it (empty cells keep the saved value).
+    // Without an ID the table is found by Backend table + Description. Last load time is set to the upload time.
     // Every row is checked first; if one is wrong nothing is saved and the row-level errors are returned.
     action UploadValueTableHeaders(
         rows : array of {
@@ -169,8 +170,12 @@ service MDMPortalService {
             text          : String(300);
             is_active     : Boolean;
         },
-        // Full refresh: keys ("backend|description", lower case) of tables whose existing entries are deleted first
-        refreshTables : array of String(200)
+        // All value tables of the file (a large file is sent in parts): a table that is the only one of its
+        // backend table in the portal and in the file is updated even when its description is a new one
+        fileTables : array of {
+            backend_table : String(100);
+            description   : String(100);
+        }
     ) returns {
         success         : Boolean;
         message         : String;
@@ -179,16 +184,18 @@ service MDMPortalService {
         tablesSkipped   : Integer;
         entriesCreated  : Integer;
         entriesUpdated  : Integer;
+        entriesUnchanged : Integer;
+        // first row of every value table that was created or changed (1 = first row sent)
+        changedRows     : array of Integer;
         errors          : array of { row : Integer; message : String; };
     };
 
     // Excel / file upload of values. Rows carry `value_table` (the ID) plus Field1..4, Text, Active.
-    //   UPDATE : a row with an existing key updates that entry, a new key creates one
-    //   FULL   : like UPDATE, and entries of the touched tables that are not in the file are deactivated
+    // A row with an existing key updates that entry, a new key creates one; entries that are not in the
+    // file stay as they are.
     // Every row is checked first; if any row breaks the key or length rules nothing is saved and the
     // row-level errors are returned.
     action UploadValueTableEntries(
-        mode : String(10),
         field_names : array of String(30),
         rows : array of {
             value_table : String(30);
@@ -205,7 +212,7 @@ service MDMPortalService {
         message  : String;
         created  : Integer;
         updated  : Integer;
-        deactivated : Integer;
+        unchanged : Integer;
         errors   : array of { row: Integer; message: String; };
     };
 
@@ -229,7 +236,9 @@ service MDMPortalService {
 
     // One file holds the search help and its fields together: Reference Data Table, Search Help Description,
     // Field Technical name, Import, Export (optional, from older files: Field, Field description, Active).
-    // Rows are grouped by Value table + Description; the group becomes (or updates) a search help.
+    // Rows are grouped by Value table + Description; the group becomes (or updates) a search help. The only
+    // search help of a value table is updated even when its description is a new one, and keeps its ID.
+    // Search helps and fields that are not in the file stay as they are.
     // A group with any error is skipped as a whole; the other groups are saved.
     action UploadSearchHelps(
         rows : array of {
@@ -242,14 +251,13 @@ service MDMPortalService {
             is_export         : Boolean;
             ref_field         : String(100);
             is_active         : Boolean;
-        },
-        // Full: search helps of the touched reference data tables that are not in the file are deleted
-        fullRefresh : Boolean
+        }
     ) returns {
         success        : Boolean;
         message        : String;
         helpsCreated   : Integer;
         helpsUpdated   : Integer;
+        helpsUnchanged : Integer;
         helpsSkipped   : Integer;
         errors         : array of { row : Integer; message : String; };
     };
@@ -269,7 +277,7 @@ service MDMPortalService {
             length         : String(20);
             min_length     : String(20);
             // Search Help ID; null = column not in the file (search help left as it is),
-            // '' = no search help, an ID = Input field with that search help (Search Help ticked)
+            // '' = keep the one the field has, an ID = Input field with that search help (Search Help ticked)
             search_help    : String(60);
             // Search Help Description: mapped to an existing search help by its description;
             // null = column not in the file
@@ -279,17 +287,14 @@ service MDMPortalService {
             long_description : String(500);
             source_table     : String(100);
         },
-        // used for the new fields of the file (and as the scope of a Full upload)
-        master_data_type : String(40),
-        // Full: active fields of that Master Data Type that are not in the file are set inactive
-        fullRefresh      : Boolean
+        // used for the new fields of the file. Fields that are not in the file stay as they are.
+        master_data_type : String(40)
     ) returns {
         success     : Boolean;
         message     : String;
         created     : Integer;
         updated     : Integer;
         unchanged   : Integer;
-        deactivated : Integer;
         errors      : array of { row : Integer; message : String; };
     };
 
@@ -327,7 +332,8 @@ service MDMPortalService {
 
     // Sections upload: creates / updates sections. One row per section, or one
     // row per field of a section: Section ID (existing ID = update; empty or a
-    // key of your own = new, ID generated), Master Data Type, Label, Parent
+    // key of your own = the section with the same Master Data Type, Parent Section
+    // and Label, else a new one, ID generated), Master Data Type, Label, Parent
     // Section (Section ID, label, or a key from the file) and Field ID
     // (optional: the field is put into that section). With any error nothing
     // is saved.
@@ -443,13 +449,13 @@ service MDMPortalService {
         suggested_name : String; // no field name: the usual SAP field name
     };
 
-    // API Mappings upload. The file is the complete list: it replaces every
-    // saved mapping. Key: API Name + API Segment + API Property, API
+    // API Mappings upload. Key: API Name + API Segment + API Property, API
     // Name is saved as uploaded; a row updates the saved mapping with its key or creates one.
     // Rows without a Technical Field Name are saved with an empty field name
     // (not mapped yet). A field name that is filled must be a field of Maintain
     // Fields. Rows with an error are not saved and come back in errors, the others
-    // are saved; then no mapping is removed for not being in the file.
+    // are saved. Saved mappings that are not in the file stay as they are, and an
+    // empty cell keeps the saved value.
     action UploadAPIMappings(
         rows : array of {
             api_entity   : String(100);
@@ -463,7 +469,6 @@ service MDMPortalService {
         created   : Integer;
         updated   : Integer;
         unchanged : Integer;
-        removed   : Integer;
         skipped   : Integer;
         errors    : array of { row : Integer; message : String; };
     };

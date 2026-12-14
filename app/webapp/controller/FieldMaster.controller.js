@@ -467,22 +467,19 @@ _applyFilters: function () {
                 .then(function () { this.getView().setBusy(false); }.bind(this));
         },
 
-        // Upload menu: Delta or Full > Master Data Type, then the file dialog opens
-        // (Full is confirmed after the file is read)
-        onUploadDelta: function (oEvent) { this._pickUpload(oEvent, false); },
-        onUploadFull: function (oEvent) { this._pickUpload(oEvent, true); },
-        _pickUpload: function (oEvent, bFull) {
+        // Upload menu: Master Data Type of the new fields, then the file dialog opens
+        onUploadPress: function (oEvent) {
             var sMdt = oEvent.getSource().getBindingContext("filters").getProperty("key");
-            FieldMasterIO.pickFile(function (oFile) { this._uploadFile(oFile, sMdt, bFull); }.bind(this));
+            FieldMasterIO.pickFile(function (oFile) { this._uploadFile(oFile, sMdt); }.bind(this));
         },
 
-        _uploadFile: function (oFile, sMdt, bFull) {
+        _uploadFile: function (oFile, sMdt) {
             var aMdt = this.getView().getModel("filters").getProperty("/masterDataTypes") || [];
             var oMdt = aMdt.filter(function (m) { return m.key === sMdt; })[0];
             FieldMasterIO.parseFile(oFile).then(function (aRows) {
-                FieldMasterIO.confirmUpload(aRows, oMdt ? oMdt.text : sMdt, bFull, function () {
+                FieldMasterIO.confirmUpload(aRows, oMdt ? oMdt.text : sMdt, function () {
                     this.getView().setBusy(true);
-                    FieldMasterIO.upload(this.getOwnerComponent().getModel(), aRows, sMdt, bFull)
+                    FieldMasterIO.upload(this.getOwnerComponent().getModel(), aRows, sMdt)
                         .then(function (oRes) {
                             FieldMasterIO.showResult(oRes);
                             if (oRes.success) { this._clearSelection(true); }

@@ -133,7 +133,7 @@ sap.ui.define([
                 X.utils.book_append_sheet(wb, ws, "Sections Upload");
                 X.utils.book_append_sheet(wb, SectionFieldIO._sectionsSheet(X, o, [
                     "Section ID: an existing Section ID updates that section (Label, Parent Section). Leave it empty, or enter a key of your own " +
-                        "(e.g. NEW1), to create a new section: its Section ID is generated. The key lets other rows name it as their Parent Section.",
+                        "(e.g. NEW1), for a section by its label: the section with the same Master Data Type, Parent Section and Label is updated; if there is none a new one is created and its Section ID is generated. The key lets other rows name it as their Parent Section.",
                     "Master Data Type: " + o.mdts.map(function (m) { return m.description; }).join(", ") +
                         " (required for a new section; the Master Data Type of an existing section is not changed).",
                     "Label: the section's label (required for a new section; unique among the sections at the same level).",
@@ -328,7 +328,7 @@ sap.ui.define([
 
         confirmSectionsUpload: function (aRows, fnGo) {
             MessageBox.confirm(aRows.length + " row(s) found in the file.\n\n" +
-                "Rows with an existing Section ID update that section; the others create new sections (their Section ID is generated). " +
+                "Rows with an existing Section ID, or the Label of an existing section at the same place, update that section; the others create new sections (their Section ID is generated). Sections that are not in the file stay as they are. " +
                 "A Field ID puts that field into the row's section. " +
                 "The file is checked first: if any row has an error, nothing is saved. Continue?", {
                 title: "Upload Sections", emphasizedAction: MessageBox.Action.OK,

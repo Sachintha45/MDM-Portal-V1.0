@@ -38,7 +38,7 @@
                         </Button>
                         <Button id="uploadBtn" class="mdmUploadBtn" text="Upload" icon="sap-icon://upload"
                                 press=".onUploadPress"
-                                tooltip="Save the API mappings of an Excel file (the file replaces the saved mappings)">
+                                tooltip="Updates the saved API mappings from an Excel file and adds new ones. Nothing is removed.">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
                     </OverflowToolbar>

@@ -1,10 +1,8 @@
 sap.ui.define([
     "sap/m/MessageBox",
-    "sap/m/Dialog", "sap/m/Button", "sap/m/Text", "sap/m/Label", "sap/m/VBox",
-    "sap/m/RadioButtonGroup", "sap/m/RadioButton", "sap/m/Select", "sap/ui/core/Item",
     "sap/ui/model/Sorter",
     "mdm/portal/util/ValueTableIO"
-], function (MessageBox, Dialog, Button, Text, Label, VBox, RadioButtonGroup, RadioButton, Select, Item, Sorter, ValueTableIO) {
+], function (MessageBox, Sorter, ValueTableIO) {
     "use strict";
 
     // Excel upload / download of the Maintain Fields list.
@@ -109,44 +107,6 @@ sap.ui.define([
         },
 
         // ── Upload ────────────────────────────────────────────────────
-        // Step 1: Master Data Type (for new fields / scope of Full) and Delta or Full.
-        // fnGo(sMasterDataType, bFull)
-        askUpload: function (aMasterDataTypes, sPreselect, fnGo) {
-            var aTypes = (aMasterDataTypes || []).filter(function (m) { return m.key; });
-            var oSel = new Select({ width: "100%", forceSelection: false,
-                items: aTypes.map(function (m) { return new Item({ key: m.key, text: m.text }); }) });
-            oSel.setSelectedKey(sPreselect || (aTypes.length === 1 ? aTypes[0].key : ""));
-            var sDelta = "Delta: New technical names are created as new fields, existing ones are updated. Nothing is deactivated or deleted.";
-            var sFull = "Full: Same as Delta, and the active fields of this Master Data Type that are not in the file are set to inactive (not deleted).";
-            var oRb = new RadioButtonGroup({ selected: 0, columns: 1, buttons: [
-                new RadioButton({ text: "Delta Upload" }),
-                new RadioButton({ text: "Full Upload" })
-            ] });
-            var oHelp = new Text({ text: sDelta });
-            oRb.attachSelect(function () { oHelp.setText(oRb.getSelectedIndex() === 1 ? sFull : sDelta); });
-            var oDlg = new Dialog({
-                title: "Upload Fields", contentWidth: "32rem",
-                content: [new VBox({ items: [
-                    new Label({ text: "Master Data Type", design: "Bold", required: true, labelFor: oSel }), oSel,
-                    new Text({ text: "New fields get this type and their Field ID from it (Business Partner: BF0001…, Material: MF0001…)." })
-                        .addStyleClass("sapUiTinyMarginTop sapUiSmallMarginBottom"),
-                    new Label({ text: "Upload type", design: "Bold" }), oRb, oHelp.addStyleClass("sapUiTinyMarginBottom")
-                ] }).addStyleClass("sapUiSmallMargin")],
-                beginButton: new Button({ text: "Choose File", type: "Emphasized", icon: "sap-icon://upload", press: function () {
-                    var sMdt = oSel.getSelectedKey();
-                    if (!sMdt) { oSel.setValueState("Error"); oSel.setValueStateText("Choose the Master Data Type."); return; }
-                    var bFull = oRb.getSelectedIndex() === 1;
-                    oDlg.close();
-                    fnGo(sMdt, bFull);
-                } }),
-                endButton: new Button({ text: "Cancel", press: function () { oDlg.close(); } }),
-                afterClose: function () { oDlg.destroy(); }
-            });
-            oSel.attachChange(function () { oSel.setValueState("None"); });
-            oDlg.addStyleClass("sapUiSizeCompact");
-            oDlg.open();
-        },
-
         pickFile: function (fnFile) { ValueTableIO.pickFile(fnFile); },
 
         // Reads the sheet that has a "Technical Name" column. Returns [{technical_name, description,
@@ -219,21 +179,13 @@ sap.ui.define([
             return aOut;
         },
 
-        // Full upload: repeat the warning with the numbers from the file
-        confirmUpload: function (aRows, sMdtText, bFull, fnGo) {
-            if (!bFull) { fnGo(); return; }
-            MessageBox.warning(aRows.length + " field row(s) found in the file.\n\n" +
-                "Full Upload sets every active " + sMdtText + " field that is not in this file to inactive. Continue?", {
-                title: "Confirm Full Upload", emphasizedAction: MessageBox.Action.OK,
-                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
-            });
+        confirmUpload: function (aRows, sMdtText, fnGo) {
+            ValueTableIO.confirmRows("Upload Fields", aRows.length + " field row(s) found in the file. New fields are created for " + sMdtText + ".", fnGo);
         },
 
-        upload: function (oModel, aRows, sMdt, bFull) {
+        upload: function (oModel, aRows, sMdt) {
             var oOp = oModel.bindContext("/UploadFieldMasters(...)");
             oOp.setParameter("master_data_type", sMdt);
-            oOp.setParameter("fullRefresh", !!bFull);
             oOp.setParameter("rows", aRows.map(function (r) {
                 return { field_id: r.field_id, technical_name: r.technical_name, description: r.description, display_type: r.display_type,
                          data_type: r.data_type, length: r.length, min_length: r.min_length, search_help: r.search_help,

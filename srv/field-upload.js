@@ -16,15 +16,13 @@
  *  - Search Help (Search Help ID, optional column): filled → the field becomes an Input
  *    field with that search help (stored as display type SEARCH_HELP, i.e. "Search Help"
  *    ticked on the detail screen; Data Check is switched off, a field has one or the other).
- *    Empty → the field has no search help. Column not in the file → left as it is.
+ *    Empty, or column not in the file → left as it is (cleared on the field's screen).
  *
  *  - A field is matched by its Technical name (upper case, as on the Create screen).
  *    Unknown name → a new field; the Field ID is generated (BF0001… / MF0001…)
  *    by the normal create logic. Known name → its label, types and lengths are updated.
- *  - Delta: create + update, nothing else changes.
- *    Full:  additionally sets active fields of the chosen Master Data Type that are
- *           not in the file to inactive. Nothing is ever deleted — fields are used by
- *           roles, change requests and history.
+ *  - Create + update, nothing else changes: fields that are not in the file stay as they
+ *    are, and an empty optional cell (Min length …) keeps the saved value.
  *  - The whole file is checked first; when any row has an error nothing is saved.
  *    Creates and updates go through the service, so ID generation, the Technical
  *    Name check and the Change History work exactly as for a field saved on screen.
@@ -39,7 +37,6 @@ module.exports = (srv) => {
     srv.on('UploadFieldMasters', async (req) => {
         const rows = req.data.rows || [];
         const sMdt = text(req.data.master_data_type);
-        const bFull = !!req.data.fullRefresh;
         if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
 
         const oMdt = sMdt && await SELECT.one.from('mdm.portal.MasterDataType').where({ master_data_type_id: sMdt });
@@ -178,6 +175,11 @@ module.exports = (srv) => {
                     if (oCur && bTrue(oCur.grid)) {
                         aErr.push(`Field ${oCur.field_id} is a Grid field: set search helps on its grid columns, not on the field.`);
                     }
+                } else if (oCur) {
+                    // empty cell: the field keeps the search help it has
+                    if (sDispCode === 'SEARCH_HELP' && !oCur.search_help_search_help_id) {
+                        aErr.push('Search Help (Search Help ID or Search Help Description) is required when the Display type is Search Help.');
+                    }
                 } else if (sDispCode === 'SEARCH_HELP') {
                     aErr.push('Search Help (Search Help ID or Search Help Description) is required when the Display type is Search Help.');
                 } else {
@@ -199,6 +201,7 @@ module.exports = (srv) => {
                 // "Search Help" ticked (the download lists it as INPUT), so it stays one
                 oVals.display_type = 'SEARCH_HELP';
             }
+            if (oCur && iMin === null) { delete oVals.min_length; }      // empty cell: keep
             if (sLong) { oVals.long_description = sLong; }
             if (sTable) { oVals.source_table = sTable; }
             if (!oCur) {
@@ -211,28 +214,24 @@ module.exports = (srv) => {
                 }, oVals) });
                 return;
             }
-            // a field that is in the file is wanted: a Full upload also makes it active again
             const oChange = {};
             Object.keys(oVals).forEach(k => {
                 if (!same(oCur[k], oVals[k])) { oChange[k] = oVals[k]; }
             });
-            if (bFull && oCur.active === false && oCur.master_data_type_master_data_type_id === oMdt.master_data_type_id) {
-                oChange.active = true;
-            }
             plan.push({ row: iRow, tech: sTech, op: Object.keys(oChange).length ? 'update' : 'same', id: oCur.field_id, data: oChange });
         });
 
         if (errors.length) {
             const iRows = new Set(errors.map(e => e.row)).size;
             return {
-                success: false, created: 0, updated: 0, unchanged: 0, deactivated: 0, errors,
+                success: false, created: 0, updated: 0, unchanged: 0, errors,
                 message: `Nothing was saved: ${iRows} row(s) of the file have errors. Correct them and upload the file again.`
             };
         }
 
         // ── 2. save (one transaction: all or nothing) ───────────────────
         const { FieldMasters } = srv.entities;
-        let created = 0, updated = 0, unchanged = 0, deactivated = 0;
+        let created = 0, updated = 0, unchanged = 0;
         for (const p of plan) {
             try {
                 if (p.op === 'create') {
@@ -249,20 +248,8 @@ module.exports = (srv) => {
             }
         }
 
-        if (bFull) {
-            const mInFile = new Set(plan.map(p => p.id).filter(Boolean));
-            const aGone = aExisting.filter(f => f.active !== false
-                && f.master_data_type_master_data_type_id === oMdt.master_data_type_id
-                && !mInFile.has(f.field_id));
-            for (const f of aGone) {
-                await srv.run(UPDATE(FieldMasters, f.field_id).with({ active: false }));
-                deactivated++;
-            }
-        }
-
-        const sMsg = `${created} field(s) created, ${updated} updated, ${unchanged} unchanged` +
-            (bFull ? `, ${deactivated} set inactive (not in the file)` : '') + '.';
-        console.log(`[UploadFieldMasters] ${oMdt.master_data_type_id}${bFull ? ' FULL' : ' DELTA'}: ${sMsg}`);
-        return { success: true, message: sMsg, created, updated, unchanged, deactivated, errors: [] };
+        const sMsg = `${created} field(s) created, ${updated} updated, ${unchanged} unchanged.`;
+        console.log(`[UploadFieldMasters] ${oMdt.master_data_type_id}: ${sMsg}`);
+        return { success: true, message: sMsg, created, updated, unchanged, errors: [] };
     });
 };

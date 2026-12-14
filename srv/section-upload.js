@@ -155,8 +155,9 @@ const savePlaces = async (srv, aSame, aMove, oFrom, aPlaces) => {
  * UploadSections (Sections page) — sheet: Section ID | Master Data Type | Label | Parent Section | Field ID
  * One row per section, or one row per field of a section (the section columns repeated):
  *  - Section ID: an existing Section ID updates that section (Label, Parent Section).
- *    Empty, or a key of your own (e.g. NEW1), creates a new section; its real ID is
- *    generated (BS0001 …). The key lets other rows of the file name it as their parent.
+ *    Empty, or a key of your own (e.g. NEW1): the saved section with the same Master Data
+ *    Type, Parent Section and Label is updated; if there is none a new section is created
+ *    and its real ID is generated (BS0001 …). The key lets other rows of the file name it as their parent.
  *  - Master Data Type (required for a new section): description or ID. The Master Data
  *    Type of an existing section is not changed by the upload.
  *  - Label (required for a new section).
@@ -275,6 +276,29 @@ const uploadSections = async (srv, req) => {
             seen.add(p);
         }
     });
+
+    // a row without a known Section ID is the saved section with the same Master Data Type,
+    // Parent Section and Label (not one that another row of the file already names by its ID)
+    if (!errors.length) {
+        const oClaimed = new Set(aSec.filter(s => s.existing).map(s => s.existing.group_id));
+        const oSeen = new Set();
+        const match = (s) => {
+            if (oSeen.has(s)) { return; }
+            oSeen.add(s);
+            if (s.parentSec) { match(s.parentSec); }
+            if (s.existing || (s.parentSec && !s.parentSec.existing)) { return; }
+            const sPar = s.parentSec ? s.parentSec.existing.group_id : s.parentId || null;
+            let aHit = aGroups.filter(g => (g.parent_group_id_group_id || null) === sPar && !oClaimed.has(g.group_id)
+                && family(g.master_data_type_master_data_type_id) === s.mdt && norm(g.description) === norm(s.label));
+            // the same label under Business Partner and an older Customer section: the first one
+            if (aHit.length > 1) { aHit = aHit.filter(g => g.master_data_type_master_data_type_id === s.mdtStored); }
+            if (aHit.length !== 1) { return; }
+            s.existing = aHit[0]; s.mdtStored = s.existing.master_data_type_master_data_type_id;
+            s.label = s.existing.description;
+            oClaimed.add(s.existing.group_id);
+        };
+        aSec.forEach(match);
+    }
 
     // ── 4. fields and the section(s) each goes to ──────────────────────
     const mFieldPlan = new Map();        // field_id → { field, places: [{ sec, row }] }

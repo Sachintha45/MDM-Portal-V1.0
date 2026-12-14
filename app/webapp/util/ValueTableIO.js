@@ -2,14 +2,13 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/ui/dom/includeScript",
     "sap/m/Dialog", "sap/m/Button", "sap/m/Text", "sap/m/Label", "sap/m/VBox",
-    "sap/m/RadioButtonGroup", "sap/m/RadioButton", "sap/m/MessageStrip"
-], function (MessageBox, includeScript, Dialog, Button, Text, Label, VBox, RadioButtonGroup, RadioButton, MessageStrip) {
+    "sap/m/RadioButtonGroup", "sap/m/RadioButton"
+], function (MessageBox, includeScript, Dialog, Button, Text, Label, VBox, RadioButtonGroup, RadioButton) {
     "use strict";
 
     // Excel / CSV handling shared by the Value Tables list (upload for any table)
     // and the Value Table detail (upload for one table).
     // Sheet layout: Value Table | Field1 | Field2 | Field3 | Field4 | Field5 | Text | Active
-    var YES = ["yes", "true", "1", "x", "y", "active", "on"];
     var NO = ["no", "false", "0", "n", "inactive", "off"];
 
     var ValueTableIO = {
@@ -88,7 +87,7 @@ sap.ui.define([
         },
 
         // ── Combined file: header and values together ─────────────────
-        // Columns: Backend table | Description | Field1-5 tech name | Field1-5 value | Text  (no status: values are always active)
+        // Columns: Backend table | Description | Field1-5 tech name | Field1-5 value | Text  (no status: new values are active)
         // Rows of one value table are grouped by Backend table + Description on the server.
         parseCombinedFile: function (oFile) {
             return this.loadXlsx().then(function (X) {
@@ -148,7 +147,7 @@ sap.ui.define([
                     o.backend_table = prev.backend_table; o.description = prev.description;
                     ["name1", "name2", "name3", "name4", "name5", "desc1", "desc2", "desc3", "desc4", "desc5"].forEach(function (k) { if (!o[k]) { o[k] = prev[k]; } });
                 }
-                o.is_active = true;    // no status column: an "Active" column in an older file is ignored
+                // no status column: an "Active" column in an older file is ignored, new values are active
                 prev = o;
                 aOut.push(o);
             });
@@ -211,47 +210,31 @@ sap.ui.define([
             });
         },
 
-        // The upload type is chosen first (askUploadType), then the file; this only repeats the
-        // warning for a Full upload, with the numbers found in the file.
-        confirmCombinedUpload: function (aRows, bFull, fnGo) {
-            if (!bFull) { fnGo(false); return; }
+        // Every Excel upload: existing records are updated and keep their ID, new ones are added,
+        // nothing that is missing in the file is changed or deleted.
+        UPLOAD_RULE: "Existing records are updated where the file has another value, new ones are added. " +
+            "Empty cells and records that are not in the file stay as they are.",
+        confirmRows: function (sTitle, sFound, fnGo) {
+            MessageBox.confirm(sFound + "\n\n" + ValueTableIO.UPLOAD_RULE + " Continue?", {
+                title: sTitle, emphasizedAction: MessageBox.Action.OK,
+                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
+            });
+        },
+
+        confirmCombinedUpload: function (aRows, fnGo) {
             var m = {}; var iVals = 0;
             aRows.forEach(function (r) {
                 m[(r.backend_table + "|" + r.description).toLowerCase()] = true;
                 if (r.field1 || r.field2 || r.field3 || r.field4 || r.field5 || r.text) { iVals++; }
             });
-            var nTab = Object.keys(m).length;
-            MessageBox.warning(nTab + " reference data table(s) and " + iVals + " value row(s) found in the file.\n\n" +
-                "Full Upload deletes the existing entries of " + nTab + " reference data table(s) and replaces them by the file. Continue?", {
-                title: "Confirm Full Upload", emphasizedAction: MessageBox.Action.OK,
-                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(true); } }
-            });
+            ValueTableIO.confirmRows("Upload Reference Data", Object.keys(m).length + " reference data table(s) and " + iVals + " value row(s) found in the file.", fnGo);
         },
 
-        // Step 1 of an upload: the user picks Delta or Full; only then is the file dialog opened.
-        // fnGo(bFull) gets true for Full Upload.
-        askUploadType: function (sTitle, sDelta, sFull, fnGo) {
-            var oRb = new RadioButtonGroup({ selected: 0, columns: 1, buttons: [
-                new RadioButton({ text: "Delta Upload" }),
-                new RadioButton({ text: "Full Upload" })
-            ] });
-            var oHelp = new Text({ text: sDelta });
-            oRb.attachSelect(function () { oHelp.setText(oRb.getSelectedIndex() === 1 ? sFull : sDelta); });
-            var oDlg = new Dialog({
-                title: sTitle, contentWidth: "30rem",
-                content: [new VBox({ items: [
-                    new Label({ text: "Upload type", design: "Bold" }), oRb, oHelp.addStyleClass("sapUiTinyMarginBottom") ] }).addStyleClass("sapUiSmallMargin")],
-                beginButton: new Button({ text: "Choose File", type: "Emphasized", icon: "sap-icon://upload", press: function () {
-                    var bFull = oRb.getSelectedIndex() === 1;
-                    oDlg.close();
-                    fnGo(bFull);
-                } }),
-                endButton: new Button({ text: "Cancel", press: function () { oDlg.close(); } }),
-                afterClose: function () { oDlg.destroy(); }
-            });
-            oDlg.addStyleClass("sapUiSizeCompact");
-            oDlg.open();
+        confirmSearchHelpUpload: function (aRows, fnGo) {
+            var m = {};
+            aRows.forEach(function (r) { m[(r.value_table + "|" + r.description).toLowerCase()] = true; });
+            ValueTableIO.confirmRows("Upload Search Helps", Object.keys(m).length + " search help(s) and " + aRows.length + " field row(s) found in the file.", fnGo);
         },
 
         // Every Download that has an Upload next to it first asks what to download:
@@ -330,65 +313,37 @@ sap.ui.define([
             o.click();
         },
 
-        // Popup with the Delta / Full radio buttons shared by the reference data and search help uploads
-        _uploadTypeDialog: function (o, fnGo) {
-            var oRb = new RadioButtonGroup({ selected: 0, columns: 1, buttons: [
-                new RadioButton({ text: "Delta Upload" }),
-                new RadioButton({ text: "Full Upload" })
-            ] });
-            var oHelp = new Text({ text: o.delta });
-            oRb.attachSelect(function () { oHelp.setText(oRb.getSelectedIndex() === 1 ? o.full : o.delta); });
-            var oDlg = new Dialog({
-                title: o.title, contentWidth: "30rem",
-                content: [new VBox({ items: [
-                    new Text({ text: o.found }).addStyleClass("sapUiSmallMarginBottom"),
-                    new Label({ text: "Upload type", design: "Bold" }), oRb, oHelp.addStyleClass("sapUiTinyMarginBottom") ] }).addStyleClass("sapUiSmallMargin")],
-                beginButton: new Button({ text: "Upload", type: "Emphasized", press: function () {
-                    var bFull = oRb.getSelectedIndex() === 1;
-                    oDlg.close();
-                    if (!bFull) { fnGo(false); return; }
-                    MessageBox.warning(o.confirm, {
-                        title: "Confirm Full Upload", emphasizedAction: MessageBox.Action.OK,
-                        actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                        onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(true); } }
-                    });
-                } }),
-                endButton: new Button({ text: "Cancel", press: function () { oDlg.close(); } }),
-                afterClose: function () { oDlg.destroy(); }
-            });
-            oDlg.addStyleClass("sapUiSizeCompact");
-            oDlg.open();
-        },
-
         // Large files are sent in chunks (a request has a size limit). Entries are merged,
         // so a value table that continues in the next chunk is simply updated again.
-        uploadCombined: function (oModel, aRows, fnProgress, bFull) {
+        uploadCombined: function (oModel, aRows, fnProgress) {
             var CHUNK = 1500;
             var tab = function (r) { return (String(r.backend_table || "").trim() + "|" + String(r.description || "").trim()).toLowerCase(); };
-            var mDone = {};
-            var mAll = {}; aRows.forEach(function (r) { mAll[tab(r)] = true; });
-            var oTot = { success: true, tablesCreated: 0, tablesUpdated: 0, tablesSkipped: 0, entriesCreated: 0, entriesUpdated: 0, errors: [] };
-            var mBad = {};
+            var mAll = {}; var aTables = [];
+            aRows.forEach(function (r) {
+                if (!mAll[tab(r)]) { mAll[tab(r)] = true; aTables.push({ backend_table: r.backend_table, description: r.description }); }
+            });
+            var oTot = { success: true, tablesCreated: 0, tablesUpdated: 0, tablesSkipped: 0, entriesCreated: 0, entriesUpdated: 0, entriesUnchanged: 0, errors: [] };
+            var mBad = {}, mChanged = {};
             var send = function (iFrom) {
                 if (iFrom >= aRows.length) { return Promise.resolve(); }
                 var aPart = aRows.slice(iFrom, iFrom + CHUNK);
-                var aRefresh = [];
-                if (bFull) { aPart.forEach(function (r) { var k = tab(r); if (!mDone[k]) { mDone[k] = true; aRefresh.push(k); } }); }
                 if (fnProgress) { fnProgress(Math.min(iFrom + CHUNK, aRows.length), aRows.length); }
                 var oOp = oModel.bindContext("/UploadValueTableCombined(...)");
-                oOp.setParameter("refreshTables", aRefresh);
+                oOp.setParameter("fileTables", aTables);
                 oOp.setParameter("rows", aPart.map(function (r) {
                     return { backend_table: r.backend_table, description: r.description,
                              name1: r.name1, name2: r.name2, name3: r.name3, name4: r.name4, name5: r.name5,
                              desc1: r.desc1, desc2: r.desc2, desc3: r.desc3, desc4: r.desc4, desc5: r.desc5,
                              field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5,
-                             text: r.text, is_active: r.is_active };
+                             text: r.text };
                 }));
                 return oOp.execute("$direct").then(function () {
                     var o = oOp.getBoundContext().getObject();
                     oTot.tablesCreated += o.tablesCreated || 0;
                     oTot.entriesCreated += o.entriesCreated || 0;
                     oTot.entriesUpdated += o.entriesUpdated || 0;
+                    oTot.entriesUnchanged += o.entriesUnchanged || 0;
+                    (o.changedRows || []).forEach(function (i) { mChanged[tab(aPart[i - 1])] = true; });
                     (o.errors || []).forEach(function (e) {
                         var r = aPart[e.row - 1];
                         if (r) { mBad[tab(r)] = true; }
@@ -400,11 +355,13 @@ sap.ui.define([
             return send(0).then(function () {
                 var iAll = Object.keys(mAll).length;
                 oTot.tablesSkipped = Object.keys(mBad).length;
-                oTot.tablesUpdated = Math.max(0, iAll - oTot.tablesCreated - oTot.tablesSkipped);
+                oTot.tablesUpdated = Math.max(0, Object.keys(mChanged).length - oTot.tablesCreated);
+                var iSame = Math.max(0, iAll - oTot.tablesCreated - oTot.tablesUpdated - oTot.tablesSkipped);
                 oTot.success = !oTot.errors.length;
-                oTot.message = oTot.tablesCreated + " value table(s) created, " + oTot.tablesUpdated + " updated" +
+                oTot.message = oTot.tablesCreated + " value table(s) created, " + oTot.tablesUpdated + " updated, " + iSame + " unchanged" +
                     (oTot.tablesSkipped ? ", " + oTot.tablesSkipped + " skipped because of errors" : "") + "; " +
-                    oTot.entriesCreated + " value(s) created, " + oTot.entriesUpdated + " updated.";
+                    oTot.entriesCreated + " value(s) created, " + oTot.entriesUpdated + " updated, " +
+                    oTot.entriesUnchanged + " unchanged.";
                 return oTot;
             });
         },
@@ -472,9 +429,11 @@ sap.ui.define([
                     description: cell(r, col.desc),
                     position: parseInt(cell(r, col.pos), 10) || 0,
                     technical_name: cell(r, col.tech), field_description: cell(r, col.fdesc),
-                    is_import: yes(cell(r, col.imp)), is_export: yes(cell(r, col.exp)),
                     _sheetRow: idx + 2
                 };
+                // an empty cell is not sent: the saved value stays (new search help: No)
+                if (cell(r, col.imp)) { o.is_import = yes(cell(r, col.imp)); }
+                if (cell(r, col.exp)) { o.is_export = yes(cell(r, col.exp)); }
                 if (col.active >= 0 && cell(r, col.active)) { o.is_active = NO.indexOf(cell(r, col.active).toLowerCase()) < 0; }
                 var bAny = o.value_table || o.description;
                 if (!bAny && !o.technical_name && !o.field_description) { return; }      // blank line
@@ -522,26 +481,13 @@ sap.ui.define([
             });
         },
 
-        confirmSearchHelpUpload: function (aRows, bFull, fnGo) {
-            if (!bFull) { fnGo(false); return; }
-            var m = {};
-            aRows.forEach(function (r) { m[(r.value_table + "|" + r.description).toLowerCase()] = true; });
-            var mVt = {}; aRows.forEach(function (r) { mVt[String(r.value_table).toLowerCase()] = true; });
-            MessageBox.warning(Object.keys(m).length + " search help(s) and " + aRows.length + " field row(s) found in the file.\n\n" +
-                "Full Upload deletes the search helps of " + Object.keys(mVt).length + " reference data table(s) that are not in the file (unless a screen field uses them). Continue?", {
-                title: "Confirm Full Upload", emphasizedAction: MessageBox.Action.OK,
-                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(true); } }
-            });
-        },
-
-        uploadSearchHelps: function (oModel, aRows, bFull) {
-            // bFull: search helps of the touched reference data tables that are not in the file are deleted
+        uploadSearchHelps: function (oModel, aRows) {
             var oOp = oModel.bindContext("/UploadSearchHelps(...)");
-            oOp.setParameter("fullRefresh", !!bFull);
             oOp.setParameter("rows", aRows.map(function (r) {
                 var o = { value_table: r.value_table, description: r.description, position: r.position, technical_name: r.technical_name,
-                          field_description: r.field_description, is_import: r.is_import, is_export: r.is_export };
+                          field_description: r.field_description };
+                if (r.is_import !== undefined) { o.is_import = r.is_import; }
+                if (r.is_export !== undefined) { o.is_export = r.is_export; }
                 if (r.is_active !== undefined) { o.is_active = r.is_active; }
                 return o;
             }));
@@ -684,7 +630,7 @@ sap.ui.define([
                 };
                 if (!o.field1 && !o.field2 && !o.field3 && !o.field4 && !o.field5 && !o.text) { return; }   // blank line
                 var a = cell(r, col.active).toLowerCase();
-                o.is_active = NO.indexOf(a) >= 0 ? false : (a === "" || YES.indexOf(a) >= 0 ? true : true);
+                if (a) { o.is_active = NO.indexOf(a) < 0; }      // empty: the saved status stays (new value: active)
                 aOut.push(o);
             });
             if (!aOut.length) { throw new Error("The file contains no value rows."); }
@@ -692,13 +638,14 @@ sap.ui.define([
             return aOut;
         },
 
-        // Sends the rows to the service. Returns the action result {success,message,created,updated,deactivated,errors}.
-        upload: function (oModel, aRows, sMode) {
+        // Sends the rows to the service. Returns the action result {success,message,created,updated,unchanged,errors}.
+        upload: function (oModel, aRows) {
             var oOp = oModel.bindContext("/UploadValueTableEntries(...)");
-            oOp.setParameter("mode", sMode || "UPDATE");
             oOp.setParameter("field_names", aRows.fieldNames || []);
             oOp.setParameter("rows", aRows.map(function (r) {
-                return { value_table: r.value_table, field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5, text: r.text, is_active: r.is_active };
+                var o = { value_table: r.value_table, field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5, text: r.text };
+                if (r.is_active !== undefined) { o.is_active = r.is_active; }
+                return o;
             }));
             return oOp.execute("$direct").then(function () {
                 var oRes = oOp.getBoundContext().getObject();
@@ -708,23 +655,9 @@ sap.ui.define([
             });
         },
 
-        // Asks how to apply the file, then calls fnGo(mode). Works with a custom-labelled MessageBox.
+        // UPLOAD_RULE, then fnGo()
         confirmUpload: function (aRows, fnGo) {
-            var aVt = {};
-            aRows.forEach(function (r) { aVt[String(r.value_table).toUpperCase()] = true; });
-            var iVt = Object.keys(aVt).length;
-            var sUpd = "Update values", sFull = "Update and deactivate missing";
-            MessageBox.show(
-                aRows.length + " row(s) for " + iVt + " value table(s) found.\n\n" +
-                "Update values: Existing keys are updated, new keys are created.\n" +
-                "Update and deactivate missing: Additionally deactivates entries that are not in the file.",
-                {
-                    title: "Upload values", icon: MessageBox.Icon.QUESTION,
-                    actions: [sUpd, sFull, MessageBox.Action.CANCEL], emphasizedAction: sUpd,
-                    onClose: function (sAct) {
-                        if (sAct === sUpd) { fnGo("UPDATE"); } else if (sAct === sFull) { fnGo("FULL"); }
-                    }
-                });
+            ValueTableIO.confirmRows("Upload values", aRows.length + " value row(s) found in the file.", fnGo);
         },
 
         showResult: function (oRes) {

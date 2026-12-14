@@ -463,9 +463,9 @@ async function apiFieldList() {
 const notAField = (sName) => `Technical Field Name "${sName}" is not a field in Maintain Fields. ` +
     'Use the technical name (or source field) of a screen field or grid column, optionally with its source table in front (KNVV.WAERS).';
 
-// Rows with an error are left out and reported, the others are saved. Saved mappings
-// that are not in the file are only removed when the whole file is free of errors (a
-// row with a typo must not delete the mapping it was meant for).
+// A row updates the saved mapping of its key with the filled cells (an empty cell keeps the
+// saved value) or adds a new one; saved mappings that are not in the file stay as they are.
+// Rows with an error are left out and reported, the others are saved.
 async function uploadAPIMappings(req) {
     const rows = req.data.rows || [];
     if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
@@ -534,11 +534,11 @@ async function uploadAPIMappings(req) {
 
     // ── 2. which saved mapping each row updates ─────────────────────────
     // The saved mapping with the same key: first the one with the same field name, then
-    // the rows left over take the ones left over. Saved ones nobody takes are removed.
+    // the rows left over take the ones left over (one without a field name first).
     const oUsed = new Set();
     const take = (p, aSame) => {
         const aFree = aSame.filter((m) => !oUsed.has(m.mapping_id));
-        const o = aFree.find((m) => (m.field_name || null) === p.mapping.field_name) || aFree[0];
+        const o = aFree.find((m) => (m.field_name || null) === p.mapping.field_name) || aFree.find((m) => !m.field_name) || aFree[0];
         if (o) { p.id = o.mapping_id; oUsed.add(o.mapping_id); }
     };
     const mOldByKey = new Map();
@@ -552,46 +552,42 @@ async function uploadAPIMappings(req) {
     const sameTarget = (p) => aOld.filter((m) => targetKey(m) === targetKey(p.mapping) && !oFileKeys.has(rowKey(m)));
     aPlan.filter((p) => !p.id).forEach((p) => take(p, sameTarget(p).filter((m) => (m.field_name || null) === p.mapping.field_name)));
     aPlan.filter((p) => !p.id).forEach((p) => take(p, sameTarget(p)));
-    // Mappings that go: replaced by a row of the file with the same key; and,
-    // without errors, everything that is not in the file.
-    const goneOf = () => {
-        const oClaimed = new Set(aPlan.map((p) => p.id).filter(Boolean));
-        const oInFile = new Set(aPlan.map((p) => rowKey(p.mapping)));
-        return aOld.filter((m) => !oClaimed.has(m.mapping_id) && (!errors.length || oInFile.has(rowKey(m))));
-    };
-    // With errors some saved mappings stay as they are: a row cannot take a field name
-    // one of them still has. Leaving such a row out keeps its own saved mapping too,
+    // A field maps to one API property: a row cannot take a field name that a saved mapping
+    // outside the file still has. Leaving such a row out keeps its own saved mapping too,
     // so this is repeated until nothing clashes.
-    for (let bAgain = errors.length > 0; bAgain;) {
+    for (let bAgain = true; bAgain;) {
         bAgain = false;
-        const oGone = new Set(goneOf().map((m) => m.mapping_id));
         const oClaimed = new Set(aPlan.map((p) => p.id).filter(Boolean));
-        const mKept = new Map(aOld.filter((m) => m.field_name && !oGone.has(m.mapping_id) && !oClaimed.has(m.mapping_id))
+        const mKept = new Map(aOld.filter((m) => m.field_name && !oClaimed.has(m.mapping_id))
             .map((m) => [m.field_name.toUpperCase(), m]));
         const aClash = aPlan.filter((p) => p.mapping.field_name && mKept.has(p.mapping.field_name));
         if (aClash.length) {
             aClash.forEach((p) => {
                 const m = mKept.get(p.mapping.field_name);
                 errors.push({ row: p.row, message: `Technical Field Name "${p.mapping.field_name}" is still used by the saved mapping of ` +
-                    `${keyText(m)}, which this upload did not change. Correct the other errors and upload again.` });
+                    `${keyText(m)} (${m.mapping_id}). Clear it there first, or put that row in the file without the field name.` });
             });
             aPlan = aPlan.filter((p) => !aClash.includes(p));
             bAgain = true;
         }
     }
+    // Empty cells keep the saved value. A saved field name only goes when another row of
+    // the file takes it over.
+    const oTaken = new Set(aPlan.map((p) => p.mapping.field_name).filter(Boolean));
+    aPlan.filter((p) => p.id).forEach((p) => {
+        const o = mOldById.get(p.id), m = p.mapping;
+        if (!m.api_entity) { m.api_entity = o.api_entity || null; }
+        const sOld = text(o.field_name).toUpperCase();
+        if (!m.field_name && sOld && !oTaken.has(sOld)) { m.field_name = o.field_name; m.value_type = o.value_type || null; }
+    });
     errors.sort((a, b) => a.row - b.row);
     const iBad = new Set(errors.map((e) => e.row)).size;
     if (!aPlan.length) {
-        return { success: false, errors, created: 0, updated: 0, unchanged: 0, removed: 0, skipped,
+        return { success: false, errors, created: 0, updated: 0, unchanged: 0, skipped,
             message: `Nothing was saved: all ${iBad} row(s) of the file have errors.` };
     }
 
     // ── 3. save (one transaction) ───────────────────────────────────────
-    const aGone = goneOf();
-    if (aGone.length) {
-        await DELETE.from(T).where({ mapping_id: { in: aGone.map((m) => m.mapping_id) } });
-        for (const m of aGone) { await audit(req, m.mapping_id, 'DELETE', snapshot(m), null); }
-    }
     // field names that move between mappings: park them first, so the
     // one-mapping-per-field-name rule holds after every single update
     const aRenamed = aPlan.filter((p) => p.id && (mOldById.get(p.id).field_name || null) !== p.mapping.field_name);
@@ -621,11 +617,10 @@ async function uploadAPIMappings(req) {
 
     const iEmpty = aPlan.filter((p) => !p.mapping.field_name).length;
     const sMsg = `API mappings saved: ${created} new, ${updated} changed, ${unchanged} unchanged` +
-        (aGone.length ? `, ${aGone.length} removed (${errors.length ? 'second mapping of the same key' : 'not in the file'})` : '') +
         (iEmpty ? `; ${iEmpty} without a Technical Field Name` : '') + '.' +
-        (iBad ? ` ${iBad} row(s) with errors were not saved; saved mappings that are not in the file were kept.` : '');
+        (iBad ? ` ${iBad} row(s) with errors were not saved.` : '');
     console.log(`[UploadAPIMappings] ${sMsg}`);
-    return { success: !errors.length, message: sMsg, created, updated, unchanged, removed: aGone.length, skipped, errors };
+    return { success: !errors.length, message: sMsg, created, updated, unchanged, skipped, errors };
 }
 
 // Detail page: the field name (from Maintain Fields, not used by another mapping;

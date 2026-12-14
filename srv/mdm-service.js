@@ -121,7 +121,7 @@ class MDMPortalService extends cds.ApplicationService {
         // Value Tables and Search Helps (validations, upload, save search help)
         require('./value-tables')(this);
 
-        // Maintain Fields: Excel upload (Delta / Full)
+        // Maintain Fields: Excel upload
         require('./field-upload')(this);
 
         // Sections: one SAP field in several sections (copies), Assign Fields
