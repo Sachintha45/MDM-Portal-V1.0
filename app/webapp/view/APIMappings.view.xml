@@ -52,7 +52,7 @@
                     <l:content>
                         <VBox>
                             <Label text="Search" labelFor="filterSearch" design="Bold"/>
-                            <Input id="filterSearch" width="100%" placeholder="Technical field name or API property"
+                            <Input id="filterSearch" width="100%" placeholder="API entity, API property or technical name"
                                    showClearIcon="true" liveChange=".onFilterChange"/>
                         </VBox>
                     </l:content>
@@ -93,19 +93,20 @@
                     </headerToolbar>
 
                     <columns>
-                        <Column width="14rem" vAlign="Middle"><Label text="Technical Field Name" design="Bold"/></Column>
                         <Column width="16rem" vAlign="Middle"><Label text="API Entity" design="Bold"/></Column>
                         <Column width="10rem" vAlign="Middle"><Label text="Segment" design="Bold"/></Column>
                         <Column width="16rem" vAlign="Middle"><Label text="API Property" design="Bold"/></Column>
+                        <Column width="14rem" vAlign="Middle"><Label text="Technical Name" design="Bold"/></Column>
                     </columns>
 
                     <items>
                         <ColumnListItem type="Navigation" press=".onRowPress">
                             <cells>
-                                <Text text="{field_name}" wrapping="false"/>
                                 <Text text="{= ${api_entity} || '—' }" wrapping="false"/>
                                 <Text text="{segment}" wrapping="false"/>
                                 <Text text="{= ${api_property} || '—' }" wrapping="false"/>
+                                <!-- empty = not mapped to a screen field yet -->
+                                <Text text="{field_name}" wrapping="false"/>
                             </cells>
                         </ColumnListItem>
                     </items>

@@ -4,17 +4,25 @@
  * portal field is sent to (mdm.portal.APIFieldMapping).
  *
  * APIFieldList          the API field list for the download: every saved mapping,
- *                       else the built-in suggestion (FIELD_MAP of the integration
- *                       service, read only), plus API properties not mapped yet.
+ *                       else the built-in suggestion (SUGGESTED_FIELDS below),
+ *                       plus API properties not mapped yet.
  * UploadAPIMappings     the edited list back: replaces the saved mappings.
  * APIMappingFieldNames  the field names a mapping may use (Maintain Fields).
- * SaveAPIMapping        detail page: field name and active of one mapping.
+ * SaveAPIMapping        detail page: field name of one mapping.
+ *
+ * A mapping may have no field name yet (API property not mapped to a field): the
+ * upload saves such rows, the field is picked later on the detail page.
+ *
+ * The key of the list is API Entity + Segment + API Property: one mapping per API
+ * property (the entity follows from the segment). mapping_id is only the internal
+ * key of the table (detail page, Change History) and not part of the Excel file.
  *
  * Every create / change / delete is written to the Change History (AuditLog).
- * Only maintains the table — the integration service does not read it yet.
+ * The integration service uses the saved mappings when a request is posted to S/4
+ * and when an existing BP is read (resolveTarget). A field without a saved, active
+ * mapping is not sent.
  */
 const cds = require('@sap/cds');
-const { FIELD_MAP } = require('./integration-service');
 
 const T = 'mdm.portal.APIFieldMapping';
 const text = (s) => String(s === null || s === undefined ? '' : s).trim();
@@ -47,7 +55,172 @@ SEGMENT_ORDER.forEach((s) => { SEGMENT_BY_NORM[s.toUpperCase()] = s; });
 const VALUE_TYPES = ['', 'date', 'flag'];
 const entityOf = (sSegment) => SEGMENTS[sSegment] || '';
 
-// API properties not in FIELD_MAP yet, with the usual SAP field name as the
+// The S/4 API properties with their usual SAP field names: field name → [segment,
+// API property, value type]. Only fills the Excel download while nothing is saved
+// yet, and the Suggested Field Name column — it is NOT used to post to S/4.
+const SUGGESTED_FIELDS = {
+    // ── General data (BUT000) ────────────────────────────────────────────
+    PARTNER          : ['header', 'BusinessPartner'],
+    BU_PARTNER       : ['header', 'BusinessPartner'],
+    NAME_ORG1        : ['header', 'OrganizationBPName1'],
+    NAME_ORG2        : ['header', 'OrganizationBPName2'],
+    NAME_ORG3        : ['header', 'OrganizationBPName3'],
+    NAME_ORG4        : ['header', 'OrganizationBPName4'],
+    NAME_GRP1        : ['header', 'GroupBusinessPartnerName1'],
+    NAME_GRP2        : ['header', 'GroupBusinessPartnerName2'],
+    NAME_FIRST       : ['header', 'FirstName'],
+    VORNA            : ['header', 'FirstName'],
+    NAME_LAST        : ['header', 'LastName'],
+    NACHN            : ['header', 'LastName'],
+    NAMEMIDDLE       : ['header', 'MiddleName'],
+    MIDNM            : ['header', 'MiddleName'],
+    BIRTHDT          : ['header', 'BirthDate', 'date'],
+    GBDAT            : ['header', 'BirthDate', 'date'],
+    // NAME1..NAME4 depend on the BP category — resolved by the integration service
+    NAME1            : ['name', 1],
+    NAME2            : ['name', 2],
+    NAME3            : ['name', 3],
+    NAME4            : ['name', 4],
+    TITLE            : ['header', 'FormOfAddress'],
+    TITLE_MEDI       : ['header', 'FormOfAddress'],
+    BU_SORT1         : ['header', 'SearchTerm1'],
+    BU_SORT1_TXT     : ['header', 'SearchTerm1'],
+    BU_SORT2         : ['header', 'SearchTerm2'],
+    BU_SORT2_TXT     : ['header', 'SearchTerm2'],
+    LEGAL_ENTY       : ['header', 'LegalForm'],
+    LEGAL_FORM       : ['header', 'LegalForm'],
+    FOUND_DAT        : ['header', 'OrganizationFoundationDate', 'date'],
+    LIQUID_DAT       : ['header', 'OrganizationLiquidationDate', 'date'],
+    LOCATION_1       : ['header', 'InternationalLocationNumber1'],
+    LOCATION_2       : ['header', 'InternationalLocationNumber2'],
+    LOCATION_3       : ['header', 'InternationalLocationNumber3'],
+    BPKIND           : ['header', 'BusinessPartnerType'],
+    AUGRP            : ['header', 'AuthorizationGroup'],
+    NATPERS          : ['header', 'IsNaturalPerson', 'flag'],
+    BU_LANGU         : ['header', 'CorrespondenceLanguage'],
+
+    // ── Standard address (ADDR1_DATA) ────────────────────────────────────
+    STREET           : ['address', 'StreetName'],
+    HOUSE_NUM1       : ['address', 'HouseNumber'],
+    HOUSE_NUM2       : ['address', 'HouseNumberSupplementText'],
+    STR_SUPPL1       : ['address', 'StreetPrefixName'],
+    STR_SUPPL2       : ['address', 'AdditionalStreetPrefixName'],
+    STR_SUPPL3       : ['address', 'StreetSuffixName'],
+    LOCATION         : ['address', 'AdditionalStreetSuffixName'],
+    CITY1            : ['address', 'CityName'],
+    CITY             : ['address', 'CityName'],
+    CITY2            : ['address', 'District'],
+    HOME_CITY        : ['address', 'HomeCityName'],
+    POST_CODE1       : ['address', 'PostalCode'],
+    POST_CODE2       : ['address', 'POBoxPostalCode'],
+    POST_CODE3       : ['address', 'CompanyPostalCode'],
+    COUNTRY          : ['address', 'Country'],
+    REGION           : ['address', 'Region'],
+    LANGU            : ['address', 'Language'],
+    NAME_CO          : ['address', 'CareOfName'],
+    PO_BOX           : ['address', 'POBox'],
+    PO_BOX_LOC       : ['address', 'POBoxDeviatingCityName'],
+    PO_BOX_REG       : ['address', 'POBoxDeviatingRegion'],
+    PO_BOX_CTY       : ['address', 'POBoxDeviatingCountry'],
+    PO_BOX_LOBBY     : ['address', 'POBoxLobbyName'],
+    PO_BOX_NUM       : ['address', 'POBoxIsWithoutNumber', 'flag'],
+    DELI_SERV_TYPE   : ['address', 'DeliveryServiceTypeCode'],
+    DELI_SERV_NUMBER : ['address', 'DeliveryServiceNumber'],
+    TIME_ZONE        : ['address', 'AddressTimeZone'],
+    TRANSPZONE       : ['address', 'TransportZone'],
+    TAXJURCODE       : ['address', 'TaxJurisdiction'],
+
+    // ── Communication (children of the address) ──────────────────────────
+    TEL_NUMBER       : ['phone', 'PhoneNumber'],
+    TELEPHONE        : ['phone', 'PhoneNumber'],
+    TEL_EXTENS       : ['phone', 'PhoneNumberExtension'],
+    TEL_COUNTR       : ['phone', 'DestinationLocationCountry'],
+    MOB_NUMBER       : ['mobile', 'PhoneNumber'],
+    MOB_COUNTR       : ['mobile', 'DestinationLocationCountry'],
+    FAX_NUMBER       : ['fax', 'FaxNumber'],
+    FAX_EXTENS       : ['fax', 'FaxNumberExtension'],
+    FAX_COUNTR       : ['fax', 'FaxCountry'],
+    SMTP_ADDR        : ['email', 'EmailAddress'],
+    EMAIL            : ['email', 'EmailAddress'],
+
+    // ── Tax numbers ──────────────────────────────────────────────────────
+    TAXTYPE          : ['tax', 'BPTaxType'],
+    TAXNUM           : ['tax', 'BPTaxNumber'],
+    TAXNUMXL         : ['tax', 'BPTaxNumber'],
+    // KNA1/LFA1-style tax fields carry no tax category of their own — the
+    // category is derived from the address country (see kna1Tax below).
+    STCEG            : ['kna1Tax', '0'],
+    STCD1            : ['kna1Tax', '1'],
+    STCD2            : ['kna1Tax', '2'],
+    STCD3            : ['kna1Tax', '3'],
+    STCD4            : ['kna1Tax', '4'],
+    STCD5            : ['kna1Tax', '5'],
+
+    // ── Identification numbers (BUT0ID) ──────────────────────────────────
+    'VBUT0ID.TYPE'      : ['ident', 'BPIdentificationType'],
+    'VBUT0ID.COUNTRY'   : ['ident', 'Country'],
+    'VBUT0ID.REGION'    : ['ident', 'Region'],
+    IDNUMBER            : ['ident', 'BPIdentificationNumber'],
+    INSTITUTE           : ['ident', 'BPIdnNmbrIssuingInstitute'],
+    BU_ENTRYDATESTR     : ['ident', 'BPIdentificationEntryDate', 'date'],
+    BU_DATEFROMSTR_ID   : ['ident', 'ValidityStartDate', 'date'],
+    BU_DATETOSTR_ID     : ['ident', 'ValidityEndDate', 'date'],
+
+    // ── Industries (BUT0IS) ──────────────────────────────────────────────
+    ISTYPE           : ['industry', 'IndustrySystemType'],
+    ISEC             : ['industry', 'IndustrySector'],
+    ISDEF            : ['industry', 'IsStandardIndustry', 'flag'],
+
+    // ── Bank details (BUT0BK / KNBK / LFBK) ──────────────────────────────
+    BANKS            : ['bank', 'BankCountryKey'],
+    BANKL            : ['bank', 'BankNumber'],
+    BANKN            : ['bank', 'BankAccount'],
+    BKONT            : ['bank', 'BankControlKey'],
+    KOINH            : ['bank', 'BankAccountHolderName'],
+    IBAN             : ['bank', 'IBAN'],
+
+    // ── Company code data (KNB1 / LFB1) — customer vs. supplier is decided
+    //    by the role the value was captured under ─────────────────────────
+    BUKRS            : ['company', 'CompanyCode'],
+    AKONT            : ['company', 'ReconciliationAccount'],
+    ZTERM            : ['company', 'PaymentTerms'],
+    ZWELS            : ['company', 'PaymentMethodsList'],
+
+    // ── Sales area data (KNVV) ───────────────────────────────────────────
+    VKORG            : ['sales', 'SalesOrganization'],
+    VTWEG            : ['sales', 'DistributionChannel'],
+    SPART            : ['sales', 'Division'],
+    'KNVV.WAERS'     : ['sales', 'Currency'],
+    'KNVV.ZTERM'     : ['sales', 'CustomerPaymentTerms'],
+    'KNVV.INCO1'     : ['sales', 'IncotermsClassification'],
+    'KNVV.INCO2_L'   : ['sales', 'IncotermsLocation1'],
+    BZIRK            : ['sales', 'SalesDistrict'],
+    KONDA            : ['sales', 'CustomerPriceGroup'],
+    KALKS            : ['sales', 'CustomerPricingProcedure'],
+    VWERK            : ['sales', 'SupplyingPlant'],
+    KTGRD            : ['sales', 'CustomerAccountAssignmentGroup'],
+    KDGRP            : ['sales', 'CustomerGroup'],
+    VSBED            : ['sales', 'ShippingCondition'],
+
+    // ── Customer / supplier general data (KNA1 / LFA1) ────────────────────
+    // The vendor a customer is linked to (KNA1-LIFNR) and the customer a
+    // supplier is linked to (LFA1-KUNNR) — e.g. for clearing between the two.
+    'KNA1.LIFNR'     : ['customerGeneral', 'Supplier'],
+    'LFA1.KUNNR'     : ['supplierGeneral', 'Customer'],
+    // KUNNR: the linked partner, whichever side the scenario is — on a
+    // customer it is the vendor, on a vendor the customer (see partnerLinkTarget)
+    KUNNR            : ['partnerLink'],
+
+    // ── Purchasing organization data (LFM1) ──────────────────────────────
+    EKORG            : ['purchasing', 'PurchasingOrganization'],
+    EKGRP            : ['purchasing', 'PurchasingGroup'],
+    'LFM1.WAERS'     : ['purchasing', 'PurchaseOrderCurrency'],
+    'LFM1.ZTERM'     : ['purchasing', 'PaymentTerms'],
+    'LFM1.INCO1'     : ['purchasing', 'IncotermsClassification'],
+    'LFM1.INCO2_L'   : ['purchasing', 'IncotermsLocation1']
+};
+
+// More API properties, with the usual SAP field name as the
 // suggestion: [segment, property, suggested field name, value type]
 const MORE_API_FIELDS = [
     ['header', 'BusinessPartnerGrouping', 'BU_GROUP'],
@@ -83,7 +256,7 @@ const MORE_API_FIELDS = [
     ['supplierGeneral', 'PurchasingIsBlocked', 'LFA1.SPERM', 'flag'],
     ['supplierGeneral', 'DeletionIndicator', 'LFA1.LOEVM', 'flag'],
     ['supplierGeneral', 'Industry', 'LFA1.BRSCH'],
-    ['company', 'AccountingClerk', 'BUSAB'],
+    ['company', 'AccountingClerk', 'KNB1.BUSAB'],
     ['company', 'PaymentBlockingReason', 'ZAHLS'],
     ['company', 'HouseBank', 'HBKID'],
     ['company', 'InterestCalculationCode', 'VZSKZ'],
@@ -97,7 +270,7 @@ const MORE_API_FIELDS = [
     ['sales', 'CustomerStatisticsGroup', 'VERSG'],
     ['sales', 'InvoiceDate', 'PERFK'],
     ['sales', 'ExchangeRateType', 'KURST'],
-    ['sales', 'AccountByCustomer', 'EIKTO'],
+    ['sales', 'AccountByCustomer', 'KNVV.EIKTO'],
     ['sales', 'DeliveryPriority', 'LPRIO'],
     ['sales', 'OrderCombinationIsAllowed', 'KZAZU', 'flag'],
     ['sales', 'PartialDeliveryIsAllowed', 'KZTLF'],
@@ -115,8 +288,8 @@ const MORE_API_FIELDS = [
 ];
 
 // the built-in suggestions as mapping rows
-const builtIn = () => Object.keys(FIELD_MAP).map((sName) => {
-    const a = FIELD_MAP[sName];
+const builtIn = () => Object.keys(SUGGESTED_FIELDS).map((sName) => {
+    const a = SUGGESTED_FIELDS[sName];
     return { field_name: sName, segment: a[0], api_property: a[1] === undefined ? '' : String(a[1]),
              value_type: a[2] || '', active: true };
 });
@@ -136,7 +309,7 @@ const formatId = (n) => ID_PREFIX + String(n).padStart(4, '0');
 // ── Change History (AuditLog, entity APIFieldMapping, key = mapping_id) ──
 // Keys of the snapshot are the labels shown on the Change History tab.
 const snapshot = (m) => (m ? {
-    'Technical Field Name': m.field_name, 'API Entity': m.api_entity || entityOf(m.segment), 'Segment': m.segment,
+    'Technical Field Name': m.field_name || '', 'API Entity': m.api_entity || entityOf(m.segment), 'Segment': m.segment,
     'API Property': m.api_property || '', 'Value Type': m.value_type || 'text', 'Active': m.active !== false
 } : null);
 const audit = (req, key, action, before, after) => INSERT.into('mdm.portal.AuditLog').entries({
@@ -152,6 +325,7 @@ const audit = (req, key, action, before, after) => INSERT.into('mdm.portal.Audit
 // in front (integration-service resolveTarget). Every such name of every
 // screen field and grid column is offered; name → { field_ids, description,
 // source_table, kind }.
+const NAME_RE = /^([A-Z0-9_\/]+\.)?[A-Z0-9_\/-]+$/;
 async function screenFieldNames() {
     const aF = await SELECT.from('mdm.portal.FieldMaster')
         .columns('field_id', 'technical_name', 'description', 'source_table', 'source_field');
@@ -160,7 +334,8 @@ async function screenFieldNames() {
     const mNames = new Map();
     const add = (sName, sRef, oSrc, sKind) => {
         const s = text(sName).toUpperCase();
-        if (!s) { return; }
+        // placeholders such as "?" in Maintain Fields are no names a mapping can use
+        if (!s || !NAME_RE.test(s)) { return; }
         let o = mNames.get(s);
         if (!o) {
             o = { field_name: s, refs: [], description: text(oSrc.description), source_table: text(oSrc.source_table).toUpperCase(), kind: sKind };
@@ -189,25 +364,43 @@ async function apiMappingFieldNames() {
             source_table: o.source_table, kind: o.kind }));
 }
 
+// The built-in suggestions, one per API property. Where several field names are
+// known for a property (CITY, CITY1), the one that exists in Maintain Fields is used.
+async function suggestions() {
+    const mFieldNames = await screenFieldNames();
+    const mBest = new Map();
+    builtIn().forEach((m) => {
+        const o = mBest.get(targetKey(m));
+        if (!o || (!mFieldNames.has(o.field_name) && mFieldNames.has(m.field_name))) { mBest.set(targetKey(m), m); }
+    });
+    return Array.from(mBest.values());
+}
+
 async function apiFieldList() {
     const aSaved = await SELECT.from(T);
     const bSaved = aSaved.length > 0;
-    const aRows = (bSaved ? aSaved : builtIn()).map((m) => ({
-        mapping_id: m.mapping_id || '',
-        field_name: m.field_name, segment: m.segment, api_property: m.api_property || '',
-        value_type: m.value_type || '', active: m.active !== false, status: bSaved ? 'Saved' : 'Suggested',
+    const aRows = (bSaved ? aSaved : await suggestions()).map((m) => ({
+        field_name: m.field_name || '', segment: m.segment, api_property: m.api_property || '',
+        value_type: m.value_type || '', active: m.active !== false,
+        status: !m.field_name ? 'Not mapped' : bSaved ? 'Saved' : 'Suggested',
         suggested_name: ''
     }));
     const oTaken = new Set(aRows.map(targetKey));
-    const oNames = new Set(aRows.map((r) => r.field_name));
+    const oNames = new Set(aRows.map((r) => r.field_name).filter(Boolean));
     // the API catalogue: built-in targets the saved list dropped, then more API properties
     const aMore = (bSaved ? builtIn() : []).concat(MORE_API_FIELDS.map((a) => (
         { field_name: a[2], segment: a[0], api_property: a[1], value_type: a[3] || '', active: true })));
+    // saved rows without a field name get the usual name as suggestion too
+    aRows.filter((r) => !r.field_name).forEach((r) => {
+        const o = aMore.find((m) => targetKey(m) === targetKey(r) && !oNames.has(m.field_name));
+        if (o) { r.suggested_name = o.field_name; }
+    });
     aMore.forEach((m) => {
         if (oTaken.has(targetKey(m))) { return; }
         oTaken.add(targetKey(m));
-        // the suggestion goes in its own column: uploading the list unchanged maps nothing new
-        aRows.push(Object.assign({}, m, { mapping_id: '', field_name: '', status: 'Not mapped',
+        // the suggestion goes in its own column: uploading the list unchanged
+        // saves the property without a field name
+        aRows.push(Object.assign({}, m, { field_name: '', status: 'Not mapped',
             suggested_name: oNames.has(m.field_name) ? '' : m.field_name }));
     });
     return sortRows(aRows).map((r) => Object.assign(r, { api_entity: entityOf(r.segment) }));
@@ -234,30 +427,33 @@ async function uploadAPIMappings(req) {
 
     // ── 1. check every row ──────────────────────────────────────────────
     const errors = [];
-    const mPlan = new Map();       // field_name → { row, id, mapping }
-    const mIdRow = new Map();      // mapping_id → row
+    const aPlan = [];              // { row, id, mapping }
+    const mNameRow = new Map();    // field_name → row
+    const oKeys = new Set();       // segment|api_property of the rows so far
     let skipped = 0;
     rows.forEach((r, i) => {
         const iRow = i + 1;
         const err = (m) => errors.push({ row: iRow, message: m });
         const sName = text(r.field_name).toUpperCase();
-        if (!sName) { skipped++; return; }    // API property nobody is mapped to
+        // nothing in the row at all
+        if (!sName && !text(r.api_entity) && !text(r.segment) && !text(r.api_property)) { skipped++; return; }
         const iBefore = errors.length;
 
-        const sId = text(r.mapping_id).toUpperCase();
-        if (sId) {
-            if (!mOldById.has(sId)) { err(`Mapping ID "${sId}" does not exist. Leave Mapping ID empty for a new mapping.`); }
-            else if (mIdRow.has(sId)) { err(`Mapping ID "${sId}" is already in row ${mIdRow.get(sId)}.`); }
-        }
-
-        if (sName.length > 80) { err(`Technical Field Name "${sName}" is longer than 80 characters.`); }
-        else if (!/^([A-Z0-9_\/]+\.)?[A-Z0-9_\/-]+$/.test(sName)) {
+        // an empty field name is allowed: the API property is not mapped yet
+        if (!sName) { /* picked later on the detail page */ }
+        else if (sName.length > 80) { err(`Technical Field Name "${sName}" is longer than 80 characters.`); }
+        else if (!NAME_RE.test(sName)) {
             err(`Technical Field Name "${sName}": use letters, digits and _ only, optionally with a table in front (KNVV.WAERS).`);
         } else if (!mFieldNames.has(sName)) { err(notAField(sName)); }
         const sSegIn = text(r.segment);
         const sSeg = SEGMENT_BY_NORM[sSegIn.toUpperCase().replace(/\s/g, '')];
         if (!sSegIn) { err('Segment is required.'); }
         else if (!sSeg) { err(`Unknown Segment "${sSegIn}". Allowed: ${SEGMENT_ORDER.join(', ')}.`); }
+        // API Entity may be left empty; a filled one must be the entity of the segment
+        const sEntity = text(r.api_entity);
+        if (sSeg && sEntity && sEntity.toUpperCase() !== entityOf(sSeg).toUpperCase()) {
+            err(`API Entity "${sEntity}" does not belong to Segment ${sSeg}. Use "${entityOf(sSeg)}" or leave it empty.`);
+        }
 
         const sProp = text(r.api_property);
         if (sSeg === 'partnerLink') {
@@ -276,10 +472,15 @@ async function uploadAPIMappings(req) {
         const bActive = yesNo(r.active);
         if (bActive === undefined) { err(`Active "${text(r.active)}": use Yes or No.`); }
 
-        if (mPlan.has(sName)) { err(`Technical Field Name "${sName}" is already in row ${mPlan.get(sName).row} — a field maps to one API property only.`); }
+        if (sName && mNameRow.has(sName)) { err(`Technical Field Name "${sName}" is already in row ${mNameRow.get(sName)} — a field maps to one API property only.`); }
+        const sKey = targetKey({ segment: sSeg, api_property: sProp });
+        if (sSeg && oKeys.has(sKey)) {
+            err(`${[sSeg, sProp].filter(Boolean).join(' / ')} is in the file more than once. API Entity, Segment and API Property are the key: keep one row per API property.`);
+        }
         if (errors.length > iBefore) { return; }
-        if (sId) { mIdRow.set(sId, iRow); }
-        mPlan.set(sName, { row: iRow, id: sId, mapping: { field_name: sName, api_entity: entityOf(sSeg), segment: sSeg,
+        oKeys.add(sKey);
+        if (sName) { mNameRow.set(sName, iRow); }
+        aPlan.push({ row: iRow, id: '', mapping: { field_name: sName || null, api_entity: entityOf(sSeg), segment: sSeg,
             api_property: sProp || null, value_type: sTypeN || null, active: bActive } });
     });
     if (errors.length) {
@@ -287,18 +488,17 @@ async function uploadAPIMappings(req) {
             message: `Nothing was saved: ${new Set(errors.map((e) => e.row)).size} row(s) of the file have errors. ` +
                 'Correct them and upload the file again.' };
     }
-    if (!mPlan.size) { return req.reject(400, 'No row of the file has a Technical Field Name. Nothing was saved.'); }
+    if (!aPlan.length) { return req.reject(400, 'The file contains no API mappings. Nothing was saved.'); }
 
     // ── 2. which saved mapping each row updates ─────────────────────────
-    // A row with a Mapping ID updates that mapping. A row without one takes
-    // the saved mapping of its field name, unless another row claims that
-    // mapping by its ID; otherwise it becomes a new mapping.
-    const aPlan = Array.from(mPlan.values());
-    const oClaimed = new Set(aPlan.filter((p) => p.id).map((p) => p.id));
-    const mOldByName = new Map(aOld.map((m) => [m.field_name, m]));
-    aPlan.filter((p) => !p.id).forEach((p) => {
-        const o = mOldByName.get(p.mapping.field_name);
-        if (o && !oClaimed.has(o.mapping_id)) { p.id = o.mapping_id; oClaimed.add(o.mapping_id); }
+    // The saved mapping of the same API property (segment + property). Should
+    // older data have several for one property: the one with the same field
+    // name, else the first; the others are removed. No saved one: new mapping.
+    const oClaimed = new Set();
+    aPlan.forEach((p) => {
+        const aSame = aOld.filter((m) => targetKey(m) === targetKey(p.mapping));
+        const o = aSame.find((m) => (m.field_name || null) === p.mapping.field_name) || aSame[0];
+        if (o) { p.id = o.mapping_id; oClaimed.add(o.mapping_id); }
     });
 
     // ── 3. save: the file replaces the saved list (one transaction) ─────
@@ -309,7 +509,7 @@ async function uploadAPIMappings(req) {
     }
     // field names that move between mappings: park them first, so the
     // one-mapping-per-field-name rule holds after every single update
-    const aRenamed = aPlan.filter((p) => p.id && mOldById.get(p.id).field_name !== p.mapping.field_name);
+    const aRenamed = aPlan.filter((p) => p.id && (mOldById.get(p.id).field_name || null) !== p.mapping.field_name);
     for (const p of aRenamed) {
         await UPDATE(T).set({ field_name: `~${p.id}` }).where({ mapping_id: p.id });
     }
@@ -325,7 +525,7 @@ async function uploadAPIMappings(req) {
             continue;
         }
         const o = mOldById.get(p.id);
-        if (o.field_name === m.field_name && (o.segment || null) === m.segment && (o.api_property || null) === m.api_property &&
+        if ((o.field_name || null) === m.field_name && (o.segment || null) === m.segment && (o.api_property || null) === m.api_property &&
             (o.value_type || null) === m.value_type && (o.active !== false) === m.active &&
             (o.api_entity || '') === m.api_entity) { unchanged++; continue; }
         await UPDATE(T).set(m).where({ mapping_id: p.id });
@@ -333,29 +533,35 @@ async function uploadAPIMappings(req) {
         updated++;
     }
 
+    const iEmpty = aPlan.filter((p) => !p.mapping.field_name).length;
     const sMsg = `API mappings saved: ${created} new, ${updated} changed, ${unchanged} unchanged` +
         (aGone.length ? `, ${aGone.length} removed (not in the file)` : '') +
-        (skipped ? `; ${skipped} row(s) without a Technical Field Name skipped` : '') + '.';
+        (iEmpty ? `; ${iEmpty} without a Technical Field Name` : '') + '.';
     console.log(`[UploadAPIMappings] ${sMsg}`);
     return { success: true, message: sMsg, created, updated, unchanged, removed: aGone.length, skipped, errors: [] };
 }
 
-// Detail page: field name (from Maintain Fields, not used by another mapping) and active.
+// Detail page: the field name (from Maintain Fields, not used by another mapping;
+// empty = not mapped yet).
 async function saveAPIMapping(req) {
     const sId = text(req.data.mapping_id).toUpperCase();
     const o = sId ? await SELECT.one.from(T).where({ mapping_id: sId }) : null;
     if (!o) { return req.reject(404, `API mapping ${sId} does not exist.`); }
     const sName = text(req.data.field_name).toUpperCase();
-    if (!sName) { return req.reject(400, 'Technical Field Name is required.'); }
-    const mFieldNames = await screenFieldNames();
-    if (!mFieldNames.has(sName)) { return req.reject(400, notAField(sName)); }
-    const oOther = await SELECT.one.from(T).columns('mapping_id').where({ field_name: sName, mapping_id: { '!=': sId } });
-    if (oOther) { return req.reject(400, `Technical Field Name "${sName}" is already used by API mapping ${oOther.mapping_id}.`); }
+    if (sName) {
+        const mFieldNames = await screenFieldNames();
+        if (!mFieldNames.has(sName)) { return req.reject(400, notAField(sName)); }
+        const oOther = await SELECT.one.from(T).columns('mapping_id', 'segment', 'api_property')
+            .where({ field_name: sName, mapping_id: { '!=': sId } });
+        if (oOther) {
+            return req.reject(400, `Technical Field Name "${sName}" is already used for ` +
+                `${[oOther.segment, oOther.api_property].filter(Boolean).join(' / ')} (${oOther.mapping_id}).`);
+        }
+    }
 
-    const bActive = req.data.active === undefined || req.data.active === null ? o.active !== false : !!req.data.active;
-    if (o.field_name === sName && (o.active !== false) === bActive) { return { mapping_id: sId }; }
-    await UPDATE(T).set({ field_name: sName, active: bActive }).where({ mapping_id: sId });
-    await audit(req, sId, 'UPDATE', snapshot(o), snapshot(Object.assign({}, o, { field_name: sName, active: bActive })));
+    if ((o.field_name || '') === sName) { return { mapping_id: sId }; }
+    await UPDATE(T).set({ field_name: sName || null }).where({ mapping_id: sId });
+    await audit(req, sId, 'UPDATE', snapshot(o), snapshot(Object.assign({}, o, { field_name: sName })));
     return { mapping_id: sId };
 }
 

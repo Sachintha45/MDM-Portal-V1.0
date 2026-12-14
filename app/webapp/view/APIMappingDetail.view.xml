@@ -38,7 +38,7 @@
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
-                                        <Label text="Technical Field Name" required="true" labelFor="inFieldName"/>
+                                        <Label text="Technical Field Name" labelFor="inFieldName"/>
                                         <Input id="inFieldName" value="{map>/field_name}" width="100%"
                                                editable="{view>/editMode}"
                                                showValueHelp="{view>/editMode}" valueHelpOnly="true"
@@ -52,11 +52,6 @@
                                     <VBox>
                                         <Label text="Description" labelFor="inFieldDesc"/>
                                         <Input id="inFieldDesc" value="{path: 'map>/field_name', formatter: '.fieldDescText'}" editable="false"/>
-                                    </VBox>
-                                    <VBox>
-                                        <Label text="Active" labelFor="swActive"/>
-                                        <Switch id="swActive" state="{map>/active}" enabled="{view>/editMode}"
-                                                customTextOn="Yes" customTextOff="No" change=".onChanged"/>
                                     </VBox>
                                 </l:content>
                             </l:Grid>

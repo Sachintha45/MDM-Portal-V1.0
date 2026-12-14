@@ -16,7 +16,8 @@ sap.ui.define([
 
     // API Mapping detail (Screen Setup > API Mappings > AM0001): which screen field is sent to
     // which S/4HANA API property. Opens read-only; in edit mode the Technical Field Name is picked
-    // from the screen fields of Maintain Fields (APIMappingFieldNames) and Active can be switched.
+    // from the screen fields of Maintain Fields (APIMappingFieldNames).
+    // The name may be empty: the API property is not mapped to a screen field yet.
     // The API target (segment / property / value type) is maintained by upload only.
     return Controller.extend("mdm.portal.controller.APIMappingDetail", {
 
@@ -66,12 +67,14 @@ sap.ui.define([
                     if (!o) { MessageToast.show("API mapping not found"); this.onNavBack(); return; }
                     this._oMap.setData({
                         mapping_id: o.mapping_id, field_name: o.field_name || "", api_entity: o.api_entity || "",
-                        segment: o.segment || "", api_property: o.api_property || "", value_type: o.value_type || "",
-                        active: o.active !== false
+                        segment: o.segment || "", api_property: o.api_property || "", value_type: o.value_type || ""
                     });
-                    // the mapping ID is only the internal key: the page is named after the field
-                    this._oView.setProperty("/title", (o.field_name || "") + (o.api_property ? " → " + o.api_property : ""));
-                    this.byId("pageBreadcrumb").setCurrentLocationText(o.field_name || "");
+                    // the mapping ID is only the internal key: the page is named after the field,
+                    // or after the API property when no field is mapped yet
+                    var sTarget = o.api_property || o.segment || "";
+                    this._oView.setProperty("/title", o.field_name
+                        ? o.field_name + (o.api_property ? " → " + o.api_property : "") : sTarget);
+                    this.byId("pageBreadcrumb").setCurrentLocationText(o.field_name || sTarget);
                     this._loadHistory();
                 }.bind(this)).catch(function (e) {
                     this._oView.setProperty("/busy", false);
@@ -161,7 +164,6 @@ sap.ui.define([
                             this._oMap.setProperty("/field_name", sName);
                             this._oView.setProperty("/isDirty", true);
                         }
-                        this.byId("inFieldName").setValueState("None");
                     }.bind(this)
                 });
                 this._oNameDlg.addStyleClass("sapUiSizeCompact");
@@ -177,8 +179,6 @@ sap.ui.define([
         },
 
         // ── Edit / save / cancel ─────────────────────────────────────
-        onChanged: function () { this._oView.setProperty("/isDirty", true); },
-
         onEdit: function () {
             this._oSaved = JSON.parse(JSON.stringify(this._oMap.getData()));
             this._oView.setProperty("/editMode", true);
@@ -186,22 +186,13 @@ sap.ui.define([
 
         onSave: function () {
             var o = this._oMap.getData();
-            var oIn = this.byId("inFieldName");
-            if (!String(o.field_name || "").trim()) {
-                oIn.setValueState("Error");
-                oIn.setValueStateText("Technical Field Name is required.");
-                MessageBox.error("Technical Field Name is required.");
-                return;
-            }
-            oIn.setValueState("None");
             if (!this._oView.getProperty("/isDirty")) {
                 this._oView.setProperty("/editMode", false);
                 return;
             }
             var oOp = this._model().bindContext("/SaveAPIMapping(...)");
             oOp.setParameter("mapping_id", o.mapping_id);
-            oOp.setParameter("field_name", o.field_name);
-            oOp.setParameter("active", !!o.active);
+            oOp.setParameter("field_name", o.field_name || "");
             this._oView.setProperty("/busy", true);
             oOp.execute("$direct").then(function () {
                 this._oView.setProperty("/busy", false);
@@ -219,7 +210,6 @@ sap.ui.define([
         onCancel: function () {
             var fnBack = function () {
                 if (this._oSaved) { this._oMap.setData(this._oSaved); }
-                this.byId("inFieldName").setValueState("None");
                 this._oView.setProperty("/isDirty", false);
                 this._oView.setProperty("/editMode", false);
             }.bind(this);

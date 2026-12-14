@@ -77,167 +77,167 @@ const ROLE_INSTANCE_SEGMENTS = ['company', 'sales', 'purchasing'];
 // Anything not listed here is NOT sent to S/4 — it is reported back as a
 // warning on the posting result instead of failing the whole request, so
 // add a line here whenever a new field is introduced in Field Master.
-const FIELD_MAP = {
-    // ── General data (BUT000) ────────────────────────────────────────────
-    PARTNER          : ['header', 'BusinessPartner'],
-    BU_PARTNER       : ['header', 'BusinessPartner'],
-    NAME_ORG1        : ['header', 'OrganizationBPName1'],
-    NAME_ORG2        : ['header', 'OrganizationBPName2'],
-    NAME_ORG3        : ['header', 'OrganizationBPName3'],
-    NAME_ORG4        : ['header', 'OrganizationBPName4'],
-    NAME_GRP1        : ['header', 'GroupBusinessPartnerName1'],
-    NAME_GRP2        : ['header', 'GroupBusinessPartnerName2'],
-    NAME_FIRST       : ['header', 'FirstName'],
-    VORNA            : ['header', 'FirstName'],
-    NAME_LAST        : ['header', 'LastName'],
-    NACHN            : ['header', 'LastName'],
-    NAMEMIDDLE       : ['header', 'MiddleName'],
-    MIDNM            : ['header', 'MiddleName'],
-    BIRTHDT          : ['header', 'BirthDate', 'date'],
-    GBDAT            : ['header', 'BirthDate', 'date'],
-    // NAME1..NAME4 depend on the BP category — resolved in resolveTarget
-    NAME1            : ['name', 1],
-    NAME2            : ['name', 2],
-    NAME3            : ['name', 3],
-    NAME4            : ['name', 4],
-    TITLE            : ['header', 'FormOfAddress'],
-    TITLE_MEDI       : ['header', 'FormOfAddress'],
-    BU_SORT1         : ['header', 'SearchTerm1'],
-    BU_SORT1_TXT     : ['header', 'SearchTerm1'],
-    BU_SORT2         : ['header', 'SearchTerm2'],
-    BU_SORT2_TXT     : ['header', 'SearchTerm2'],
-    LEGAL_ENTY       : ['header', 'LegalForm'],
-    LEGAL_FORM       : ['header', 'LegalForm'],
-    FOUND_DAT        : ['header', 'OrganizationFoundationDate', 'date'],
-    LIQUID_DAT       : ['header', 'OrganizationLiquidationDate', 'date'],
-    LOCATION_1       : ['header', 'InternationalLocationNumber1'],
-    LOCATION_2       : ['header', 'InternationalLocationNumber2'],
-    LOCATION_3       : ['header', 'InternationalLocationNumber3'],
-    BPKIND           : ['header', 'BusinessPartnerType'],
-    AUGRP            : ['header', 'AuthorizationGroup'],
-    NATPERS          : ['header', 'IsNaturalPerson', 'flag'],
-    BU_LANGU         : ['header', 'CorrespondenceLanguage'],
+// const FIELD_MAP = {
+//     // ── General data (BUT000) ────────────────────────────────────────────
+//     PARTNER          : ['header', 'BusinessPartner'],
+//     BU_PARTNER       : ['header', 'BusinessPartner'],
+//     NAME_ORG1        : ['header', 'OrganizationBPName1'],
+//     NAME_ORG2        : ['header', 'OrganizationBPName2'],
+//     NAME_ORG3        : ['header', 'OrganizationBPName3'],
+//     NAME_ORG4        : ['header', 'OrganizationBPName4'],
+//     NAME_GRP1        : ['header', 'GroupBusinessPartnerName1'],
+//     NAME_GRP2        : ['header', 'GroupBusinessPartnerName2'],
+//     NAME_FIRST       : ['header', 'FirstName'],
+//     VORNA            : ['header', 'FirstName'],
+//     NAME_LAST        : ['header', 'LastName'],
+//     NACHN            : ['header', 'LastName'],
+//     NAMEMIDDLE       : ['header', 'MiddleName'],
+//     MIDNM            : ['header', 'MiddleName'],
+//     BIRTHDT          : ['header', 'BirthDate', 'date'],
+//     GBDAT            : ['header', 'BirthDate', 'date'],
+//     // NAME1..NAME4 depend on the BP category — resolved in resolveTarget
+//     NAME1            : ['name', 1],
+//     NAME2            : ['name', 2],
+//     NAME3            : ['name', 3],
+//     NAME4            : ['name', 4],
+//     TITLE            : ['header', 'FormOfAddress'],
+//     TITLE_MEDI       : ['header', 'FormOfAddress'],
+//     BU_SORT1         : ['header', 'SearchTerm1'],
+//     BU_SORT1_TXT     : ['header', 'SearchTerm1'],
+//     BU_SORT2         : ['header', 'SearchTerm2'],
+//     BU_SORT2_TXT     : ['header', 'SearchTerm2'],
+//     LEGAL_ENTY       : ['header', 'LegalForm'],
+//     LEGAL_FORM       : ['header', 'LegalForm'],
+//     FOUND_DAT        : ['header', 'OrganizationFoundationDate', 'date'],
+//     LIQUID_DAT       : ['header', 'OrganizationLiquidationDate', 'date'],
+//     LOCATION_1       : ['header', 'InternationalLocationNumber1'],
+//     LOCATION_2       : ['header', 'InternationalLocationNumber2'],
+//     LOCATION_3       : ['header', 'InternationalLocationNumber3'],
+//     BPKIND           : ['header', 'BusinessPartnerType'],
+//     AUGRP            : ['header', 'AuthorizationGroup'],
+//     NATPERS          : ['header', 'IsNaturalPerson', 'flag'],
+//     BU_LANGU         : ['header', 'CorrespondenceLanguage'],
 
-    // ── Standard address (ADDR1_DATA) ────────────────────────────────────
-    STREET           : ['address', 'StreetName'],
-    HOUSE_NUM1       : ['address', 'HouseNumber'],
-    HOUSE_NUM2       : ['address', 'HouseNumberSupplementText'],
-    STR_SUPPL1       : ['address', 'StreetPrefixName'],
-    STR_SUPPL2       : ['address', 'AdditionalStreetPrefixName'],
-    STR_SUPPL3       : ['address', 'StreetSuffixName'],
-    LOCATION         : ['address', 'AdditionalStreetSuffixName'],
-    CITY1            : ['address', 'CityName'],
-    CITY             : ['address', 'CityName'],
-    CITY2            : ['address', 'District'],
-    HOME_CITY        : ['address', 'HomeCityName'],
-    POST_CODE1       : ['address', 'PostalCode'],
-    POST_CODE2       : ['address', 'POBoxPostalCode'],
-    POST_CODE3       : ['address', 'CompanyPostalCode'],
-    COUNTRY          : ['address', 'Country'],
-    REGION           : ['address', 'Region'],
-    LANGU            : ['address', 'Language'],
-    NAME_CO          : ['address', 'CareOfName'],
-    PO_BOX           : ['address', 'POBox'],
-    PO_BOX_LOC       : ['address', 'POBoxDeviatingCityName'],
-    PO_BOX_REG       : ['address', 'POBoxDeviatingRegion'],
-    PO_BOX_CTY       : ['address', 'POBoxDeviatingCountry'],
-    PO_BOX_LOBBY     : ['address', 'POBoxLobbyName'],
-    PO_BOX_NUM       : ['address', 'POBoxIsWithoutNumber', 'flag'],
-    DELI_SERV_TYPE   : ['address', 'DeliveryServiceTypeCode'],
-    DELI_SERV_NUMBER : ['address', 'DeliveryServiceNumber'],
-    TIME_ZONE        : ['address', 'AddressTimeZone'],
-    TRANSPZONE       : ['address', 'TransportZone'],
-    TAXJURCODE       : ['address', 'TaxJurisdiction'],
+//     // ── Standard address (ADDR1_DATA) ────────────────────────────────────
+//     STREET           : ['address', 'StreetName'],
+//     HOUSE_NUM1       : ['address', 'HouseNumber'],
+//     HOUSE_NUM2       : ['address', 'HouseNumberSupplementText'],
+//     STR_SUPPL1       : ['address', 'StreetPrefixName'],
+//     STR_SUPPL2       : ['address', 'AdditionalStreetPrefixName'],
+//     STR_SUPPL3       : ['address', 'StreetSuffixName'],
+//     LOCATION         : ['address', 'AdditionalStreetSuffixName'],
+//     CITY1            : ['address', 'CityName'],
+//     CITY             : ['address', 'CityName'],
+//     CITY2            : ['address', 'District'],
+//     HOME_CITY        : ['address', 'HomeCityName'],
+//     POST_CODE1       : ['address', 'PostalCode'],
+//     POST_CODE2       : ['address', 'POBoxPostalCode'],
+//     POST_CODE3       : ['address', 'CompanyPostalCode'],
+//     COUNTRY          : ['address', 'Country'],
+//     REGION           : ['address', 'Region'],
+//     LANGU            : ['address', 'Language'],
+//     NAME_CO          : ['address', 'CareOfName'],
+//     PO_BOX           : ['address', 'POBox'],
+//     PO_BOX_LOC       : ['address', 'POBoxDeviatingCityName'],
+//     PO_BOX_REG       : ['address', 'POBoxDeviatingRegion'],
+//     PO_BOX_CTY       : ['address', 'POBoxDeviatingCountry'],
+//     PO_BOX_LOBBY     : ['address', 'POBoxLobbyName'],
+//     PO_BOX_NUM       : ['address', 'POBoxIsWithoutNumber', 'flag'],
+//     DELI_SERV_TYPE   : ['address', 'DeliveryServiceTypeCode'],
+//     DELI_SERV_NUMBER : ['address', 'DeliveryServiceNumber'],
+//     TIME_ZONE        : ['address', 'AddressTimeZone'],
+//     TRANSPZONE       : ['address', 'TransportZone'],
+//     TAXJURCODE       : ['address', 'TaxJurisdiction'],
 
-    // ── Communication (children of the address) ──────────────────────────
-    TEL_NUMBER       : ['phone', 'PhoneNumber'],
-    TELEPHONE        : ['phone', 'PhoneNumber'],
-    TEL_EXTENS       : ['phone', 'PhoneNumberExtension'],
-    TEL_COUNTR       : ['phone', 'DestinationLocationCountry'],
-    MOB_NUMBER       : ['mobile', 'PhoneNumber'],
-    MOB_COUNTR       : ['mobile', 'DestinationLocationCountry'],
-    FAX_NUMBER       : ['fax', 'FaxNumber'],
-    FAX_EXTENS       : ['fax', 'FaxNumberExtension'],
-    FAX_COUNTR       : ['fax', 'FaxCountry'],
-    SMTP_ADDR        : ['email', 'EmailAddress'],
-    EMAIL            : ['email', 'EmailAddress'],
+//     // ── Communication (children of the address) ──────────────────────────
+//     TEL_NUMBER       : ['phone', 'PhoneNumber'],
+//     TELEPHONE        : ['phone', 'PhoneNumber'],
+//     TEL_EXTENS       : ['phone', 'PhoneNumberExtension'],
+//     TEL_COUNTR       : ['phone', 'DestinationLocationCountry'],
+//     MOB_NUMBER       : ['mobile', 'PhoneNumber'],
+//     MOB_COUNTR       : ['mobile', 'DestinationLocationCountry'],
+//     FAX_NUMBER       : ['fax', 'FaxNumber'],
+//     FAX_EXTENS       : ['fax', 'FaxNumberExtension'],
+//     FAX_COUNTR       : ['fax', 'FaxCountry'],
+//     SMTP_ADDR        : ['email', 'EmailAddress'],
+//     EMAIL            : ['email', 'EmailAddress'],
 
-    // ── Tax numbers ──────────────────────────────────────────────────────
-    TAXTYPE          : ['tax', 'BPTaxType'],
-    TAXNUM           : ['tax', 'BPTaxNumber'],
-    TAXNUMXL         : ['tax', 'BPTaxNumber'],
-    // KNA1/LFA1-style tax fields carry no tax category of their own — the
-    // category is derived from the address country (see kna1Tax below).
-    STCEG            : ['kna1Tax', '0'],
-    STCD1            : ['kna1Tax', '1'],
-    STCD2            : ['kna1Tax', '2'],
-    STCD3            : ['kna1Tax', '3'],
-    STCD4            : ['kna1Tax', '4'],
-    STCD5            : ['kna1Tax', '5'],
+//     // ── Tax numbers ──────────────────────────────────────────────────────
+//     TAXTYPE          : ['tax', 'BPTaxType'],
+//     TAXNUM           : ['tax', 'BPTaxNumber'],
+//     TAXNUMXL         : ['tax', 'BPTaxNumber'],
+//     // KNA1/LFA1-style tax fields carry no tax category of their own — the
+//     // category is derived from the address country (see kna1Tax below).
+//     STCEG            : ['kna1Tax', '0'],
+//     STCD1            : ['kna1Tax', '1'],
+//     STCD2            : ['kna1Tax', '2'],
+//     STCD3            : ['kna1Tax', '3'],
+//     STCD4            : ['kna1Tax', '4'],
+//     STCD5            : ['kna1Tax', '5'],
 
-    // ── Identification numbers (BUT0ID) ──────────────────────────────────
-    'VBUT0ID.TYPE'      : ['ident', 'BPIdentificationType'],
-    'VBUT0ID.COUNTRY'   : ['ident', 'Country'],
-    'VBUT0ID.REGION'    : ['ident', 'Region'],
-    IDNUMBER            : ['ident', 'BPIdentificationNumber'],
-    INSTITUTE           : ['ident', 'BPIdnNmbrIssuingInstitute'],
-    BU_ENTRYDATESTR     : ['ident', 'BPIdentificationEntryDate', 'date'],
-    BU_DATEFROMSTR_ID   : ['ident', 'ValidityStartDate', 'date'],
-    BU_DATETOSTR_ID     : ['ident', 'ValidityEndDate', 'date'],
+//     // ── Identification numbers (BUT0ID) ──────────────────────────────────
+//     'VBUT0ID.TYPE'      : ['ident', 'BPIdentificationType'],
+//     'VBUT0ID.COUNTRY'   : ['ident', 'Country'],
+//     'VBUT0ID.REGION'    : ['ident', 'Region'],
+//     IDNUMBER            : ['ident', 'BPIdentificationNumber'],
+//     INSTITUTE           : ['ident', 'BPIdnNmbrIssuingInstitute'],
+//     BU_ENTRYDATESTR     : ['ident', 'BPIdentificationEntryDate', 'date'],
+//     BU_DATEFROMSTR_ID   : ['ident', 'ValidityStartDate', 'date'],
+//     BU_DATETOSTR_ID     : ['ident', 'ValidityEndDate', 'date'],
 
-    // ── Industries (BUT0IS) ──────────────────────────────────────────────
-    ISTYPE           : ['industry', 'IndustrySystemType'],
-    ISEC             : ['industry', 'IndustrySector'],
-    ISDEF            : ['industry', 'IsStandardIndustry', 'flag'],
+//     // ── Industries (BUT0IS) ──────────────────────────────────────────────
+//     ISTYPE           : ['industry', 'IndustrySystemType'],
+//     ISEC             : ['industry', 'IndustrySector'],
+//     ISDEF            : ['industry', 'IsStandardIndustry', 'flag'],
 
-    // ── Bank details (BUT0BK / KNBK / LFBK) ──────────────────────────────
-    BANKS            : ['bank', 'BankCountryKey'],
-    BANKL            : ['bank', 'BankNumber'],
-    BANKN            : ['bank', 'BankAccount'],
-    BKONT            : ['bank', 'BankControlKey'],
-    KOINH            : ['bank', 'BankAccountHolderName'],
-    IBAN             : ['bank', 'IBAN'],
+//     // ── Bank details (BUT0BK / KNBK / LFBK) ──────────────────────────────
+//     BANKS            : ['bank', 'BankCountryKey'],
+//     BANKL            : ['bank', 'BankNumber'],
+//     BANKN            : ['bank', 'BankAccount'],
+//     BKONT            : ['bank', 'BankControlKey'],
+//     KOINH            : ['bank', 'BankAccountHolderName'],
+//     IBAN             : ['bank', 'IBAN'],
 
-    // ── Company code data (KNB1 / LFB1) — customer vs. supplier is decided
-    //    by the role the value was captured under ─────────────────────────
-    BUKRS            : ['company', 'CompanyCode'],
-    AKONT            : ['company', 'ReconciliationAccount'],
-    ZTERM            : ['company', 'PaymentTerms'],
-    ZWELS            : ['company', 'PaymentMethodsList'],
+//     // ── Company code data (KNB1 / LFB1) — customer vs. supplier is decided
+//     //    by the role the value was captured under ─────────────────────────
+//     BUKRS            : ['company', 'CompanyCode'],
+//     AKONT            : ['company', 'ReconciliationAccount'],
+//     ZTERM            : ['company', 'PaymentTerms'],
+//     ZWELS            : ['company', 'PaymentMethodsList'],
 
-    // ── Sales area data (KNVV) ───────────────────────────────────────────
-    VKORG            : ['sales', 'SalesOrganization'],
-    VTWEG            : ['sales', 'DistributionChannel'],
-    SPART            : ['sales', 'Division'],
-    'KNVV.WAERS'     : ['sales', 'Currency'],
-    'KNVV.ZTERM'     : ['sales', 'CustomerPaymentTerms'],
-    'KNVV.INCO1'     : ['sales', 'IncotermsClassification'],
-    'KNVV.INCO2_L'   : ['sales', 'IncotermsLocation1'],
-    BZIRK            : ['sales', 'SalesDistrict'],
-    KONDA            : ['sales', 'CustomerPriceGroup'],
-    KALKS            : ['sales', 'CustomerPricingProcedure'],
-    VWERK            : ['sales', 'SupplyingPlant'],
-    KTGRD            : ['sales', 'CustomerAccountAssignmentGroup'],
-    KDGRP            : ['sales', 'CustomerGroup'],
-    VSBED            : ['sales', 'ShippingCondition'],
+//     // ── Sales area data (KNVV) ───────────────────────────────────────────
+//     VKORG            : ['sales', 'SalesOrganization'],
+//     VTWEG            : ['sales', 'DistributionChannel'],
+//     SPART            : ['sales', 'Division'],
+//     'KNVV.WAERS'     : ['sales', 'Currency'],
+//     'KNVV.ZTERM'     : ['sales', 'CustomerPaymentTerms'],
+//     'KNVV.INCO1'     : ['sales', 'IncotermsClassification'],
+//     'KNVV.INCO2_L'   : ['sales', 'IncotermsLocation1'],
+//     BZIRK            : ['sales', 'SalesDistrict'],
+//     KONDA            : ['sales', 'CustomerPriceGroup'],
+//     KALKS            : ['sales', 'CustomerPricingProcedure'],
+//     VWERK            : ['sales', 'SupplyingPlant'],
+//     KTGRD            : ['sales', 'CustomerAccountAssignmentGroup'],
+//     KDGRP            : ['sales', 'CustomerGroup'],
+//     VSBED            : ['sales', 'ShippingCondition'],
 
-    // ── Customer / supplier general data (KNA1 / LFA1) ────────────────────
-    // The vendor a customer is linked to (KNA1-LIFNR) and the customer a
-    // supplier is linked to (LFA1-KUNNR) — e.g. for clearing between the two.
-    'KNA1.LIFNR'     : ['customerGeneral', 'Supplier'],
-    'LFA1.KUNNR'     : ['supplierGeneral', 'Customer'],
-    // KUNNR: the linked partner, whichever side the scenario is — on a
-    // customer it is the vendor, on a vendor the customer (see partnerLinkTarget)
-    KUNNR            : ['partnerLink'],
+//     // ── Customer / supplier general data (KNA1 / LFA1) ────────────────────
+//     // The vendor a customer is linked to (KNA1-LIFNR) and the customer a
+//     // supplier is linked to (LFA1-KUNNR) — e.g. for clearing between the two.
+//     'KNA1.LIFNR'     : ['customerGeneral', 'Supplier'],
+//     'LFA1.KUNNR'     : ['supplierGeneral', 'Customer'],
+//     // KUNNR: the linked partner, whichever side the scenario is — on a
+//     // customer it is the vendor, on a vendor the customer (see partnerLinkTarget)
+//     KUNNR            : ['partnerLink'],
 
-    // ── Purchasing organization data (LFM1) ──────────────────────────────
-    EKORG            : ['purchasing', 'PurchasingOrganization'],
-    EKGRP            : ['purchasing', 'PurchasingGroup'],
-    'LFM1.WAERS'     : ['purchasing', 'PurchaseOrderCurrency'],
-    'LFM1.ZTERM'     : ['purchasing', 'PaymentTerms'],
-    'LFM1.INCO1'     : ['purchasing', 'IncotermsClassification'],
-    'LFM1.INCO2_L'   : ['purchasing', 'IncotermsLocation1']
-};
+//     // ── Purchasing organization data (LFM1) ──────────────────────────────
+//     EKORG            : ['purchasing', 'PurchasingOrganization'],
+//     EKGRP            : ['purchasing', 'PurchasingGroup'],
+//     'LFM1.WAERS'     : ['purchasing', 'PurchaseOrderCurrency'],
+//     'LFM1.ZTERM'     : ['purchasing', 'PaymentTerms'],
+//     'LFM1.INCO1'     : ['purchasing', 'IncotermsClassification'],
+//     'LFM1.INCO2_L'   : ['purchasing', 'IncotermsLocation1']
+// };
 
 // NAME1..NAME4 → category-specific header property
 const NAME_BY_CATEGORY = {
@@ -259,19 +259,60 @@ function s4FieldName(sFieldId, mFieldMeta) {
     return (mFieldMeta[sFieldId] && mFieldMeta[sFieldId].technical_name) || sFieldId;
 }
 
-// oMeta: the FieldMaster row, or the GridColumn row of a grid value.
+// The rows of APIFieldMapping, prepared for resolveTarget:
+// field name → { target: [segment, property, value type], active }
+function indexApiMappings(aRows) {
+    const mByName = new Map();
+    (aRows || []).filter((m) => m.field_name).forEach((m) => {
+        const aTarget = [m.segment];
+        if (m.api_property) { aTarget[1] = m.api_property; }
+        if (m.value_type) { aTarget[2] = m.value_type; }
+        mByName.set(m.field_name.toUpperCase(), { target: aTarget, active: m.active !== false });
+    });
+    return mByName;
+}
+
+async function loadApiMappings() {
+    return indexApiMappings(await SELECT.from('mdm.portal.APIFieldMapping'));
+}
+
+// Tables whose fields belong to one role-instance segment.
+const TABLE_SEGMENT = {
+    KNVV: 'sales', KNB1: 'company', KNB5: 'company', LFB1: 'company', LFB5: 'company', LFM1: 'purchasing'
+};
+
+// The [segment, property, type] a field is mapped to, or null. The names are tried
+// in this order, the first one with a mapping counts (inactive = do not send):
+//   1. "<source_table>.<name>"  — needed where the same ABAP field name means
+//      something different per table (ZTERM, COUNTRY, WAERS …)
+//   2. "<name>"
+//   3. "<source_table>.<source_field>", then "<source_field>" — for technical names
+//      that are not S/4 names themselves because they had to be made unique
+//      (ZTERM_KNVV, TEL_NUMBER_SZA11_0100, BANK_KEY …)
+function findTarget(sTable, sName, sField, mMappings) {
+    const find = (s) => (s ? mMappings.get(s.toUpperCase()) : undefined);
+    let oHit = find(sTable && `${sTable}.${sName}`) || find(sName) || find(sTable && sField && `${sTable}.${sField}`);
+    if (!oHit) {
+        oHit = find(sField);
+        // The plain source field can be the field of another table: ZTERM_KNVV (sales)
+        // must not go to the company code payment terms mapped to ZTERM.
+        const sExpected = TABLE_SEGMENT[sTable.toUpperCase()];
+        if (oHit && sExpected && ROLE_INSTANCE_SEGMENTS.includes(oHit.target[0]) && oHit.target[0] !== sExpected) { return null; }
+    }
+    return oHit && oHit.active ? oHit.target : null;
+}
+
+// oMeta: the FieldMaster row, or the GridColumn row of a grid value; undefined
+// for a field without one.
 // oFieldValue: { field_field_id, column_name } of the value.
-function resolveTarget(oMeta, oFieldValue, sCategory) {
+// mMappings: the saved API mappings (loadApiMappings).
+function resolveTarget(oMeta, oFieldValue, sCategory, mMappings) {
     const sTable = (oMeta && oMeta.source_table) || '';
     const sField = (oMeta && oMeta.source_field) || '';
     const sName = oFieldValue.column_name ||
         (oMeta && oMeta.technical_name) || oFieldValue.field_field_id;
 
-    const aTarget =
-        (sTable && FIELD_MAP[`${sTable}.${sName}`]) ||
-        FIELD_MAP[sName] ||
-        (sTable && sField && FIELD_MAP[`${sTable}.${sField}`]) ||
-        (sField && FIELD_MAP[sField]);
+    const aTarget = findTarget(sTable, sName, sField, mMappings);
 
     if (!aTarget) { return null; }
 
@@ -346,6 +387,7 @@ function uniqueRows(aRows) {
  * @param {object[]} oInput.roles         CRBPRole rows of the CR
  * @param {object[]} oInput.fieldValues   CRFieldValue rows of the CR
  * @param {object}   oInput.fieldMeta     FieldMaster rows keyed by field_id
+ * @param {Map}      oInput.apiMappings   saved API mappings (loadApiMappings)
  * @param {object}   oInput.gridMeta      GridColumn rows keyed by "<field_id>::<column_name>"
  * @param {object}   oInput.roleMeta      BPRole rows keyed by role_id
  * @param {object}   [oInput.accountGroup] AccountGroup row of the CR
@@ -370,6 +412,11 @@ function buildBusinessPartnerPayload(oInput) {
     const bUpdate       = oInput.mode === 'update';
 
     const aWarnings = [];
+
+    if (!oInput.apiMappings || !oInput.apiMappings.size) {
+        throw new Error('No API mappings are maintained, so no field can be sent to S/4HANA. ' +
+            'Upload them in Screen Setup > API Mappings and post the request again.');
+    }
 
     const sCategory = oInput.categoryCode || BP_CATEGORY[String(cr.bp_category_category_id || '').toUpperCase()];
     if (!sCategory) {
@@ -404,7 +451,7 @@ function buildBusinessPartnerPayload(oInput) {
         const oMeta = oFv.column_name
             ? mGridMeta[`${sFieldId}::${oFv.column_name}`]
             : mFieldMeta[sFieldId];
-        let aTarget = resolveTarget(oMeta, oFv, sCategory);
+        let aTarget = resolveTarget(oMeta, oFv, sCategory, oInput.apiMappings);
         const sFieldName = s4FieldName(sFieldId, mFieldMeta);
         const sLabel = oFv.column_name ? `${sFieldName}/${oFv.column_name}` : sFieldName;
 
@@ -460,6 +507,13 @@ function buildBusinessPartnerPayload(oInput) {
 
     // ── 2. Header ────────────────────────────────────────────────────────
     const oHeader = Object.assign({}, propsOf('header'));
+    // Category and grouping always come from the request's BP category and account
+    // group, never from a field mapped to them in API Mappings.
+    ['BusinessPartnerCategory', 'BusinessPartnerGrouping'].forEach((sProp) => {
+        if (!(sProp in oHeader)) { return; }
+        delete oHeader[sProp];
+        aWarnings.push(`A field is mapped to ${sProp}, which is set from the BP category / account group — the field was not sent.`);
+    });
     // The BP number is only sent for externally numbered account groups;
     // for internal ones S/4 draws it from the number range and returns it.
     if (bUpdate || (oAccountGroup && oAccountGroup.assignment_mode === 'INTERNAL')) {
@@ -617,7 +671,7 @@ function buildBusinessPartnerPayload(oInput) {
 
     if (aUnmapped.length) {
         aWarnings.push(
-            `No S/4HANA mapping for field(s) ${Array.from(new Set(aUnmapped)).join(', ')} — not sent.`
+            `No S/4HANA mapping for field(s) ${Array.from(new Set(aUnmapped)).join(', ')} — not sent (see Screen Setup > API Mappings).`
         );
     }
 
@@ -692,7 +746,8 @@ async function loadCrData(cr) {
         fieldMeta: mFieldMeta,
         gridMeta: mGridMeta,
         roleMeta: mRoleMeta,
-        accountGroup: oAccountGroup
+        accountGroup: oAccountGroup,
+        apiMappings: await loadApiMappings()
     };
 }
 
@@ -1462,7 +1517,7 @@ function fromS4Value(oRow, sProp, sType) {
 
 /**
  * The general data of an existing BP as Create BP form values — the
- * reverse of buildBusinessPartnerPayload, through the same FIELD_MAP.
+ * reverse of buildBusinessPartnerPayload, through the same mappings.
  *
  * S/4 properties are found by technical_name, but the result is keyed by
  * field_id (BPF001 …) because that is what the form is keyed by.
@@ -1483,6 +1538,9 @@ async function mapBusinessPartnerToFieldValues(oBp) {
     const aColumns = await SELECT.from('mdm.portal.GridColumn')
         .columns('field_field_id', 'column_name', 'source_table', 'source_field');
 
+    const mMappings = await loadApiMappings();
+    if (!mMappings.size) { console.warn('[s4] No API mappings maintained — the fields of an existing Business Partner stay empty.'); }
+
     const sCategory = oBp.BusinessPartnerCategory;
     const sCountry = singleRow(oBp, 'address').Country || '';
     const aTaxRows = GENERAL_ROWS.tax(oBp);
@@ -1491,20 +1549,21 @@ async function mapBusinessPartnerToFieldValues(oBp) {
             aTarget[0] === 'kna1Tax' || aTarget[0] === 'partnerLink');
 
     // Role fields without a Field Master record (e.g. NAME1, CITY) still
-    // resolve through their own name in FIELD_MAP when posted — so they're
+    // resolve through their own name when posted, if it is mapped — so they're
     // pre-filled the same way. An inactive field uses its own record, so its
     // source table still counts and the value lands under its field_id.
     const oKnown = new Set(aFields.map((oField) => oField.technical_name));
     const mFieldByName = new Map(aAllFields.map((oField) => [oField.technical_name, oField]));
     const aPlainFields = aFields.filter((oField) => !oField.grid).concat(
-        Object.keys(FIELD_MAP)
+        Array.from(mMappings.keys())
             .filter((sKey) => !sKey.includes('.') && !oKnown.has(sKey))
-            .map((sKey) => mFieldByName.get(sKey) || { field_id: sKey, technical_name: sKey })
+            .map((sKey) => mFieldByName.get(sKey) || { field_id: sKey, technical_name: sKey, unregistered: true })
     );
 
     const mValues = {};
     aPlainFields.forEach((oField) => {
-        const aTarget = resolveTarget(oField, { field_field_id: oField.field_id }, sCategory);
+        const aTarget = resolveTarget(oField.unregistered ? undefined : oField,
+            { field_field_id: oField.field_id }, sCategory, mMappings);
         if (!isGeneral(aTarget)) { return; }
 
         let vValue;
@@ -1529,7 +1588,7 @@ async function mapBusinessPartnerToFieldValues(oBp) {
             .filter((oCol) => oCol.field_field_id === oField.field_id)
             .map((oCol) => ({
                 name  : oCol.column_name,
-                target: resolveTarget(oCol, { field_field_id: oField.field_id, column_name: oCol.column_name }, sCategory)
+                target: resolveTarget(oCol, { field_field_id: oField.field_id, column_name: oCol.column_name }, sCategory, mMappings)
             }))
             .filter((oCol) => oCol.target && GENERAL_ROWS[oCol.target[0]]);
         if (!aCols.length) { return; }
@@ -1605,7 +1664,7 @@ const SEGMENT_ROWS = {
  * in S/4HANA, with the role's portal fields filled from that S/4 row.
  *
  * Which S/4 segment(s) a role covers is derived from the role's own fields
- * (BPRoleField + BPRolePrereqField) through FIELD_MAP, so a role whose
+ * (BPRoleField + BPRolePrereqField) through the mappings, so a role whose
  * fields include VKORG lists sales areas, one with BUKRS company codes.
  *
  * @returns {Promise<object[]>} shaped like BPRoleInstanceResult in mdm-service.cds
@@ -1620,6 +1679,7 @@ async function readBPRoleInstances(sBpNumber, sRoleId) {
     const aFieldMaster = await SELECT.from('mdm.portal.FieldMaster').where({ field_id: { in: aFieldIds } });
     const mFieldMeta = {};
     aFieldMaster.forEach((f) => { mFieldMeta[f.field_id] = f; });
+    const mMappings = await loadApiMappings();
 
     const oBp = await readBusinessPartner(sBpNumber, BP_EXPAND_CUSTOMER_SUPPLIER);
     const sSide = sideOfRole(sRoleId, oRole ? { [sRoleId]: oRole } : {}, null);
@@ -1630,7 +1690,7 @@ async function readBPRoleInstances(sBpNumber, sRoleId) {
     // segment it belongs to; the results below stay keyed by field_id
     const mSegmentFields = {};
     aFieldIds.forEach((sFieldId) => {
-        const aTarget = resolveTarget(mFieldMeta[sFieldId], { field_field_id: sFieldId }, oBp.BusinessPartnerCategory);
+        const aTarget = resolveTarget(mFieldMeta[sFieldId], { field_field_id: sFieldId }, oBp.BusinessPartnerCategory, mMappings);
         if (!aTarget || !SEGMENT_ROWS[sSide][aTarget[0]]) { return; }
         (mSegmentFields[aTarget[0]] = mSegmentFields[aTarget[0]] || []).push({ fieldId: sFieldId, prop: aTarget[1] });
     });
@@ -1672,5 +1732,6 @@ module.exports = {
     readBPRoleInstances,
     buildBusinessPartnerPayload,
     extractS4Error,
-    FIELD_MAP
-};
+    indexApiMappings,
+    resolveTarget
+ };
