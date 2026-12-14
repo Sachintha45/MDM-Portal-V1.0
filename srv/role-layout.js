@@ -181,7 +181,13 @@ async function saveSectionOrder(srv, req, sRole, aOrder) {
     const aGroups = await SELECT.from('mdm.portal.FieldGroup').columns('group_id', 'description')
         .where({ group_id: { in: aOrder } });
     const mGroup = new Map(aGroups.map((g) => [g.group_id, g.description || g.group_id]));
-    const aNew = aOrder.filter((s) => mGroup.has(s));
+    // TEMPORARY (14/12/2026): keep every section id the screen sends, even when the
+    // FieldGroup row is missing. FieldMaster still points at group ids that do not
+    // exist as rows (e.g. BPG036/BPG037/BPG038 for BPR001), so the filter below
+    // dropped most sections and the dragged order was lost on save. Put the filter
+    // back once the FieldGroup data is fixed:
+    // const aNew = aOrder.filter((s) => mGroup.has(s));
+    const aNew = aOrder;
     const aOld = (await SELECT.from('mdm.portal.BPRoleSection').columns('section_id', 'sequence')
         .where({ role_role_id: sRole }).orderBy('sequence')).map((o) => o.section_id);
     if (!aNew.length || aNew.join('|') === aOld.join('|')) { return; }
