@@ -11,7 +11,8 @@ sap.ui.define([
     // Screen Setup > API Mappings: the saved S/4HANA API field mappings, maintained by
     // downloading the API field list, editing it in Excel and uploading it again.
     var SEGMENTS = ["header", "name", "address", "phone", "mobile", "fax", "email", "tax", "kna1Tax", "ident",
-        "industry", "bank", "customerGeneral", "supplierGeneral", "partnerLink", "company", "sales", "purchasing"];
+        "industry", "bank", "customerGeneral", "supplierGeneral", "partnerLink", "company", "sales", "purchasing",
+        "partnerFunction", "salesTax", "dunning", "withholdingTax"];
 
     return Controller.extend("mdm.portal.controller.APIMappings", {
 

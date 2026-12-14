@@ -60,6 +60,42 @@ const SINGLE_ROW_SEGMENTS = ['header', 'address', 'phone', 'mobile', 'fax', 'ema
 // combination (e.g. FLCU01 extended to company codes 1000 and 2000 → 2 rows).
 const ROLE_INSTANCE_SEGMENTS = ['company', 'sales', 'purchasing'];
 
+// Segments whose rows belong to ONE company code / sales area / purchasing org
+// row of the same role + instance, several rows each. Per side (customer /
+// supplier): the parent segment, the navigation property on it, the entity set
+// and the properties that make a row unique below its parent.
+//   required : a row without one of these cannot be created in S/4
+//   optional : key properties that may stay empty
+//   notHere  : properties of the segment that only the other side has
+// An S/4 entity of this kind is added by one more entry here, its name in
+// SEGMENT_ORDER (api-mapping.js) and in the segment filter of the API Mappings screen.
+const CHILD_SEGMENTS = {
+    partnerFunction: {
+        customer: { parent: 'sales', nav: 'to_PartnerFunction', set: 'A_CustSalesPartnerFunc',
+            required: ['PartnerFunction', 'BPCustomerNumber'], optional: ['PartnerCounter'],
+            notHere: ['ReferenceSupplier', 'SupplierSubrange', 'Plant'] },
+        supplier: { parent: 'purchasing', nav: 'to_PartnerFunction', set: 'A_SupplierPartnerFunc',
+            required: ['PartnerFunction', 'ReferenceSupplier'], optional: ['SupplierSubrange', 'Plant', 'PartnerCounter'],
+            notHere: ['BPCustomerNumber', 'CustomerPartnerDescription'] },
+        // numbers the rows of one partner function; given by us when it is not mapped
+        counter: 'PartnerCounter'
+    },
+    salesTax: {
+        customer: { parent: 'sales', nav: 'to_SalesAreaTax', set: 'A_CustomerSalesAreaTax',
+            required: ['DepartureCountry', 'CustomerTaxCategory'], optional: [] }
+    },
+    dunning: {
+        customer: { parent: 'company', nav: 'to_CustomerDunning', set: 'A_CustomerDunning', required: [], optional: ['DunningArea'] },
+        supplier: { parent: 'company', nav: 'to_SupplierDunning', set: 'A_SupplierDunning', required: [], optional: ['DunningArea'] }
+    },
+    withholdingTax: {
+        customer: { parent: 'company', nav: 'to_WithHoldingTax', set: 'A_CustomerWithHoldingTax', required: ['WithholdingTaxType'], optional: [],
+            notHere: ['IsWithholdingTaxSubject', 'RecipientType'] },
+        supplier: { parent: 'company', nav: 'to_SupplierWithHoldingTax', set: 'A_SupplierWithHoldingTax', required: ['WithholdingTaxType'], optional: [],
+            notHere: ['WithholdingTaxAgent', 'ObligationDateBegin', 'ObligationDateEnd'] }
+    }
+};
+
 // Field → [segment, API property, value type].
 //
 // The keys are S/4 names, never portal IDs (BPF001 …): a field is looked up by
@@ -276,9 +312,12 @@ async function loadApiMappings() {
     return indexApiMappings(await SELECT.from('mdm.portal.APIFieldMapping'));
 }
 
-// Tables whose fields belong to one role-instance segment.
+// Tables whose fields belong to one role-instance segment or one of its child segments.
 const TABLE_SEGMENT = {
-    KNVV: 'sales', KNB1: 'company', KNB5: 'company', LFB1: 'company', LFB5: 'company', LFM1: 'purchasing'
+    KNVV: 'sales', KNB1: 'company', LFB1: 'company', LFM1: 'purchasing',
+    KNB5: 'dunning', LFB5: 'dunning', CVIS_KNB5: 'dunning', CVIS_LFB5: 'dunning',
+    KNBW: 'withholdingTax', LFBW: 'withholdingTax', CVIS_KNBW: 'withholdingTax', CVIS_LFBW: 'withholdingTax',
+    KNVI: 'salesTax', KNVP: 'partnerFunction', WYT3: 'partnerFunction', CVIS_CUST_FUNCTIONS_DYNPRO: 'partnerFunction'
 };
 
 // The [segment, property, type] a field is mapped to, or null. The names are tried
@@ -297,7 +336,7 @@ function findTarget(sTable, sName, sField, mMappings) {
         // The plain source field can be the field of another table: ZTERM_KNVV (sales)
         // must not go to the company code payment terms mapped to ZTERM.
         const sExpected = TABLE_SEGMENT[sTable.toUpperCase()];
-        if (oHit && sExpected && ROLE_INSTANCE_SEGMENTS.includes(oHit.target[0]) && oHit.target[0] !== sExpected) { return null; }
+        if (oHit && sExpected && (ROLE_INSTANCE_SEGMENTS.includes(oHit.target[0]) || CHILD_SEGMENTS[oHit.target[0]]) && oHit.target[0] !== sExpected) { return null; }
     }
     return oHit && oHit.active ? oHit.target : null;
 }
@@ -364,6 +403,17 @@ function sideOfRole(sRoleId, mRoleMeta, oAccountGroup) {
 // supplier the linked customer (A_Supplier.Customer).
 function partnerLinkTarget(sSide) {
     return sSide === 'supplier' ? ['supplierGeneral', 'Customer'] : ['customerGeneral', 'Supplier'];
+}
+
+// Several partners with the same function in one sales area / purchasing org that is
+// created together with them: number the second, third … one (PartnerCounter).
+function numberPartners(oParentRow) {
+    const mCount = {};
+    asArray(oParentRow.to_PartnerFunction).forEach((oRow) => {
+        const i = mCount[oRow.PartnerFunction] = (mCount[oRow.PartnerFunction] === undefined ? 0 : mCount[oRow.PartnerFunction] + 1);
+        if (i && !oRow.PartnerCounter) { oRow.PartnerCounter = String(i); }
+    });
+    return oParentRow;
 }
 
 // Drops rows that are exact duplicates of an earlier one — the same general
@@ -489,7 +539,7 @@ function buildBusinessPartnerPayload(oInput) {
         } else if (ROLE_INSTANCE_SEGMENTS.includes(sSegment)) {
             sBucketKey = `${sSegment}|${sRoleId}|${iInstance}`;
         } else {
-            // Multi-row general segments (tax, ident, industry, bank): one
+            // Multi-row segments (tax, ident, industry, bank, CHILD_SEGMENTS): one
             // row per grid row, or one per role instance for plain fields.
             sBucketKey = `${sSegment}|${sRoleId}|${iInstance}|${oFv.column_name ? sFieldId : ''}|${oFv.counter || 0}`;
         }
@@ -649,9 +699,47 @@ function buildBusinessPartnerPayload(oInput) {
                 aWarnings.push(`${oBucket.labels.join(', ')} (${sWhere}) not sent — ${sSegment} data does not apply to a ${sSide} role.`);
                 return;
             }
-            mSide[sSide][sSegment].push(Object.assign({}, oBucket.props));
+            oBucket.row = Object.assign({}, oBucket.props);   // child segments are added to this row (step 10)
+            mSide[sSide][sSegment].push(oBucket.row);
         });
     });
+
+    // ── 10. Rows below a company code / sales area / purchasing org ──────
+    Object.keys(CHILD_SEGMENTS).forEach((sSegment) => {
+        const oSeen = new Set();
+        rowsOf(sSegment).forEach((oBucket) => {
+            const sSide = sideOfRole(oBucket.role_id, mRoleMeta, oAccountGroup);
+            const sWhat = `${oBucket.labels.join(', ')} (role ${s4RoleName(oBucket.role_id, mRoleMeta) || '(none)'} instance ${oBucket.instance_no})`;
+            const oDef = CHILD_SEGMENTS[sSegment][sSide];
+            if (!oDef) {
+                aWarnings.push(`${sWhat} not sent — ${sSegment} data does not apply to a ${sSide} role.`);
+                return;
+            }
+            const oRow = Object.assign({}, oBucket.props);
+            const aOther = (oDef.notHere || []).filter((sProp) => sProp in oRow);
+            aOther.forEach((sProp) => { delete oRow[sProp]; });
+            if (aOther.length) { aWarnings.push(`${sWhat}: ${aOther.join(', ')} not sent — S/4HANA does not have it for a ${sSide}.`); }
+            const aMissing = oDef.required.filter((sProp) => !oRow[sProp]);
+            if (aMissing.length) {
+                aWarnings.push(`${sWhat} not sent — ${aMissing.join(' and ')} missing for this ${sSegment} row.`);
+                return;
+            }
+            const oParentBucket = mBuckets[`${oDef.parent}|${oBucket.role_id}|${oBucket.instance_no}`];
+            const oParent = oParentBucket && oParentBucket.row;
+            if (!oParent) {
+                aWarnings.push(`${sWhat} not sent — no ${SEGMENT_KEY[oDef.parent]} captured for this ${sSegment} data.`);
+                return;
+            }
+            const aRows = oParent[oDef.nav] = oParent[oDef.nav] || [];
+            const sRow = `${oBucket.role_id}|${oBucket.instance_no}|${JSON.stringify(oRow)}`;
+            if (oSeen.has(sRow)) { return; }
+            oSeen.add(sRow);
+            aRows.push(oRow);
+        });
+    });
+    if (!bUpdate) {
+        mSide.customer.sales.concat(mSide.supplier.purchasing).forEach(numberPartners);
+    }
 
     // Customer-level / supplier-level general data (the linked vendor or
     // customer). On create S/4 only builds the customer/supplier when the CR
@@ -1033,6 +1121,57 @@ function createStepRunner(s4) {
     };
 }
 
+// The child segments (CHILD_SEGMENTS) of one side that the payload carries.
+function childNavsOf(sSide, oPartner) {
+    const aParentNavs = sSide === 'customer'
+        ? { company: 'to_CustomerCompany', sales: 'to_CustomerSalesArea' }
+        : { company: 'to_SupplierCompany', purchasing: 'to_SupplierPurchasingOrg' };
+    return Object.keys(CHILD_SEGMENTS)
+        .filter((s) => CHILD_SEGMENTS[s][sSide])
+        .map((s) => Object.assign({ segment: s, counter: CHILD_SEGMENTS[s].counter }, CHILD_SEGMENTS[s][sSide],
+            { parentNav: aParentNavs[CHILD_SEGMENTS[s][sSide].parent] }))
+        .filter((o) => asArray(oPartner && oPartner[o.parentNav]).some((oRow) => asArray(oRow[o.nav]).length));
+}
+
+// Creates / updates the child rows (partner functions, tax, dunning, withholding
+// tax) of one EXISTING company code / sales area / purchasing org row.
+//   mParentKeys: its key, e.g. { Customer, CompanyCode }
+//   aParentHave: the rows S/4 has, read with the child navigations expanded
+async function upsertChildRows(oRunner, aDefs, sParentSet, mParentKeys, oWantParent, aParentHave) {
+    const oHaveParent = aParentHave.find((o) => Object.keys(mParentKeys).every((k) => String(o[k] || '') === String(mParentKeys[k] || '')));
+    for (const oDef of aDefs) {
+        const aHave = asArray(oHaveParent && oHaveParent[oDef.nav]).slice();
+        for (const oWant of asArray(oWantParent[oDef.nav])) {
+            const aKey = oDef.required.concat(oDef.optional.filter((k) => k !== oDef.counter || oWant[k]));
+            const oHave = aHave.find((o) => aKey.every((k) => String(o[k] || '') === String(oWant[k] || '')));
+            const sLabel = [oDef.segment].concat(aKey.map((k) => oWant[k])).filter(Boolean).join(' ') +
+                ` (${Object.values(mParentKeys).slice(1).join('/')})`;
+            if (oHave) {
+                const aEntityKey = entityKeyOf(oDef);
+                await patchChanges(oRunner, `Update ${sLabel}`, oWant, oHave, keyPath(oDef.set,
+                    Object.assign({}, mParentKeys, Object.fromEntries(aEntityKey.map((k) => [k, oHave[k] || ''])))));
+                continue;
+            }
+            const oNew = Object.assign({}, mParentKeys, oWant);
+            if (oDef.counter && !oNew[oDef.counter]) {
+                // a further partner with the same function: next free number
+                const aSame = aHave.filter((o) => o.PartnerFunction === oWant.PartnerFunction);
+                if (aSame.length) {
+                    oNew[oDef.counter] = String(Math.max(...aSame.map((o) => parseInt(o[oDef.counter], 10) || 0)) + 1);
+                }
+            }
+            await oRunner.post(`Add ${sLabel}`, `${keyPath(sParentSet, mParentKeys)}/${oDef.nav}`, oNew);
+            aHave.push(oNew);
+        }
+    }
+}
+
+// Key properties of a child row below its parent. The partner number is needed to
+// tell partner rows apart but is not part of their S/4 key.
+function entityKeyOf(oDef) {
+    return oDef.required.concat(oDef.optional).filter((k) => k !== 'BPCustomerNumber' && k !== 'ReferenceSupplier');
+}
+
 // PATCHes oHave with whatever in oWant differs from it — no call at all
 // when nothing differs.
 async function patchChanges(oRunner, sStep, oWant, oHave, sFallbackPath) {
@@ -1134,6 +1273,9 @@ async function createBusinessPartner(cr) {
  *   sales area               (= extending the customer)
  *   supplier company code /  same, on the supplier side
  *   purchasing org
+ *   partner functions / tax  PATCH the matching row, POST otherwise
+ *   classification / dunning (CHILD_SEGMENTS, below the rows above)
+ *   / withholding tax
  * Values the CR doesn't carry are left untouched in S/4 — nothing is ever
  * cleared or removed by an update.
  *
@@ -1280,6 +1422,26 @@ async function updateBusinessPartner(cr) {
         oBp = Object.assign({}, oBp, { to_Customer: oFresh.to_Customer, to_Supplier: oFresh.to_Supplier });
     }
 
+    // Partner functions, tax classification, dunning, withholding tax: what S/4 has
+    // of them is only read when the request carries such rows.
+    const mChildDefs = { customer: childNavsOf('customer', payload.to_Customer), supplier: childNavsOf('supplier', payload.to_Supplier) };
+    const aChildExpand = mChildDefs.customer.map((o) => `to_Customer/${o.parentNav}/${o.nav}`)
+        .concat(mChildDefs.supplier.map((o) => `to_Supplier/${o.parentNav}/${o.nav}`));
+    let oBpChildren = {};
+    if (aChildExpand.length) {
+        oBpChildren = await readBusinessPartner(sBp, aChildExpand.join(','));
+        ['customer', 'supplier'].forEach((sSide) => {
+            mChildDefs[sSide] = mChildDefs[sSide].filter((o) => {
+                if (!UNSUPPORTED_NAVS.has(o.nav)) { return true; }
+                warnings.push(`${o.segment} data was not sent — this S/4HANA system's API_BUSINESS_PARTNER does not support it.`);
+                asArray(payload[sSide === 'customer' ? 'to_Customer' : 'to_Supplier'][o.parentNav]).forEach((oRow) => { delete oRow[o.nav]; });
+                return false;
+            });
+        });
+    }
+    const childRowsOf = (sPartnerNav, sParentNav) => asArray(oBpChildren[sPartnerNav] && oBpChildren[sPartnerNav][sParentNav]);
+    const defsFor = (sSide, sParentNav) => mChildDefs[sSide].filter((o) => o.parentNav === sParentNav);
+
     const sDoneSoFar = () => (oRunner.done.length ? ` Already done in S/4HANA: ${oRunner.done.join('; ')}` : '');
 
     if (payload.to_Customer) {
@@ -1304,6 +1466,8 @@ async function updateBusinessPartner(cr) {
             } else {
                 await patchChanges(oRunner, `Update customer company code ${oWant.CompanyCode}`, oWant, oHave,
                     keyPath('A_CustomerCompany', { Customer: sCustomer, CompanyCode: oWant.CompanyCode }));
+                await upsertChildRows(oRunner, defsFor('customer', 'to_CustomerCompany'), 'A_CustomerCompany',
+                    { Customer: sCustomer, CompanyCode: oWant.CompanyCode }, oWant, childRowsOf('to_Customer', 'to_CustomerCompany'));
             }
         }
 
@@ -1315,7 +1479,7 @@ async function updateBusinessPartner(cr) {
             const sArea = `${oWant.SalesOrganization}/${oWant.DistributionChannel}/${oWant.Division}`;
             if (!oHave) {
                 await oRunner.post(`Extend customer to sales area ${sArea}`,
-                    `${sCustomerPath}/to_CustomerSalesArea`, Object.assign({ Customer: sCustomer }, oWant));
+                    `${sCustomerPath}/to_CustomerSalesArea`, Object.assign({ Customer: sCustomer }, numberPartners(oWant)));
             } else {
                 await patchChanges(oRunner, `Update customer sales area ${sArea}`, oWant, oHave,
                     keyPath('A_CustomerSalesArea', {
@@ -1324,6 +1488,12 @@ async function updateBusinessPartner(cr) {
                         DistributionChannel: oWant.DistributionChannel,
                         Division: oWant.Division
                     }));
+                await upsertChildRows(oRunner, defsFor('customer', 'to_CustomerSalesArea'), 'A_CustomerSalesArea', {
+                    Customer: sCustomer,
+                    SalesOrganization: oWant.SalesOrganization,
+                    DistributionChannel: oWant.DistributionChannel,
+                    Division: oWant.Division
+                }, oWant, childRowsOf('to_Customer', 'to_CustomerSalesArea'));
             }
         }
     }
@@ -1350,6 +1520,8 @@ async function updateBusinessPartner(cr) {
             } else {
                 await patchChanges(oRunner, `Update supplier company code ${oWant.CompanyCode}`, oWant, oHave,
                     keyPath('A_SupplierCompany', { Supplier: sSupplier, CompanyCode: oWant.CompanyCode }));
+                await upsertChildRows(oRunner, defsFor('supplier', 'to_SupplierCompany'), 'A_SupplierCompany',
+                    { Supplier: sSupplier, CompanyCode: oWant.CompanyCode }, oWant, childRowsOf('to_Supplier', 'to_SupplierCompany'));
             }
         }
 
@@ -1358,10 +1530,13 @@ async function updateBusinessPartner(cr) {
                 p.PurchasingOrganization === oWant.PurchasingOrganization);
             if (!oHave) {
                 await oRunner.post(`Extend supplier to purchasing org ${oWant.PurchasingOrganization}`,
-                    `${sSupplierPath}/to_SupplierPurchasingOrg`, Object.assign({ Supplier: sSupplier }, oWant));
+                    `${sSupplierPath}/to_SupplierPurchasingOrg`, Object.assign({ Supplier: sSupplier }, numberPartners(oWant)));
             } else {
                 await patchChanges(oRunner, `Update supplier purchasing org ${oWant.PurchasingOrganization}`, oWant, oHave,
                     keyPath('A_SupplierPurchasingOrg', { Supplier: sSupplier, PurchasingOrganization: oWant.PurchasingOrganization }));
+                await upsertChildRows(oRunner, defsFor('supplier', 'to_SupplierPurchasingOrg'), 'A_SupplierPurchasingOrg',
+                    { Supplier: sSupplier, PurchasingOrganization: oWant.PurchasingOrganization }, oWant,
+                    childRowsOf('to_Supplier', 'to_SupplierPurchasingOrg'));
             }
         }
     }

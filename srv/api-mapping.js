@@ -31,7 +31,8 @@ const text = (s) => String(s === null || s === undefined ? '' : s).trim();
 // The segments a mapping may use, in list order: the parts of the S/4 request the
 // integration service can build (buildBusinessPartnerPayload).
 const SEGMENT_ORDER = ['header', 'name', 'address', 'phone', 'mobile', 'fax', 'email', 'tax', 'kna1Tax', 'ident',
-    'industry', 'bank', 'customerGeneral', 'supplierGeneral', 'partnerLink', 'company', 'sales', 'purchasing'];
+    'industry', 'bank', 'customerGeneral', 'supplierGeneral', 'partnerLink', 'company', 'sales', 'purchasing',
+    'partnerFunction', 'salesTax', 'dunning', 'withholdingTax'];
 const SEGMENT_BY_NORM = {};
 SEGMENT_ORDER.forEach((s) => { SEGMENT_BY_NORM[s.toUpperCase()] = s; });
 
@@ -265,7 +266,43 @@ const MORE_API_FIELDS = [
     ['purchasing', 'SupplierRespSalesPersonName', 'VERKF'],
     ['purchasing', 'ShippingCondition', 'LFM1.VSBED'],
     ['purchasing', 'PurOrdAutoGenerationIsAllowed', 'KZAUT', 'flag'],
-    ['purchasing', 'PurchasingIsBlockedForSupplier', 'LFM1.SPERM', 'flag']
+    ['purchasing', 'PurchasingIsBlockedForSupplier', 'LFM1.SPERM', 'flag'],
+    // Partner functions of a sales area (customer role) / purchasing org (supplier role)
+    ['partnerFunction', 'PartnerFunction', 'PARVW'],
+    ['partnerFunction', 'BPCustomerNumber', 'KTONR'],          // customer side: the partner
+    ['partnerFunction', 'ReferenceSupplier', 'LIFN2'],         // supplier side: the partner
+    ['partnerFunction', 'CustomerPartnerDescription', 'KNREF'],
+    ['partnerFunction', 'DefaultPartner', 'DEFPA', 'flag'],
+    ['partnerFunction', 'PartnerCounter', 'PARZA'],
+    ['partnerFunction', 'SupplierSubrange', 'LTSNR'],
+    ['partnerFunction', 'Plant', 'WYT3.WERKS'],
+    // Customer tax classification of a sales area (KNVI)
+    ['salesTax', 'DepartureCountry', 'ALAND'],
+    ['salesTax', 'CustomerTaxCategory', 'TATYP'],
+    ['salesTax', 'CustomerTaxClassification', 'TAXKD'],
+    // Dunning data of a company code (KNB5 / LFB5)
+    ['dunning', 'DunningArea', 'MABER'],
+    ['dunning', 'DunningProcedure', 'MAHNA'],
+    ['dunning', 'DunningBlock', 'MANSP'],
+    ['dunning', 'DunningRecipient', 'KNRMA'],
+    ['dunning', 'DunningLevel', 'MAHNS_SCR'],
+    ['dunning', 'DunningClerk', 'KNB5.BUSAB'],
+    ['dunning', 'LastDunnedOn', 'MADAT_SCR', 'date'],
+    ['dunning', 'LegDunningProcedureOn', 'GMVDT_SCR', 'date'],
+    // Withholding tax of a company code (KNBW / LFBW)
+    ['withholdingTax', 'WithholdingTaxType', 'WITHT'],
+    ['withholdingTax', 'WithholdingTaxCode', 'WT_WITHCD'],
+    ['withholdingTax', 'WithholdingTaxNumber', 'WT_WTSTCD'],
+    ['withholdingTax', 'WithholdingTaxAgent', 'WT_AGENT', 'flag'],              // customer side only
+    ['withholdingTax', 'ObligationDateBegin', 'WT_AGTDF_SCR', 'date'],          // customer side only
+    ['withholdingTax', 'ObligationDateEnd', 'WT_AGTDT_SCR', 'date'],            // customer side only
+    ['withholdingTax', 'IsWithholdingTaxSubject', 'WT_SUBJCT', 'flag'],         // supplier side only
+    ['withholdingTax', 'RecipientType', 'QSREC'],                               // supplier side only
+    ['withholdingTax', 'WithholdingTaxCertificate', 'WT_EXNR'],
+    ['withholdingTax', 'WithholdingTaxExmptPercent', 'WT_EXRT'],
+    ['withholdingTax', 'ExemptionDateBegin', 'WT_EXDF', 'date'],
+    ['withholdingTax', 'ExemptionDateEnd', 'WT_EXDT', 'date'],
+    ['withholdingTax', 'ExemptionReason', 'WT_WTEXRS']
 ];
 
 // the built-in suggestions as mapping rows
