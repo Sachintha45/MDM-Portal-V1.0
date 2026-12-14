@@ -445,7 +445,8 @@ service MDMPortalService {
     // property; a row updates the saved mapping of its property or creates one.
     // Rows without a Technical Field Name are saved with an empty field name
     // (not mapped yet). A field name that is filled must be a field of Maintain
-    // Fields. With any error nothing is saved.
+    // Fields. Rows with an error are not saved and come back in errors, the others
+    // are saved; then no mapping is removed for not being in the file.
     action UploadAPIMappings(
         rows : array of {
             api_entity   : String(100);

@@ -1,8 +1,9 @@
 sap.ui.define([
-    "sap/m/MessageBox",
+    "sap/m/MessageBox", "sap/m/Dialog", "sap/m/Button", "sap/m/Text", "sap/m/Table", "sap/m/Column", "sap/m/ColumnListItem",
+    "sap/ui/model/json/JSONModel",
     "mdm/portal/util/ValueTableIO",
     "mdm/portal/util/SectionFieldIO"
-], function (MessageBox, ValueTableIO, SectionFieldIO) {
+], function (MessageBox, Dialog, Button, Text, Table, Column, ColumnListItem, JSONModel, ValueTableIO, SectionFieldIO) {
     "use strict";
 
     // Excel download / upload of the S/4HANA API field mappings (Screen Setup > API Mappings).
@@ -27,7 +28,7 @@ sap.ui.define([
         "Special segments: name → API Property 1-4 (name line, property depends on the BP category); kna1Tax → the tax number digit 0-5 (tax category from the address country); partnerLink → no API Property (linked vendor / customer).",
         "To map an API property that is not mapped yet, fill its Technical Field Name (see Suggested Field Name), or open it on the API Mappings screen and choose Edit.",
         "API Entity belongs to the Segment. You may leave it empty (the portal fills it); a filled one must match the Segment.",
-        "The upload replaces all saved API mappings with the rows of the file, also the rows without a Technical Field Name: a mapping missing from the file is removed. Suggested Field Name in the file is ignored.",
+        "The upload replaces all saved API mappings with the rows of the file, also the rows without a Technical Field Name: a mapping missing from the file is removed. Rows with an error are not saved and are listed after the upload; the other rows are saved, and then no missing mapping is removed. Suggested Field Name in the file is ignored.",
         "The saved mappings are used when a request is posted to S/4HANA. An API property without a Technical Field Name is not sent: clear the name to stop sending a field. The same is true for an API property that is not in the list.",
         "The file is checked first: if any row has an error, nothing is saved."
     ];
@@ -117,8 +118,8 @@ sap.ui.define([
             MessageBox.confirm(aRows.length + " row(s) found in the file, " + iMapped + " with a Technical Field Name.\n" +
                 (iMapped < aRows.length ? "Rows without one are saved with an empty Technical Name; you can pick the field later on the screen.\n" : "") + "\n" +
                 "The file replaces the saved API mappings" + (iSaved ? " (" + iSaved + " now)" : "") +
-                ": mappings not in the file are removed. " +
-                "The file is checked first: if any row has an error, nothing is saved. Continue?", {
+                ": mappings not in the file are removed.\n\n" +
+                "Rows with an error are not saved and are listed afterwards; the other rows are saved. In that case no mapping is removed. Continue?", {
                 title: TITLE, emphasizedAction: MessageBox.Action.OK,
                 actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
                 onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
@@ -140,7 +141,31 @@ sap.ui.define([
 
         showResult: function (oRes) {
             if (oRes.success) { MessageBox.success(oRes.message, { title: TITLE }); return; }
-            SectionFieldIO.showResult(oRes);
+            // saved rows and / or rows with errors: the summary, then every error with its Excel row
+            var bSaved = (oRes.created + oRes.updated + oRes.unchanged) > 0;
+            var oModel = new JSONModel({ items: oRes.errors || [] });
+            oModel.setSizeLimit(10000);
+            var oTable = new Table({
+                fixedLayout: true, growing: true, growingThreshold: 100,
+                columns: [
+                    new Column({ width: "6rem", header: new Text({ text: "Excel Row" }) }),
+                    new Column({ header: new Text({ text: "Error" }) })
+                ],
+                items: { path: "/items", template: new ColumnListItem({
+                    cells: [new Text({ text: "{sheetRow}" }), new Text({ text: "{message}" })]
+                }) }
+            });
+            oTable.addStyleClass("sapMDMFormalTable mdmCompactRows");
+            oTable.setModel(oModel);
+            var oDlg = new Dialog({
+                title: bSaved ? "Uploaded with Errors" : "Nothing Uploaded", state: bSaved ? "Warning" : "Error",
+                contentWidth: "48rem", resizable: true, draggable: true,
+                content: [new Text({ text: oRes.message }).addStyleClass("sapUiSmallMargin"), oTable],
+                endButton: new Button({ text: "Close", press: function () { oDlg.close(); } }),
+                afterClose: function () { oDlg.destroy(); }
+            });
+            oDlg.addStyleClass("sapUiSizeCompact");
+            oDlg.open();
         }
     };
 

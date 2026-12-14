@@ -83,7 +83,7 @@ sap.ui.define([
                         APIMappingIO.upload(this.getOwnerComponent().getModel(), aRows)
                             .then(function (oRes) {
                                 APIMappingIO.showResult(oRes);
-                                if (oRes.success) { this._onRouteMatched(); }
+                                if (oRes.success || oRes.created || oRes.updated || oRes.removed) { this._onRouteMatched(); }
                             }.bind(this))
                             .catch(function (e) { MessageBox.error("Upload failed: " + (e.message || "Unknown error")); })
                             .then(function () { this.getView().setBusy(false); }.bind(this));

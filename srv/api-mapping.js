@@ -428,6 +428,9 @@ async function apiFieldList() {
 const notAField = (sName) => `Technical Field Name "${sName}" is not a field in Maintain Fields. ` +
     'Use the technical name (or source field) of a screen field or grid column, optionally with its source table in front (KNVV.WAERS).';
 
+// Rows with an error are left out and reported, the others are saved. Saved mappings
+// that are not in the file are only removed when the whole file is free of errors (a
+// row with a typo must not delete the mapping it was meant for).
 async function uploadAPIMappings(req) {
     const rows = req.data.rows || [];
     if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
@@ -438,7 +441,7 @@ async function uploadAPIMappings(req) {
 
     // ── 1. check every row ──────────────────────────────────────────────
     const errors = [];
-    const aPlan = [];              // { row, id, mapping }
+    let aPlan = [];                // { row, id, mapping }
     const mNameRow = new Map();    // field_name → row
     const oKeys = new Set();       // segment|api_property of the rows so far
     let skipped = 0;
@@ -489,26 +492,53 @@ async function uploadAPIMappings(req) {
         oMapping.value_type = valueTypeOf(oMapping, mFieldNames.get(sName));
         aPlan.push({ row: iRow, id: '', mapping: oMapping });
     });
-    if (errors.length) {
-        return { success: false, errors, created: 0, updated: 0, unchanged: 0, removed: 0, skipped,
-            message: `Nothing was saved: ${new Set(errors.map((e) => e.row)).size} row(s) of the file have errors. ` +
-                'Correct them and upload the file again.' };
-    }
-    if (!aPlan.length) { return req.reject(400, 'The file contains no API mappings. Nothing was saved.'); }
+    if (!aPlan.length && !errors.length) { return req.reject(400, 'The file contains no API mappings. Nothing was saved.'); }
 
     // ── 2. which saved mapping each row updates ─────────────────────────
     // The saved mapping of the same API property (segment + property). Should
     // older data have several for one property: the one with the same field
     // name, else the first; the others are removed. No saved one: new mapping.
-    const oClaimed = new Set();
     aPlan.forEach((p) => {
         const aSame = aOld.filter((m) => targetKey(m) === targetKey(p.mapping));
         const o = aSame.find((m) => (m.field_name || null) === p.mapping.field_name) || aSame[0];
-        if (o) { p.id = o.mapping_id; oClaimed.add(o.mapping_id); }
+        if (o) { p.id = o.mapping_id; }
     });
+    // Mappings that go: replaced by a row of the file for the same API property; and,
+    // without errors, everything that is not in the file.
+    const goneOf = () => {
+        const oClaimed = new Set(aPlan.map((p) => p.id).filter(Boolean));
+        const oInFile = new Set(aPlan.map((p) => targetKey(p.mapping)));
+        return aOld.filter((m) => !oClaimed.has(m.mapping_id) && (!errors.length || oInFile.has(targetKey(m))));
+    };
+    // With errors some saved mappings stay as they are: a row cannot take a field name
+    // one of them still has. Leaving such a row out keeps its own saved mapping too,
+    // so this is repeated until nothing clashes.
+    for (let bAgain = errors.length > 0; bAgain;) {
+        bAgain = false;
+        const oGone = new Set(goneOf().map((m) => m.mapping_id));
+        const oClaimed = new Set(aPlan.map((p) => p.id).filter(Boolean));
+        const mKept = new Map(aOld.filter((m) => m.field_name && !oGone.has(m.mapping_id) && !oClaimed.has(m.mapping_id))
+            .map((m) => [m.field_name.toUpperCase(), m]));
+        const aClash = aPlan.filter((p) => p.mapping.field_name && mKept.has(p.mapping.field_name));
+        if (aClash.length) {
+            aClash.forEach((p) => {
+                const m = mKept.get(p.mapping.field_name);
+                errors.push({ row: p.row, message: `Technical Field Name "${p.mapping.field_name}" is still used by the saved mapping of ` +
+                    `${[m.segment, m.api_property].filter(Boolean).join(' / ')}, which this upload did not change. Correct the other errors and upload again.` });
+            });
+            aPlan = aPlan.filter((p) => !aClash.includes(p));
+            bAgain = true;
+        }
+    }
+    errors.sort((a, b) => a.row - b.row);
+    const iBad = new Set(errors.map((e) => e.row)).size;
+    if (!aPlan.length) {
+        return { success: false, errors, created: 0, updated: 0, unchanged: 0, removed: 0, skipped,
+            message: `Nothing was saved: all ${iBad} row(s) of the file have errors.` };
+    }
 
-    // ── 3. save: the file replaces the saved list (one transaction) ─────
-    const aGone = aOld.filter((m) => !oClaimed.has(m.mapping_id));
+    // ── 3. save (one transaction) ───────────────────────────────────────
+    const aGone = goneOf();
     if (aGone.length) {
         await DELETE.from(T).where({ mapping_id: { in: aGone.map((m) => m.mapping_id) } });
         for (const m of aGone) { await audit(req, m.mapping_id, 'DELETE', snapshot(m), null); }
@@ -542,10 +572,11 @@ async function uploadAPIMappings(req) {
 
     const iEmpty = aPlan.filter((p) => !p.mapping.field_name).length;
     const sMsg = `API mappings saved: ${created} new, ${updated} changed, ${unchanged} unchanged` +
-        (aGone.length ? `, ${aGone.length} removed (not in the file)` : '') +
-        (iEmpty ? `; ${iEmpty} without a Technical Field Name` : '') + '.';
+        (aGone.length ? `, ${aGone.length} removed (${errors.length ? 'second mapping of the same API property' : 'not in the file'})` : '') +
+        (iEmpty ? `; ${iEmpty} without a Technical Field Name` : '') + '.' +
+        (iBad ? ` ${iBad} row(s) with errors were not saved; saved mappings that are not in the file were kept.` : '');
     console.log(`[UploadAPIMappings] ${sMsg}`);
-    return { success: true, message: sMsg, created, updated, unchanged, removed: aGone.length, skipped, errors: [] };
+    return { success: !errors.length, message: sMsg, created, updated, unchanged, removed: aGone.length, skipped, errors };
 }
 
 // Detail page: the field name (from Maintain Fields, not used by another mapping;
