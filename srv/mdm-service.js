@@ -2988,6 +2988,12 @@ class MDMPortalService extends cds.ApplicationService {
             }
         }
 
+        if (await has('table', 'mdm_portal_AccountGroup') &&
+            !(await colsOf('mdm_portal_AccountGroup')).includes('bp_account_group')) {
+            await cds.run('ALTER TABLE mdm_portal_AccountGroup ADD COLUMN bp_account_group NVARCHAR(10)');
+            bChanged = true;
+        }
+
         // compiled from the source files: the runtime cds.model is already linked for
         // serving and no longer compiles to SQL
         const aDdl = cds.compile.to.sql(await cds.load('*'));
@@ -3052,7 +3058,7 @@ class MDMPortalService extends cds.ApplicationService {
 
         // service views list their columns explicitly: rebuild them so the new columns show up
         for (const sView of ['MDMPortalService_FieldMasters', 'MDMPortalService_SapChecks', 'MDMPortalService_SapCheckResults',
-            'MDMPortalService_BPRoleSections']) {
+            'MDMPortalService_BPRoleSections', 'MDMPortalService_AccountGroups']) {
             const bExists = await has('view', sView);
             if (bExists && !bChanged) { continue; }
             if (!bExists && !(await has('view', 'MDMPortalService_FieldMasters'))) { continue; }  // no service views in this db
@@ -3061,7 +3067,7 @@ class MDMPortalService extends cds.ApplicationService {
             if (bExists) { await cds.run(`DROP VIEW ${sView}`); }
             await cds.run(sDdl);
         }
-        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / long_description / SAP check columns, SapCheck (slots), SapCheckResult, BPRoleSection'); }
+        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / long_description / SAP check columns, SapCheck (slots), SapCheckResult, BPRoleSection, AccountGroup bp_account_group'); }
     }
 }
 
