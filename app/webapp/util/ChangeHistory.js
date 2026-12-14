@@ -71,7 +71,11 @@ sap.ui.define([
 
         // "field1_tech_name" -> "Field1 Tech Name"; "search_help_search_help_id" -> "Search Help"
         // per screen: a field's description is called "Label"
-        _ENTITY_LABELS: { FieldMaster: { description: "Label" } },
+        _ENTITY_LABELS: {
+            FieldMaster: { description: "Label" },
+            // entries written before the API Mappings columns were renamed
+            APIFieldMapping: { "API Entity": "API Name", "Segment": "API Segment" }
+        },
 
         _label: function (k, sEntity) {
             var oEnt = this._ENTITY_LABELS[sEntity];

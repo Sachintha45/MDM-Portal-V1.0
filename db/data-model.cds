@@ -390,6 +390,7 @@ entity BPRoleDependency : managed {
 entity AccountGroup : managed {
     key account_group_id    : String(10);            // e.g. ACG001
         technical_name      : String(10) @mandatory; // S/4HANA BP grouping, e.g. 0001
+        bp_account_group    : String(10);            // BP account group, shown for information (not sent to S/4HANA)
         description         : String(100)    not null;
         type                : AccountType    not null;
         number_range_id     : String(10)     not null;

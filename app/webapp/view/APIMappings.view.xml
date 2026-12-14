@@ -52,13 +52,13 @@
                     <l:content>
                         <VBox>
                             <Label text="Search" labelFor="filterSearch" design="Bold"/>
-                            <Input id="filterSearch" width="100%" placeholder="API entity, API property or technical name"
+                            <Input id="filterSearch" width="100%" placeholder="API name, API property or technical field name"
                                    showClearIcon="true" liveChange=".onFilterChange"/>
                         </VBox>
                     </l:content>
                     <l:content>
                         <VBox>
-                            <Label text="Segment" labelFor="filterSegment" design="Bold"/>
+                            <Label text="API Segment" labelFor="filterSegment" design="Bold"/>
                             <Select id="filterSegment" width="100%" change=".onFilterChange" forceSelection="false"
                                     items="{ui>/segments}">
                                 <core:Item key="{ui>key}" text="{ui>text}"/>
@@ -76,7 +76,7 @@
                         path: '/APIFieldMappings',
                         parameters: {
                             $count: true,
-                            $orderby: 'segment asc,api_property asc,field_name asc'
+                            $orderby: 'segment asc,api_property asc,api_entity asc,field_name asc'
                         }
                     }"
                     growing="true" growingThreshold="50" growingScrollToLoad="true"
@@ -93,10 +93,10 @@
                     </headerToolbar>
 
                     <columns>
-                        <Column width="16rem" vAlign="Middle"><Label text="API Entity" design="Bold"/></Column>
-                        <Column width="10rem" vAlign="Middle"><Label text="Segment" design="Bold"/></Column>
+                        <Column width="16rem" vAlign="Middle"><Label text="API Name" design="Bold"/></Column>
+                        <Column width="10rem" vAlign="Middle"><Label text="API Segment" design="Bold"/></Column>
                         <Column width="16rem" vAlign="Middle"><Label text="API Property" design="Bold"/></Column>
-                        <Column width="14rem" vAlign="Middle"><Label text="Technical Name" design="Bold"/></Column>
+                        <Column width="14rem" vAlign="Middle"><Label text="Technical Field Name" design="Bold"/></Column>
                     </columns>
 
                     <items>

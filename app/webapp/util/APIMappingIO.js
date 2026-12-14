@@ -7,8 +7,8 @@ sap.ui.define([
     "use strict";
 
     // Excel download / upload of the S/4HANA API field mappings (Screen Setup > API Mappings).
-    // Sheet: API Entity | Segment | API Property | Technical Field Name | Suggested Field Name
-    // Key: API Entity + Segment + API Property, one row per API property.
+    // Sheet: API Name | API Segment | API Property | Technical Field Name | Suggested Field Name
+    // Key: API Name + API Segment + API Property. API Name is saved as it is in the file.
     // The download is the whole API field list: every mapping (saved, else the built-in
     // suggestion) plus the API properties nobody is mapped to yet (Technical Field Name
     // empty, the usual SAP name in Suggested Field Name). The upload replaces the saved
@@ -16,21 +16,20 @@ sap.ui.define([
     // without a Technical Field Name are saved with an empty name (not mapped yet; the
     // field is picked on the detail page). A row updates the saved mapping of its API
     // property or is new.
-    var HEAD = ["API Entity", "Segment", "API Property", "Technical Field Name", "Suggested Field Name"];
+    var HEAD = ["API Name", "API Segment", "API Property", "Technical Field Name", "Suggested Field Name"];
     var WIDTHS = [40, 16, 32, 24, 22];
     var cell = SectionFieldIO._cell, stamp = SectionFieldIO._stamp;
     var TITLE = "Upload API Mappings";
 
     var NOTES = [
-        "Key fields: API Entity, Segment and API Property. Each API property may be in the file only once. A row changes the saved mapping of its API property, or adds it if there is none.",
+        "Key fields: API Name, API Segment and API Property. Each combination may be in the file only once. A row changes the saved mapping with the same key, or adds it if there is none.",
         "Technical Field Name: the technical name (or source field) of a screen field or grid column in Maintain Fields, or <source table>.<name> where the same name means something different per table (e.g. KNVV.WAERS). It may be empty: the API property is saved without a field, and you can pick the field later on the screen. A name that is filled but not in Maintain Fields is rejected. A field can be used in one row only.",
-        "Segment / API Property: where the value goes in API_BUSINESS_PARTNER. Segments: header, name, address, phone, mobile, fax, email, tax, kna1Tax, ident, industry, bank, customerGeneral, supplierGeneral, partnerLink, company, sales, purchasing.",
-        "Special segments: name → API Property 1-4 (name line, property depends on the BP category); kna1Tax → the tax number digit 0-5 (tax category from the address country); partnerLink → no API Property (linked vendor / customer).",
+        "API Segment / API Property: where the value goes in API_BUSINESS_PARTNER. API Segments: header, name, address, phone, mobile, fax, email, tax, kna1Tax, ident, industry, bank, customerGeneral, supplierGeneral, partnerLink, company, sales, purchasing.",
+        "Special API Segments: name → API Property 1-4 (name line, property depends on the BP category); kna1Tax → the tax number digit 0-5 (tax category from the address country); partnerLink → no API Property (linked vendor / customer).",
         "To map an API property that is not mapped yet, fill its Technical Field Name (see Suggested Field Name), or open it on the API Mappings screen and choose Edit.",
-        "API Entity belongs to the Segment. You may leave it empty (the portal fills it); a filled one must match the Segment.",
+        "API Name: any name up to 80 characters. It is saved and shown exactly as it is in the file, the portal does not check or change it. It may be empty. Where a value goes in S/4HANA is decided by API Segment and API Property: two rows that differ only in API Name send to the same place.",
         "The upload replaces all saved API mappings with the rows of the file, also the rows without a Technical Field Name: a mapping missing from the file is removed. Rows with an error are not saved and are listed after the upload; the other rows are saved, and then no missing mapping is removed. Suggested Field Name in the file is ignored.",
-        "The saved mappings are used when a request is posted to S/4HANA. An API property without a Technical Field Name is not sent: clear the name to stop sending a field. The same is true for an API property that is not in the list.",
-        "The file is checked first: if any row has an error, nothing is saved."
+        "The saved mappings are used when a request is posted to S/4HANA. An API property without a Technical Field Name is not sent: clear the name to stop sending a field. The same is true for an API property that is not in the list."
     ];
 
     var APIMappingIO = {
@@ -67,7 +66,8 @@ sap.ui.define([
         // ── Upload ────────────────────────────────────────────────────
         pickFile: function (fnFile) { ValueTableIO.pickFile(fnFile); },
 
-        // Reads the sheet that has a "Technical Field Name" and a "Segment" column.
+        // Reads the sheet that has a "Technical Field Name" and an "API Segment" column.
+        // Files downloaded before the columns were renamed (API Entity, Segment) still work.
         parseFile: function (oFile) {
             return ValueTableIO.loadXlsx().then(function (X) {
                 return new Promise(function (resolve, reject) {
@@ -80,9 +80,9 @@ sap.ui.define([
                             for (var k = 0; k < wb.SheetNames.length && !aoa; k++) {
                                 var a = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[k]], { header: 1, raw: false, defval: "", blankrows: true });
                                 var aH = a.length ? a[0].map(APIMappingIO._key) : [];
-                                if (aH.indexOf("technicalfieldname") >= 0 && aH.indexOf("segment") >= 0) { aoa = a; }
+                                if (aH.indexOf("technicalfieldname") >= 0 && (aH.indexOf("apisegment") >= 0 || aH.indexOf("segment") >= 0)) { aoa = a; }
                             }
-                            if (!aoa) { throw new Error("No sheet with \"Technical Field Name\" and \"Segment\" columns found. Use the file from Download API Field List."); }
+                            if (!aoa) { throw new Error("No sheet with \"Technical Field Name\" and \"API Segment\" columns found. Use the file from Download API Field List."); }
                             resolve(APIMappingIO._rows(aoa));
                         } catch (ex) { reject(ex); }
                     };
@@ -97,9 +97,9 @@ sap.ui.define([
             var col = { ent: -1, name: -1, seg: -1, prop: -1 };
             aoa[0].forEach(function (h, i) {
                 var s = APIMappingIO._key(h);
-                if (s === "apientity") { col.ent = i; }
+                if (s === "apiname" || s === "apientity") { col.ent = i; }
                 else if (s === "technicalfieldname") { col.name = i; }
-                else if (s === "segment") { col.seg = i; }
+                else if (s === "apisegment" || s === "segment") { col.seg = i; }
                 else if (s === "apiproperty") { col.prop = i; }
             });
             if (col.prop < 0) { throw new Error("Column \"API Property\" missing in the file. Use the file from Download API Field List."); }

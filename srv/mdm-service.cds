@@ -444,8 +444,8 @@ service MDMPortalService {
     };
 
     // API Mappings upload. The file is the complete list: it replaces every
-    // saved mapping. Key: API Entity + Segment + API Property, one row per API
-    // property; a row updates the saved mapping of its property or creates one.
+    // saved mapping. Key: API Name + API Segment + API Property, API
+    // Name is saved as uploaded; a row updates the saved mapping with its key or creates one.
     // Rows without a Technical Field Name are saved with an empty field name
     // (not mapped yet). A field name that is filled must be a field of Maintain
     // Fields. Rows with an error are not saved and come back in errors, the others

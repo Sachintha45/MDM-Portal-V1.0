@@ -495,8 +495,15 @@ function buildBusinessPartnerPayload(oInput) {
         }
 
         if (!mBuckets[sBucketKey]) {
-            mBuckets[sBucketKey] = { segment: sSegment, role_id: sRoleId, instance_no: iInstance, props: {}, labels: [] };
+            mBuckets[sBucketKey] = { segment: sSegment, role_id: sRoleId, instance_no: iInstance, props: {}, labels: [], from: {} };
         }
+        // two fields mapped to the same place (API Mappings that differ only in API Name)
+        const oBucket = mBuckets[sBucketKey];
+        const sOther = oBucket.from[aTarget[1]];
+        if (sOther && sOther !== sLabel && oBucket.props[aTarget[1]] !== vValue) {
+            aWarnings.push(`Fields ${sOther} and ${sLabel} are both mapped to ${sSegment} / ${aTarget[1]} — only the value of ${sLabel} was sent.`);
+        }
+        oBucket.from[aTarget[1]] = sLabel;
         mBuckets[sBucketKey].props[aTarget[1]] = vValue;
         mBuckets[sBucketKey].labels.push(sLabel);
     });
@@ -795,6 +802,51 @@ async function sendToS4(s4, oRequest) {
     }
 }
 
+// Which API mapping every filled field of a CR uses (Screen Setup > API Mappings),
+// resolved with the same rules as the posting. Written when a request is saved
+// (logRequestMappings) and again when it is posted; search the server log for
+// "[api-mapping] CR <id>". Field values are left out on purpose (bank / tax data).
+// oData: the result of loadCrData; sCategory: S/4 BP category code.
+function logFieldMappings(oData, sWhen, sCategory) {
+    try {
+        const mMapped = new Map();     // log line → number of values
+        const mUnmapped = new Map();
+        const count = (m, s) => m.set(s, (m.get(s) || 0) + 1);
+        oData.fieldValues.forEach((oFv) => {
+            const sValue = oFv.new_value === null || oFv.new_value === undefined ? '' : String(oFv.new_value).trim();
+            if (!sValue) { return; }
+            const sFieldId = oFv.field_field_id;
+            const oMeta = oFv.column_name ? oData.gridMeta[`${sFieldId}::${oFv.column_name}`] : oData.fieldMeta[sFieldId];
+            const sName = s4FieldName(sFieldId, oData.fieldMeta);
+            const sLabel = `${sFieldId} ${oFv.column_name ? `${sName}/${oFv.column_name}` : sName}`;
+            let aTarget = resolveTarget(oMeta, oFv, sCategory, oData.apiMappings);
+            if (!aTarget) { count(mUnmapped, sLabel); return; }
+            if (aTarget[0] === 'partnerLink') {
+                aTarget = partnerLinkTarget(sideOfRole(oFv.role_id || '', oData.roleMeta, oData.accountGroup));
+            }
+            const bBadDate = aTarget[2] === 'date' && !toV2Date(sValue);
+            count(mMapped, `${sLabel} → ${aTarget[0]} / ${aTarget[1]}` + (bBadDate ? '  (INVALID DATE, not sent)' : ''));
+        });
+        const lines = (m, sMark) => Array.from(m, ([s, n]) => `\n  ${sMark} ${s}${n > 1 ? `  (${n} values)` : ''}`).join('');
+        console.log(`[api-mapping] CR ${oData.cr.cr_id} — ${sWhen}: ${oData.apiMappings.size} saved mapping(s) with a field, ` +
+            `${mMapped.size} field(s) of the request mapped, ${mUnmapped.size} not mapped` +
+            lines(mMapped, 'OK        ') + lines(mUnmapped, 'NOT MAPPED'));
+    } catch (e) {
+        console.warn('[api-mapping] The mapping check could not be logged:', e.message);   // never stops a request
+    }
+}
+
+// The same log for a request that was just saved (SaveBPChangeRequest).
+async function logRequestMappings(sCrId, sWhen) {
+    try {
+        const cr = await SELECT.one.from('mdm.portal.CRHeader').where({ cr_id: sCrId });
+        if (!cr) { return; }
+        logFieldMappings(await loadCrData(cr), sWhen, BP_CATEGORY[String(cr.bp_category_category_id || '').toUpperCase()]);
+    } catch (e) {
+        console.warn(`[api-mapping] CR ${sCrId} — the mapping check could not be logged:`, e.message);
+    }
+}
+
 // What a CR posts, before anything is sent: one summary line (the fields that
 // most often make S/4 reject a BP) and the complete payload as JSON.
 // Logged at info level, so it is in the live app log without DEBUG
@@ -1006,7 +1058,9 @@ async function patchChanges(oRunner, sStep, oWant, oHave, sFallbackPath) {
  * @returns {Promise<{bpNumber: string, warnings: string[], changes: string[]}>}
  */
 async function createBusinessPartner(cr) {
-    const { payload, warnings } = buildBusinessPartnerPayload(await loadCrData(cr));
+    const oData = await loadCrData(cr);
+    logFieldMappings(oData, 'posting to S/4HANA (create)', BP_CATEGORY[String(cr.bp_category_category_id || '').toUpperCase()]);
+    const { payload, warnings } = buildBusinessPartnerPayload(oData);
     dropUnsupportedNavs(payload, warnings);
 
     if (warnings.length) {
@@ -1095,7 +1149,9 @@ async function updateBusinessPartner(cr) {
     const s4 = await connectS4();
     let oBp = await readBusinessPartner(sBp, BP_EXPAND_FULL);
 
-    const { payload, warnings } = buildBusinessPartnerPayload(Object.assign(await loadCrData(cr), {
+    const oData = await loadCrData(cr);
+    logFieldMappings(oData, `posting to S/4HANA (update BP ${sBp})`, oBp.BusinessPartnerCategory);
+    const { payload, warnings } = buildBusinessPartnerPayload(Object.assign(oData, {
         mode: 'update',
         categoryCode: oBp.BusinessPartnerCategory
     }));
@@ -1733,5 +1789,6 @@ module.exports = {
     buildBusinessPartnerPayload,
     extractS4Error,
     indexApiMappings,
+    logRequestMappings,
     resolveTarget
  };

@@ -21,7 +21,7 @@ sap.ui.define([
         ValueTables:       { table: "valueTable",      fields: { filterActive: "is_active" } },
         BPRoles:           { table: "roleTable",       fields: { filterMDT: "account_scope", filterStatus: "active" } },
         BPCategories:      { table: "catTable",        fields: { filterCategory: "category_id", filterStatus: "active" } },
-        AccountGroups:     { table: "agTable",         fields: { filterStatus: "active" } },
+        AccountGroups:     { table: "agTable",         fields: { filterType: "type", filterStatus: "active" } },
         ReleaseCodes:      { table: "codesTable",      fields: { filterAppliesTo: "master_data_type_master_data_type_id", filterStatus: "active" } },
         ReleaseCriteria:   { table: "criteriaTable",   fields: { filterAppliesTo: "master_data_type_master_data_type_id", filterStatus: "active" } },
         ReleaseStrategies: { table: "strategiesTable", fields: { filterAppliesTo: "master_data_type_master_data_type_id", filterStatus: "active" } },

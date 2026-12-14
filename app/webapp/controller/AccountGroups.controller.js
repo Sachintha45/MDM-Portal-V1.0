@@ -22,8 +22,7 @@ sap.ui.define([
             var oUiModel = new JSONModel({
                 customerCount: 0,
                 vendorCount  : 0,
-                fieldCounts  : {},
-                currentType  : "CUSTOMER"
+                fieldCounts  : {}
             });
             this.getView().setModel(oUiModel, "ui");
 
@@ -89,19 +88,10 @@ sap.ui.define([
             var oHeaderCtx = oBinding.getHeaderContext && oBinding.getHeaderContext();
             if (oHeaderCtx) {
                 oHeaderCtx.requestProperty("$count").then(function (iTotal) {
-                    var sType = this.getView().getModel("ui").getProperty("/currentType");
-                    var sLabel = (sType === "VENDOR" ? "Vendor" : "Customer");
-                    this.byId("tableTitle").setText(sLabel + " Account Groups (" + (iTotal || 0) + ")");
+                    this.byId("tableTitle").setText("Account Groups (" + (iTotal || 0) + ")");
                 }.bind(this));
             }
             this._loadCounts();
-        },
-
-        // ── Segmented Customer/Vendor toggle ─────────────────────────
-        onTypeSegmentChange: function (oEvent) {
-            var sKey = oEvent.getParameter("item").getKey();
-            this.getView().getModel("ui").setProperty("/currentType", sKey);
-            this._applyFilters();
         },
 
         // ── Formatters ───────────────────────────────────────────────
@@ -143,14 +133,16 @@ sap.ui.define([
         _applyFilters: function () {
             var sSearch = this.byId("filterSearch").getValue();
             var sStatus = this.byId("filterStatus").getSelectedKey();
-            var sType   = this.getView().getModel("ui").getProperty("/currentType");
+            var sType   = this.byId("filterType").getSelectedKey();
 
-            var aFilters = [new Filter("type", FilterOperator.EQ, sType)];
+            var aFilters = [];
+            if (sType) { aFilters.push(new Filter("type", FilterOperator.EQ, sType)); }
             if (sSearch) {
                 aFilters.push(new Filter({
                     filters: [
                         new Filter({ path: "account_group_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "bp_account_group", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ],
                     and: false
@@ -162,7 +154,7 @@ sap.ui.define([
 
             var oBinding = this.byId("agTable").getBinding("items");
             if (!oBinding) { return; }
-            oBinding.filter([new Filter({ filters: aFilters, and: true })]);
+            oBinding.filter(aFilters.length ? [new Filter({ filters: aFilters, and: true })] : []);
             oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
         },
 
@@ -173,6 +165,7 @@ sap.ui.define([
 
         _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
+            this.byId("filterType").setSelectedKey("");
             this.byId("filterStatus").setSelectedKey("");
         },
 
@@ -301,8 +294,9 @@ sap.ui.define([
                     return {
                         "Account Group ID": oCtx.getProperty("account_group_id"),
                         "Technical Name": oCtx.getProperty("technical_name"),
+                        "BP Account Group": oCtx.getProperty("bp_account_group") || "",
                         "Description"   : oCtx.getProperty("description"),
-                        "Type"          : oCtx.getProperty("type"),
+                        "BP Type"       : oCtx.getProperty("type"),
                         "Internal / External": this.formatNumbering(oCtx.getProperty("assignment_mode")),
                         "Active"        : oCtx.getProperty("active") ? "Yes" : "No"
                     };
