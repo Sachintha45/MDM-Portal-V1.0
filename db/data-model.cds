@@ -320,6 +320,17 @@ entity BPRole : managed {
         fields              : Composition of many BPRoleField on fields.role = $self;
         prereq_fields       : Composition of many BPRolePrereqField on prereq_fields.role = $self;
         dependencies        : Composition of many BPRoleDependency on dependencies.role = $self;
+        sections            : Composition of many BPRoleSection on sections.role = $self;
+}
+
+// Order of the sections (groups) on the role's Create BP screen, set by dragging the
+// group headers in the Field Assignment tab. section_id = FieldGroup the fields are
+// assigned to (the sub group, or the main group itself for fields without one).
+// No rows = the order follows FieldGroup.sequence.
+entity BPRoleSection : managed {
+    key role        : Association to BPRole not null;
+    key section_id  : String(100) not null;
+        sequence    : Integer     not null;
 }
 
 // S/4HANA API field mapping (Screen Setup > API Mappings): which API property a

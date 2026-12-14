@@ -389,8 +389,11 @@ service MDMPortalService {
     // Field Assignment tab of a BP role, Save: the screen layout and field status
     // of the changed fields of one role, checked together with the role's other
     // fields (same rules as the upload). With any error nothing is saved.
+    // section_order: all section (group) ids of the role in their new order; left
+    // out or empty = the stored order is kept.
     action SaveRoleFieldLayout(
         role_id : String(10),
+        section_order : array of String(100),
         rows    : array of {
             field_id      : String(40);
             field_status  : String(10);
@@ -475,6 +478,7 @@ service MDMPortalService {
     entity BPCategoryFields as projection on portal.BPCategoryField;
     entity BPRoles as projection on portal.BPRole;
     entity BPRoleFields as projection on portal.BPRoleField;
+    entity BPRoleSections as projection on portal.BPRoleSection;
     entity BPRolePrereqFields as projection on portal.BPRolePrereqField;
     entity BPRoleDependencies as projection on portal.BPRoleDependency;
 

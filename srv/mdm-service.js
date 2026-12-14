@@ -2942,8 +2942,14 @@ class MDMPortalService extends cds.ApplicationService {
             bChanged = true;
         }
 
+        if (!(await has('table', 'mdm_portal_BPRoleSection'))) {
+            await cds.run(ddlFor('CREATE TABLE mdm_portal_BPRoleSection'));
+            bChanged = true;
+        }
+
         // service views list their columns explicitly: rebuild them so the new columns show up
-        for (const sView of ['MDMPortalService_FieldMasters', 'MDMPortalService_SapChecks', 'MDMPortalService_SapCheckResults']) {
+        for (const sView of ['MDMPortalService_FieldMasters', 'MDMPortalService_SapChecks', 'MDMPortalService_SapCheckResults',
+            'MDMPortalService_BPRoleSections']) {
             const bExists = await has('view', sView);
             if (bExists && !bChanged) { continue; }
             if (!bExists && !(await has('view', 'MDMPortalService_FieldMasters'))) { continue; }  // no service views in this db
@@ -2952,7 +2958,7 @@ class MDMPortalService extends cds.ApplicationService {
             if (bExists) { await cds.run(`DROP VIEW ${sView}`); }
             await cds.run(sDdl);
         }
-        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / long_description / SAP check columns, SapCheck (slots), SapCheckResult'); }
+        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / long_description / SAP check columns, SapCheck (slots), SapCheckResult, BPRoleSection'); }
     }
 }
 

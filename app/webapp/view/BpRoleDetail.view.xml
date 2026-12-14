@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:core="sap.ui.core"
     xmlns:l="sap.ui.layout"
+    xmlns:dnd="sap.ui.core.dnd"
     controllerName="mdm.portal.controller.BpRoleDetail"
     displayBlock="true">
 
@@ -113,7 +114,13 @@
                                 <Title text="Field Assignment" level="H4"/>
                                 <Text text="{view>/fieldCount} fields · grouped by Main / Sub Group"
                                       class="sapUiSmallMarginBegin mdmSubtitleText"/>
+                                <Text text="Drag a group header up or down to change the order on Create BP"
+                                      visible="{= ${view>/editMode} &amp;&amp; ${view>/fieldCount} !== '0' }"
+                                      class="sapUiSmallMarginBegin mdmSubtitleText"/>
                                 <ToolbarSpacer/>
+                                <ToggleButton text="Groups Only" icon="sap-icon://collapse-all" pressed="{view>/groupsOnly}"
+                                        tooltip="Show all groups without their fields, to drag them into order"
+                                        press=".onGroupsOnly" visible="{= ${view>/editMode} &amp;&amp; ${view>/fieldCount} !== '0' }"/>
                                 <Button text="Assign Fields" icon="sap-icon://add" type="Emphasized"
                                         press=".onAssignFields" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
@@ -122,14 +129,19 @@
                                    fixedLayout="true"
                                    alternateRowColors="false"
                                    showSeparators="Inner"
-                                   groupHeaderFactory=".createFieldGroupHeader"
                                    items="{
                                        path: 'assigned>/items',
+                                       groupHeaderFactory: '.createFieldGroupHeader',
                                        sorter: [
                                            { path: 'group_key', group: true, descending: false },
                                            { path: 'sequence',  descending: false }
                                        ]
                                    }">
+                                <dragDropConfig>
+                                    <dnd:DragDropInfo sourceAggregation="items" targetAggregation="items"
+                                                      dropPosition="Between" enabled="{view>/editMode}"
+                                                      dragStart=".onSectionDragStart" drop=".onSectionDrop"/>
+                                </dragDropConfig>
                                 <columns>
                                     <!-- Main ▸ Sub Group is shown once in each group header row, not on every field row.
                                          Line … Description: the field's place on this role's BP screen, within its section -->

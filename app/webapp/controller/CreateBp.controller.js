@@ -31,12 +31,13 @@ sap.ui.define([
     "sap/m/Dialog",
     "sap/ui/core/ListItem",
     "sap/ui/layout/GridData",
-    "sap/ui/layout/Grid"
+    "sap/ui/layout/Grid",
+    "mdm/portal/util/SectionOrder"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
     MessageToast, MessageBox, IconTabFilter, IconTabBar, Input, ComboBox, CheckBox, DatePicker,
     Label, Panel, VBox, HBox, Text, Table, Column, ColumnListItem, Button, SegmentedButton, SegmentedButtonItem,
-    FileUploader, Item, CoreIcon, SimpleForm, Fragment, Dialog, ListItem, GridData, Grid
+    FileUploader, Item, CoreIcon, SimpleForm, Fragment, Dialog, ListItem, GridData, Grid, SectionOrder
 ) {
     "use strict";
 
@@ -1268,8 +1269,17 @@ sap.ui.define([
                 }).requestContexts(0, Infinity).catch(function () { return []; }),
                 oModel.bindList("/AccountGroupFields", null, null, null, {
                     $select: "account_group_account_group_id,field_field_id,field_status"
+                }).requestContexts(0, Infinity).catch(function () { return []; }),
+                // Order of the sections set on the role (BP Roles > Field Assignment)
+                oModel.bindList("/BPRoleSections", null, [new Sorter("sequence")], [oFilter], {
+                    $select: "role_role_id,section_id,sequence"
                 }).requestContexts(0, Infinity).catch(function () { return []; })
             ]).then(function (aResults) {
+                this._mRoleSectionOrder = {};
+                (aResults[6] || []).forEach(function (o) {
+                    var sR = o.getProperty("role_role_id");
+                    (this._mRoleSectionOrder[sR] = this._mRoleSectionOrder[sR] || []).push(o.getProperty("section_id"));
+                }.bind(this));
                 this._mCatStatus = {};
                 (aResults[4] || []).forEach(function (o) {
                     var sCat = o.getProperty("category_category_id");
@@ -1614,12 +1624,16 @@ sap.ui.define([
             mAllValues[sActive] = mRoleValues;
             oFormModel.setProperty("/values", mAllValues);
 
-            // 4) Order main groups by their configured sequence.
-            var aMainIds = Object.keys(mMain).sort(function (a, b) {
-                var sa = (this._mGroups[a] && this._mGroups[a].sequence) || 0;
-                var sb = (this._mGroups[b] && this._mGroups[b].sequence) || 0;
-                return sa - sb;
-            }.bind(this));
+            // 4) Main groups (tabs) and their sub groups in the order set on the role
+            //    (BP Roles > Field Assignment), else by the groups' configured sequence.
+            var mGroupSeq = {}, mSecIdx = {}, aMainIds = [];
+            Object.keys(this._mGroups).forEach(function (k) { mGroupSeq[k] = this._mGroups[k].sequence; }.bind(this));
+            SectionOrder.sort(aCtx.map(function (f) {
+                return { section: f.subGroup || f.mainGroup, main: f.mainGroup, sequence: f.sequence };
+            }), (this._mRoleSectionOrder || {})[sActive], mGroupSeq).forEach(function (s, i) {
+                mSecIdx[s.id] = i;
+                if (mMain[s.main] && aMainIds.indexOf(s.main) === -1) { aMainIds.push(s.main); }
+            });
 
             var iTotal = 0;
             this._aMainTabItems = [];     // reset for this render pass
@@ -1686,6 +1700,7 @@ sap.ui.define([
                     }
                     aBuckets[mBucketIdx[sKey]].fields.push(f);
                 });
+                aBuckets.sort(function (a, b) { return mSecIdx[a.key] - mSecIdx[b.key]; });
 
                 var oTabContent = new VBox();
                 aBuckets.forEach(function (oBucket, iIdx) {

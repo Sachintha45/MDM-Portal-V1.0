@@ -1315,3 +1315,8 @@ html body .mdmGridFieldBody { padding-left: 0.5rem; box-sizing: border-box; }
     html body .mdmLayoutField.mdmLayoutDesc { left: calc(-1cm - 0.625rem); }
 }
 html body .sapMText.mdmLayoutDesc { font-size: 1rem !important; }
+
+/* BP Role > Field Assignment, Edit mode: the group headers can be dragged */
+html body .mdmSectionDrag .sapMGHLI { cursor: grab; }
+html body .mdmSectionDrag .sapMGHLI:active { cursor: grabbing; }
+html body .mdmSectionDrag .sapMGHLITitle::before { content: "\2195"; margin-right: 0.5rem; font-weight: 400; opacity: 0.7; }

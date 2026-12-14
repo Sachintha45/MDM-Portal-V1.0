@@ -122,7 +122,8 @@ async function saveRoleFieldLayout(srv, req) {
     const sRole = text(req.data.role_id);
     const rows = req.data.rows || [];
     if (!sRole) { return req.reject(400, 'BP Role ID is required.'); }
-    if (!rows.length) { return { success: true, message: 'Nothing to save.', updated: 0, errors: [] }; }
+    const aOrder = [...new Set((req.data.section_order || []).map(text).filter(Boolean))];
+    if (!rows.length && !aOrder.length) { return { success: true, message: 'Nothing to save.', updated: 0, errors: [] }; }
 
     const aLinks = await SELECT.from('mdm.portal.BPRoleField')
         .columns('field_field_id', 'field_status', 'sequence', ...LAYOUT_COLS).where({ role_role_id: sRole });
@@ -168,7 +169,27 @@ async function saveRoleFieldLayout(srv, req) {
         await srv.run(UPDATE(BPRoleFields, { role_role_id: sRole, field_field_id: sField }).with(set));
         updated++;
     }
+    if (aOrder.length) { await saveSectionOrder(srv, req, sRole, aOrder); }
     return { success: true, message: `${updated} field(s) saved.`, updated, errors: [] };
+}
+
+// stores the order of the role's sections (BPRoleSection) and logs the change
+async function saveSectionOrder(srv, req, sRole, aOrder) {
+    if (!(await SELECT.one.from('mdm.portal.BPRole').columns('role_id').where({ role_id: sRole }))) {
+        return req.reject(404, `BP Role ${sRole} does not exist.`);
+    }
+    const aGroups = await SELECT.from('mdm.portal.FieldGroup').columns('group_id', 'description')
+        .where({ group_id: { in: aOrder } });
+    const mGroup = new Map(aGroups.map((g) => [g.group_id, g.description || g.group_id]));
+    const aNew = aOrder.filter((s) => mGroup.has(s));
+    const aOld = (await SELECT.from('mdm.portal.BPRoleSection').columns('section_id', 'sequence')
+        .where({ role_role_id: sRole }).orderBy('sequence')).map((o) => o.section_id);
+    if (!aNew.length || aNew.join('|') === aOld.join('|')) { return; }
+    const { BPRoleSections } = srv.entities;
+    await DELETE.from(BPRoleSections).where({ role_role_id: sRole });
+    await INSERT.into(BPRoleSections).entries(aNew.map((s, i) => ({ role_role_id: sRole, section_id: s, sequence: i + 1 })));
+    const names = (a) => ({ section_order: a.map((s) => mGroup.get(s) || s).join(', ') });
+    await srv.createAuditLog('BPRole', sRole, 'UPDATE', req.user && req.user.id, aOld.length ? names(aOld) : null, names(aNew));
 }
 
 module.exports = { text, posInt, yesNo, parseLayout, layoutOf, checkRoleLayout, seqOfLayout, layoutCols,
