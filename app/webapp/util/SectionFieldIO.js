@@ -102,7 +102,8 @@ sap.ui.define([
             (aNotes || [
                 "Upload: Master Data Type (" + o.mdts.map(function (m) { return m.description; }).join(", ") +
                     "), Parent Section = a Main section, Sub Section (optional) = a Sub section of that Parent Section.",
-                "Sections can be given by their description or their Section ID (use the ID when a description is used twice)."
+                "Sections can be given by their description or their Section ID (use the ID when a description is used twice).",
+                "Same field in several sections: repeat the Field Name on one row per section. The further sections get a copy of the field, with its own Field ID and its own value."
             ]).forEach(function (s) { aoa.push([s]); });
             var ws = X.utils.aoa_to_sheet(aoa);
             ws["!cols"] = [{ wch: 12 }, { wch: 34 }, { wch: 18 }, { wch: 12 }, { wch: 34 }];
@@ -137,7 +138,8 @@ sap.ui.define([
                         " (required for a new section; the Master Data Type of an existing section is not changed).",
                     "Label: the section's label (required for a new section; unique among the sections at the same level).",
                     "Parent Section: empty = a parent section. Otherwise an existing Section ID, the label of a parent section, or a key / label from the file.",
-                    "Field ID (optional): the field is put into the section. To put several fields into one section, repeat the section on more rows."
+                    "Field ID (optional): the field is put into the section. To put several fields into one section, repeat the section on more rows. " +
+                        "The same Field ID under several sections: the further sections get a copy of the field, with its own Field ID and its own value."
                 ]), "Existing Sections");
                 X.writeFile(wb, "Sections_Upload_Template.xlsx");
             });

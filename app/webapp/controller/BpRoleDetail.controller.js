@@ -17,7 +17,7 @@ sap.ui.define([
     "use strict";
 
     // the screen layout of a role field (BPRoleField), edited in the Field Assignment tab
-    var LAYOUT_COLS = ["line_number", "line_position", "line_label", "max_length", "desc_display"];
+    var LAYOUT_COLS = ["line_number", "line_position", "line_label", "desc_display"];
     var toInt = function (v) {
         var s = String(v === null || v === undefined ? "" : v).trim();
         return /^\d+$/.test(s) && parseInt(s, 10) > 0 ? parseInt(s, 10) : null;
@@ -423,8 +423,9 @@ sap.ui.define([
         },
 
         // ── Field Assignment tab — screen layout ─────────────────────
-        // Line Number, Position, Line Label, Max Length and Description Position of each
-        // field are edited in the table (Edit mode) and saved with the role (onSave).
+        // Line Number, Position, Line Label and Description Position of each field are
+        // edited in the table (Edit mode) and saved with the role (onSave). Max Length
+        // is the field's own (Maintain Fields), shown for reference.
 
         // adds the layout values of the stored row oStored to an "assigned" item
         _withLayout: function (oItem, oStored, iLength, sSearchHelp) {
@@ -459,7 +460,6 @@ sap.ui.define([
                 line_number  : iLine,
                 line_position: iLine ? toInt(o.line_position) : null,
                 line_label   : String(o.line_label || "").trim() || null,
-                max_length   : toInt(o.max_length),
                 desc_display : o.desc_display === "BESIDE" ? "BESIDE" : "NONE"
             };
         },
@@ -479,7 +479,7 @@ sap.ui.define([
             if (!aDirty.length) { return Promise.resolve(true); }
             var aBad = [];
             aDirty.forEach(function (o) {
-                ["line_number", "line_position", "max_length"].forEach(function (k) {
+                ["line_number", "line_position"].forEach(function (k) {
                     var s = String(o[k] === null || o[k] === undefined ? "" : o[k]).trim();
                     if (s && !toInt(s)) { aBad.push((o.technical_name || o.field_id) + ": " + s + " is not a whole number greater than 0."); }
                 });
@@ -495,7 +495,7 @@ sap.ui.define([
                 var str = function (v) { return v === null || v === undefined ? "" : String(v); };
                 return { field_id: o.field_id, field_status: o.field_status || "",
                          line_number: str(L.line_number), line_position: str(L.line_position), line_label: L.line_label || "",
-                         max_length: str(L.max_length), desc_display: L.desc_display };
+                         desc_display: L.desc_display };
             }.bind(this)));
             return oOp.execute("$direct").then(function () {
                 var oRes = oOp.getBoundContext().getObject();

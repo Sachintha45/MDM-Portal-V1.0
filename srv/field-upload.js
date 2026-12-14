@@ -2,9 +2,13 @@
 /**
  * Maintain Fields — Excel upload (UploadFieldMasters).
  *
- * Sheet columns: Technical name | Label | Display type | Data type | Max length | Min length | Search Help
- *                | Search Help Description
+ * Sheet columns: Technical Name | Label | Description | Display Type | Data Type | Max Length | Min Length
+ *                | Backend table ID
+ * Older files may also have Search Help and Search Help Description.
  *
+ *  - Description (optional): the field's long text (long_description). Empty → saved text is kept.
+ *  - Backend table ID (optional): the SAP table of the field, e.g. BUT000 (source_table).
+ *    Empty → the saved table is kept: the S/4 mapping and the value lookups read it.
  *  - Search Help Description (optional column): the description of an existing search help,
  *    mapped to its ID (case and extra spaces ignored). Either column may be used; when both
  *    are filled they must name the same search help. A description shared by several
@@ -64,8 +68,13 @@ module.exports = (srv) => {
 
         const aExisting = await SELECT.from(FM).columns('field_id', 'technical_name', 'description', 'display_type',
             'data_type', 'length', 'min_length', 'active', 'master_data_type_master_data_type_id',
-            'grid', 'search_help_search_help_id', 'sap_validation', 'sap_check_id');
-        const mExisting = new Map(aExisting.map(f => [text(f.technical_name).toUpperCase(), f]));
+            'long_description', 'source_table', 'grid', 'search_help_search_help_id', 'sap_validation', 'sap_check_id');
+        // a technical name can be used in several sections (one field each): the Field ID tells which
+        const mExisting = new Map();
+        aExisting.forEach(f => {
+            const k = text(f.technical_name).toUpperCase();
+            mExisting.set(k, (mExisting.get(k) || []).concat(f));
+        });
         const bTrue = v => v === true || v === 1 || v === 'true';
         const same = (vCur, vNew) => typeof vNew === 'boolean'
             ? bTrue(vCur) === vNew
@@ -79,19 +88,32 @@ module.exports = (srv) => {
             const iRow = i + 1;
             const aErr = [];
             const sTech = text(r.technical_name).toUpperCase();
+            const aSame = (sTech && mExisting.get(sTech)) || [];
+            const sId = text(r.field_id).toUpperCase();
+            const oCur = aSame.length > 1 ? aSame.find(f => f.field_id.toUpperCase() === sId) : aSame[0];
+            const sKey = aSame.length > 1 && oCur ? oCur.field_id : sTech;
             const sDesc = text(r.description);
             const sDisp = text(r.display_type);
             const sType = text(r.data_type);
             const sMax = text(r.length);
             const sMin = text(r.min_length);
+            const sLong = text(r.long_description);
+            const sTable = text(r.source_table).toUpperCase();
 
             if (!sTech) { aErr.push('Technical name is required.'); }
             else if (sTech.length > 40) { aErr.push(`Technical name "${sTech}" is longer than 40 characters.`); }
-            else if (mSeen.has(sTech)) { aErr.push(`Technical name "${sTech}" is also in row ${mSeen.get(sTech)} of the file.`); }
-            if (sTech) { mSeen.set(sTech, mSeen.get(sTech) || iRow); }
+            else if (aSame.length > 1 && !oCur) {
+                aErr.push(`Technical name "${sTech}" is used in ${aSame.length} sections (Field IDs ${aSame.map(f => f.field_id).join(', ')}): ` +
+                    'add a "Field ID" column with the field to change (Download Data has it).');
+            }
+            else if (mSeen.has(sKey)) { aErr.push(`Technical name "${sTech}" is also in row ${mSeen.get(sKey)} of the file.`); }
+            if (sKey) { mSeen.set(sKey, mSeen.get(sKey) || iRow); }
 
             if (!sDesc) { aErr.push('Label is required.'); }
             else if (sDesc.length > 100) { aErr.push('Label is longer than 100 characters.'); }
+
+            if (sLong.length > 255) { aErr.push('Description is longer than 255 characters.'); }
+            if (sTable.length > 40) { aErr.push('Backend table ID is longer than 40 characters.'); }
 
             const sDispCode = mDisplay[norm(sDisp)];
             if (!sDisp) { aErr.push('Display type is required.'); }
@@ -116,7 +138,6 @@ module.exports = (srv) => {
 
             // Search Help: given by its ID and/or its description.
             // undefined = neither column in the file (leave as it is), null = none, else the ID
-            const oCur = sTech ? mExisting.get(sTech) : undefined;
             let sShId;
             const bShIdCol = r.search_help !== null && r.search_help !== undefined;
             const bShDescCol = r.search_help_desc !== null && r.search_help_desc !== undefined;
@@ -173,7 +194,13 @@ module.exports = (srv) => {
                     sap_validation: false, sap_check_id: null });
             } else if (sShId === null) {
                 oVals.search_help_search_help_id = null;
+            } else if (oCur && oCur.display_type === 'SEARCH_HELP' && sDispCode === 'INPUT') {
+                // no Search Help column in the file: such a field is an Input field with
+                // "Search Help" ticked (the download lists it as INPUT), so it stays one
+                oVals.display_type = 'SEARCH_HELP';
             }
+            if (sLong) { oVals.long_description = sLong; }
+            if (sTable) { oVals.source_table = sTable; }
             if (!oCur) {
                 plan.push({ row: iRow, tech: sTech, op: 'create', data: Object.assign({
                     technical_name: sTech,
@@ -223,10 +250,10 @@ module.exports = (srv) => {
         }
 
         if (bFull) {
-            const mInFile = new Set(plan.map(p => p.tech));
+            const mInFile = new Set(plan.map(p => p.id).filter(Boolean));
             const aGone = aExisting.filter(f => f.active !== false
                 && f.master_data_type_master_data_type_id === oMdt.master_data_type_id
-                && !mInFile.has(text(f.technical_name).toUpperCase()));
+                && !mInFile.has(f.field_id));
             for (const f of aGone) {
                 await srv.run(UPDATE(FieldMasters, f.field_id).with({ active: false }));
                 deactivated++;

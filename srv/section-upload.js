@@ -9,8 +9,9 @@
  *  - Sub Section (optional): a sub section of that Parent Section, by description
  *    or Section ID. Empty = the field sits directly in the Parent Section (a sub
  *    section it had before is cleared).
- *  - Field Name: the field's Technical Name. A field may only appear once in a
- *    file (or several times with the same placement).
+ *  - Field Name: the field's Technical Name. Given in several rows with different
+ *    sections, the field is put into each of them: the further sections get a copy of
+ *    it (same technical name, own Field ID — see field-sections.js).
  *
  * UploadRoleFields (BP Roles page) — see uploadRoleFields below.
  *
@@ -19,6 +20,7 @@
  * saved. Changes go through the service, so the checks and the field's Change
  * History work as for a change made on screen.
  */
+const { copyField, moveField, placeOf } = require('./field-sections');
 const norm = (s) => String(s === null || s === undefined ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 const text = (s) => String(s === null || s === undefined ? '' : s).trim();
 // Customer / Vendor sections and fields are Business Partner ones
@@ -98,14 +100,7 @@ const loadContext = async () => {
         return err.count() > iBefore ? null : { main: oParent.group_id, sub: oSub ? oSub.group_id : null };
     };
 
-    const field = (sField, err) => {
-        const aF = mByTech.get(sField) || [];
-        if (!aF.length) { err(`Field "${sField}" does not exist (Field Name = the field's Technical Name).`); return null; }
-        if (aF.length > 1) { err(`Field "${sField}" exists more than once (${aF.map(f => f.field_id).join(', ')}).`); return null; }
-        return aF[0];
-    };
-
-    return { placement, field };
+    return { placement, fields: (sField) => mByTech.get(sField) || [] };
 };
 
 // error collector for one row
@@ -115,40 +110,46 @@ const rowErrors = (errors, iRow) => {
     return err;
 };
 
-// one placement per field in a file: records it in mPlan, or reports a conflict
-const planPlacement = (mPlan, oField, oPlace, iRow, sField, err) => {
-    const oPrev = mPlan.get(oField.field_id);
-    if (!oPrev) { mPlan.set(oField.field_id, { row: iRow, main: oPlace.main, sub: oPlace.sub, field: oField }); return; }
-    if (oPrev.main !== oPlace.main || oPrev.sub !== oPlace.sub) {
-        err(`Field ${sField} is also in row ${oPrev.row} with a different section ` +
-            `(${oPrev.main}${oPrev.sub ? ' / ' + oPrev.sub : ''}).`);
-    }
-};
-
 const rejected = (errors, extra) => Object.assign({
     success: false, errors,
     message: `Nothing was saved: ${new Set(errors.map(e => e.row)).size} row(s) of the file have errors. ` +
         'Correct them and upload the file again.'
 }, extra);
 
-// save the section placements of mPlan → { updated, unchanged } (throws with the row on failure)
-const savePlacements = async (srv, mPlan) => {
-    const { FieldMasters } = srv.entities;
-    let updated = 0, unchanged = 0;
-    for (const p of mPlan.values()) {
-        const f = p.field;
-        if ((f.main_group_group_id || null) === p.main && (f.sub_group_group_id || null) === p.sub) { unchanged++; continue; }
+// does the field sit in the section of the place { main, sub }?
+const isAt = (f, p) => placeOf(f) === (p.sub || p.main);
+
+/*
+ * Puts one SAP field into the sections aPlaces [{ main, sub, row }].
+ *   aSame: all fields with its technical name; aMove: those of them that may move;
+ *   oFrom: the field a copy is made from.
+ * A section that already has the field is left alone, the others get a field of aMove,
+ * then copies. → { moved, copied, unchanged } (throws with the row on failure)
+ */
+const savePlaces = async (srv, aSame, aMove, oFrom, aPlaces) => {
+    const n = { moved: 0, copied: 0, unchanged: 0 };
+    const aFree = aMove.slice();
+    for (const p of aPlaces) {
+        const oHere = aSame.find(f => isAt(f, p));
         try {
-            await srv.run(UPDATE(FieldMasters, f.field_id).with({ main_group_group_id: p.main, sub_group_group_id: p.sub }));
+            if (oHere && (oHere.main_group_group_id || null) === p.main) { n.unchanged++; continue; }
+            const f = oHere || aFree.shift();       // oHere: only its main section is out of date
+            if (f) {
+                await moveField(srv, f.field_id, p);
+                f.main_group_group_id = p.main; f.sub_group_group_id = p.sub;
+                n.moved++;
+            } else {
+                const sNew = await copyField(srv, oFrom.field_id, p);
+                aSame.push({ field_id: sNew, technical_name: oFrom.technical_name, main_group_group_id: p.main, sub_group_group_id: p.sub });
+                n.copied++;
+            }
         } catch (e) {
-            e.message = `Row ${p.row} (field ${f.field_id}): ${e.message}`;
+            e.message = `Row ${p.row} (field ${oFrom.technical_name || oFrom.field_id}): ${e.message}`;
             throw e;
         }
-        updated++;
     }
-    return { updated, unchanged };
+    return n;
 };
-
 
 /*
  * UploadSections (Sections page) — sheet: Section ID | Master Data Type | Label | Parent Section | Field ID
@@ -164,7 +165,8 @@ const savePlacements = async (srv, mPlan) => {
  *    of a parent section of that Master Data Type, or a Section ID / key / label of a
  *    section in the same file.
  *  - Field ID (optional): the field is put into the section (a field's Field ID, or its
- *    Technical Name when that is unique).
+ *    Technical Name when that is unique). Given for several sections, the further ones
+ *    get a copy of the field (same technical name, own Field ID).
  * New sections are added active, at the end of their level. All rows are checked first
  * and everything is saved in one transaction: with any error nothing is saved. Sections
  * are created through the service, so the checks of the Sections screen apply.
@@ -274,8 +276,8 @@ const uploadSections = async (srv, req) => {
         }
     });
 
-    // ── 4. fields: one section per field ────────────────────────────────
-    const mFieldPlan = new Map();        // field_id → { sec, row }
+    // ── 4. fields and the section(s) each goes to ──────────────────────
+    const mFieldPlan = new Map();        // field_id → { field, places: [{ sec, row }] }
     aSec.forEach(s => s.fields.forEach(f => {
         const err = (m) => errors.push({ row: f.row, message: m });
         let oF = mFieldById.get(f.value.toUpperCase());
@@ -285,14 +287,14 @@ const uploadSections = async (srv, req) => {
             else if (aT.length > 1) { return err(`Field "${f.value}" fits ${aT.length} fields (${aT.map(x => x.field_id).join(', ')}); use the Field ID.`); }
             else { return err(`Field "${f.value}" does not exist (Field ID).`); }
         }
-        const oPrev = mFieldPlan.get(oF.field_id);
-        if (oPrev && oPrev.sec !== s) { return err(`Field ${oF.field_id} is also in row ${oPrev.row} with a different section.`); }
-        if (!oPrev) { mFieldPlan.set(oF.field_id, { sec: s, row: f.row, field: oF }); }
+        if (!mFieldPlan.has(oF.field_id)) { mFieldPlan.set(oF.field_id, { field: oF, places: [] }); }
+        const aPl = mFieldPlan.get(oF.field_id).places;
+        if (!aPl.some(p => p.sec === s)) { aPl.push({ sec: s, row: f.row }); }
     }));
     if (errors.length) { return rejected(errors, { created: 0, updated: 0, unchanged: 0, assigned: 0 }); }
 
     // ── 5. save: parents before children, all in this transaction ───────
-    const { FieldGroups, FieldMasters } = srv.entities;
+    const { FieldGroups } = srv.entities;
     const mNextSeq = {};
     const nextSeq = (sParent, sMdt) => {
         const k = (sParent || '#') + '|' + sMdt;
@@ -303,7 +305,7 @@ const uploadSections = async (srv, req) => {
         }
         return ++mNextSeq[k];
     };
-    let created = 0, updated = 0, unchanged = 0, assigned = 0;
+    let created = 0, updated = 0, unchanged = 0, assigned = 0, copied = 0;
     const done = new Set();
     const save = async (s) => {
         if (done.has(s)) { return; }
@@ -338,17 +340,22 @@ const uploadSections = async (srv, req) => {
         }
         // fields: a parent section → main group; a child section → its parent as main group
         for (const p of mFieldPlan.values()) {
-            const sec = p.sec, sId = sec.groupId, sPar = sec.parentId || null;
-            const sMain = sPar || sId, sSub = sPar ? sId : null;
-            if ((p.field.main_group_group_id || null) === sMain && (p.field.sub_group_group_id || null) === sSub) { continue; }
-            try { await srv.run(UPDATE(FieldMasters, p.field.field_id).with({ main_group_group_id: sMain, sub_group_group_id: sSub })); }
-            catch (e) { e.message = `Row ${p.row} (field ${p.field.field_id}): ${e.message}`; throw e; }
-            assigned++;
+            const aPlaces = p.places.map(x => {
+                const sId = x.sec.groupId, sPar = x.sec.parentId || null;
+                return { main: sPar || sId, sub: sPar ? sId : null, row: x.row };
+            });
+            const sTech = text(p.field.technical_name).toUpperCase();
+            const aSame = sTech ? aFields.filter(x => text(x.technical_name).toUpperCase() === sTech) : [p.field];
+            // the field itself moves when none of its sections in the file is where it is now
+            const bStays = aPlaces.some(x => isAt(p.field, x));
+            const res = await savePlaces(srv, aSame, bStays ? [] : [p.field], p.field, aPlaces);
+            assigned += res.moved; copied += res.copied;
         }
     } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
 
     const sMsg = `${created} section(s) created, ${updated} updated, ${unchanged} unchanged` +
-        (mFieldPlan.size ? `; ${assigned} field(s) assigned to their section` : '') + '.';
+        (mFieldPlan.size ? `; ${assigned} field(s) assigned to their section` : '') +
+        (copied ? `, ${copied} also added to a further section (copy)` : '') + '.';
     console.log(`[UploadSections] ${sMsg}`);
     return { success: true, message: sMsg, created, updated, unchanged, assigned, errors: [] };
 };
@@ -356,7 +363,7 @@ const uploadSections = async (srv, req) => {
 /*
  * UploadRoleFields (BP Roles page) — sheet:
  *   BP Role ID | SAP Role Name | Description | BP Type | BP number required | Sequence no
- *   | Technical Field Name | Line Number | Line label | Position | Max Length
+ *   | Technical Field Name | Line Number | Line label | Position
  *   | Description field position (None/Beside) | Required
  * One row per field of a role (the role columns repeated), or a row without a field
  * for a role on its own.
@@ -483,12 +490,12 @@ const uploadRoleFields = async (srv, req) => {
         }
         s.fields.forEach(f => {
             const l = sRoleId && mLink.get(sRoleId + '|' + f.fieldId);
-            const B = l ? RL.layoutOf(l) : { line: null, pos: null, label: null, maxLen: null, desc: 'NONE' };
+            const B = l ? RL.layoutOf(l) : { line: null, pos: null, label: null, desc: 'NONE' };
             const F = f.layout;
             // a new line without a Position: the next free position on it (checkRoleLayout)
             const bNewLine = F.line && F.line !== B.line;
             f.final = { line: F.line || B.line, pos: F.pos || (bNewLine ? null : B.pos), label: F.label || B.label,
-                maxLen: F.maxLen || B.maxLen, desc: F.desc || B.desc };
+                desc: F.desc || B.desc };
             aItems.push({ fieldId: f.fieldId, layout: f.final, row: f.row });
         });
         RL.checkRoleLayout(aItems, mField, (iRow, m) => errors.push({ row: iRow, message: m }));
@@ -575,7 +582,7 @@ module.exports = (srv) => {
 
         // ── 1. check every row ──────────────────────────────────────────
         const errors = [];
-        const mPlan = new Map();      // field_id → { row, main, sub, field }
+        const mPlan = new Map();      // technical name → its sections in the file [{ main, sub, row }]
         let skipped = 0;
         rows.forEach((r, i) => {
             const iRow = i + 1;
@@ -584,20 +591,41 @@ module.exports = (srv) => {
             const err = rowErrors(errors, iRow);
             const iBefore = errors.length;
             const oPlace = ctx.placement(r, err);
-            const oField = ctx.field(sField, err);
+            if (!ctx.fields(sField).length) { err(`Field "${sField}" does not exist (Field Name = the field's Technical Name).`); }
             if (errors.length > iBefore) { return; }
-            planPlacement(mPlan, oField, oPlace, iRow, sField, err);
+            if (!mPlan.has(sField)) { mPlan.set(sField, []); }
+            const aPl = mPlan.get(sField);
+            if (!aPl.some(p => p.main === oPlace.main && p.sub === oPlace.sub)) { aPl.push({ main: oPlace.main, sub: oPlace.sub, row: iRow }); }
+        });
+        // a name in several sections: which of its fields moves must be clear
+        const mMove = new Map();
+        mPlan.forEach((aPl, sField) => {
+            const aF = ctx.fields(sField);
+            const aFree = aF.filter(f => !aPl.some(p => isAt(f, p)));
+            const aOpen = aPl.filter(p => !aF.some(f => isAt(f, p)));
+            if (aOpen.length && aFree.length > aOpen.length) {
+                errors.push({ row: aOpen[0].row, message: `Field ${sField} is in several sections (` +
+                    aF.map(f => `${f.field_id}: ${placeOf(f) || 'no section'}`).join(', ') +
+                    '); list all its sections in the file, one row each.' });
+            }
+            mMove.set(sField, aOpen.length ? aFree : []);
         });
         if (errors.length) { return rejected(errors, { updated: 0, unchanged: 0, skipped }); }
 
         // ── 2. save (one transaction: all or nothing) ───────────────────
-        let res;
-        try { res = await savePlacements(srv, mPlan); }
-        catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
+        const res = { updated: 0, unchanged: 0, copied: 0 };
+        try {
+            for (const [sField, aPl] of mPlan) {
+                const aF = ctx.fields(sField);
+                const r = await savePlaces(srv, aF, mMove.get(sField), aF[0], aPl);
+                res.updated += r.moved; res.unchanged += r.unchanged; res.copied += r.copied;
+            }
+        } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
         const sMsg = `${res.updated} field(s) assigned to their section, ${res.unchanged} already there` +
+            (res.copied ? `, ${res.copied} added to a further section (copy with its own Field ID)` : '') +
             (skipped ? `; ${skipped} row(s) without a field name skipped` : '') + '.';
         console.log(`[UploadSectionFields] ${sMsg}`);
-        return { success: true, message: sMsg, updated: res.updated, unchanged: res.unchanged, skipped, errors: [] };
+        return { success: true, message: sMsg, updated: res.updated + res.copied, unchanged: res.unchanged, skipped, errors: [] };
     });
 
     srv.on('UploadRoleFields', (req) => uploadRoleFields(srv, req));

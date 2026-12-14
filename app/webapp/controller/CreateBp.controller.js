@@ -1250,7 +1250,7 @@ sap.ui.define([
                              "grid_columns($select=column_name,description,data_type,display_type,length,source_table,search_help_code,value_table_code,value_table_source;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)))",
                     $select: "role_role_id,field_field_id,field_status,sequence,read_only,default_value," +
-                             "line_number,line_position,line_label,max_length,desc_display"
+                             "line_number,line_position,line_label,desc_display"
                 }).requestContexts(0, Infinity),
                 this._getGroupParentMap(),
                 // key / description values maintained for Dropdown grid columns
@@ -1294,6 +1294,8 @@ sap.ui.define([
                     var sK = o.getProperty("field_field_id") + "|" + o.getProperty("column_name");
                     (oGridOpts[sK] = oGridOpts[sK] || []).push({ code: o.getProperty("option_key"), text: o.getProperty("option_text") || o.getProperty("option_key") });
                 });
+                // role -> field_id -> its section, for _shRef (one SAP field in several sections)
+                this._mRoleFieldSec = {};
                 this._aAllAssignments = aCtx.map(function (c) {
                     var bGrid = c.getProperty("field/grid") === true;
                     var sSub  = c.getProperty("field/sub_group_group_id") || "";
@@ -1304,22 +1306,22 @@ sap.ui.define([
                     var sMain = sSub
                         ? this._findRootGroup(sSub, oParentOf)
                         : (c.getProperty("field/main_group_group_id") || "GD");
+                    var sRoleKey = c.getProperty("role_role_id");
+                    (this._mRoleFieldSec[sRoleKey] = this._mRoleFieldSec[sRoleKey] || {})[c.getProperty("field_field_id")] = sSub || sMain;
                     return {
-                        role       : c.getProperty("role_role_id"),
+                        role       : sRoleKey,
                         field_id   : c.getProperty("field_field_id"),
                         technicalName: c.getProperty("field/technical_name") || "",
                         description: c.getProperty("field/description") || c.getProperty("field_field_id"),
                         data_type  : c.getProperty("field/data_type") || "STRING",
                         display    : c.getProperty("field/display_type") || "INPUT",
-                        // Max Length on the role (BP Roles > Field Assignment) wins over the field's own
-                        length     : c.getProperty("max_length") || c.getProperty("field/length") || 0,
+                        length     : c.getProperty("field/length") || 0,
                         minLength  : c.getProperty("field/min_length") || 0,
                         // screen layout within the section: line (vertical order), position on the
                         // line (horizontal order), label of the line, value description beside
                         line       : c.getProperty("line_number") || 0,
                         linePos    : c.getProperty("line_position") || 0,
                         lineLabel  : c.getProperty("line_label") || "",
-                        roleMaxLen : c.getProperty("max_length") || 0,
                         descBeside : c.getProperty("desc_display") === "BESIDE",
                         sourceTable: c.getProperty("field/source_table") || "",
                         // The Value Table linked to this field, and THAT
@@ -1749,7 +1751,7 @@ sap.ui.define([
         // Within a section, Line Number is the vertical order and Position the
         // horizontal order: fields with the same line share one form row and one label
         // (the Line Label, else the field labels joined with " / "). Fields without a
-        // line follow, one per row, by sequence. A field with a Max Length or on a line
+        // line follow, one per row, by sequence. A field on a line
         // gets a width that follows its length; Description Position "Beside" shows the
         // description of the selected value next to the input.
         // oGrid (sap.ui.layout.Grid): each line starts a new row with its label in 3 of
@@ -1776,7 +1778,7 @@ sap.ui.define([
 
             aLines.forEach(function (oLine) {
                 var aF = oLine.fields;
-                var bSized = aF.length > 1 || !!aF[0].line || !!aF[0].roleMaxLen;
+                var bSized = aF.length > 1 || !!aF[0].line;
                 var sLabel = (aF.length === 1 && !aF[0].lineLabel) ? aF[0].description
                     : (aF.map(function (f) { return f.lineLabel; }).filter(Boolean)[0] ||
                        aF.map(function (f) { return f.description; }).join(" / "));
@@ -1787,7 +1789,7 @@ sap.ui.define([
                     required: aF.some(function (f) { return f.status === "REQUIRED"; }),
                     layoutData: new GridData({ span: "XL3 L3 M3 S12", linebreak: true })
                 });
-                oLabel.addStyleClass("sapUiTinyMarginTop");   // in line with the input text
+                oLabel.addStyleClass("sapUiTinyMarginTop mdmLayoutLabel");   // in line with the input text
                 oGrid.addContent(oLabel);
 
                 // the controls of the line, with the cells each asks for
@@ -1815,6 +1817,7 @@ sap.ui.define([
                     p.ctrl.setLayoutData(new GridData({
                         span: "XL" + p.cells + " L" + p.cells + " M" + p.cells + " S12"
                     }));
+                    p.ctrl.addStyleClass("mdmLayoutField");   // moved 1 cm towards the label (css)
                     oGrid.addContent(p.ctrl);
                 });
             }.bind(this));
@@ -1846,7 +1849,7 @@ sap.ui.define([
                     formatter: fnDesc
                 }
             });
-            oText.addStyleClass("sapUiTinyMarginTop");
+            oText.addStyleClass("sapUiTinyMarginTop mdmLayoutDesc");
             this._loadValueList(sSet).then(function () {
                 this._oRt.setProperty("/valueListTick", (this._oRt.getProperty("/valueListTick") || 0) + 1);
             }.bind(this)).catch(function () {});
@@ -3418,6 +3421,19 @@ sap.ui.define([
             this._loadValueList(sEntitySet).then(fnApply).catch(function () { /* list unavailable */ });
         },
 
+        // The screen field a search help field refers to, seen from field f. When that SAP
+        // field is in several sections (copies with the same technical name), it is f
+        // itself, else the one in f's section, else the field set on the search help.
+        _shRef: function (sRef, f) {
+            var mTech = this._mFieldTech || {}, mSec = (this._mRoleFieldSec || {})[f.role] || {};
+            var sTech = mTech[sRef];
+            if (!sTech || sRef === f.field_id) { return sRef; }
+            if (mTech[f.field_id] === sTech) { return f.field_id; }
+            return Object.keys(mSec).filter(function (s) {
+                return mTech[s] === sTech && mSec[s] === mSec[f.field_id];
+            })[0] || sRef;
+        },
+
         // Import fields narrow the list: the current screen value of each import field's
         // reference field must match the value table column. Returns [{pos, value, label}].
         _shImportFilters: function (oData, f) {
@@ -3425,10 +3441,10 @@ sap.ui.define([
             var aOut = [];
             oData.fields.forEach(function (sf) {
                 if (!sf.imp || !sf.ref || !f || !f.role) { return; }
-                var v = oForm.getProperty("/values/" + f.role + "/" + sf.ref);
+                var v = oForm.getProperty("/values/" + f.role + "/" + this._shRef(sf.ref, f));
                 if (v === undefined || v === null || String(v).trim() === "") { return; }
                 aOut.push({ pos: sf.pos, value: String(v).trim(), label: sf.desc || sf.tech });
-            });
+            }.bind(this));
             return aOut;
         },
 
@@ -3515,12 +3531,12 @@ sap.ui.define([
                 var oForm = this.getView().getModel("form");
                 var d = this._oFieldVHShData;
                 var aExp = d && oItem.row ? d.fields.filter(function (x) { return x.exp && x.ref; }) : [];
-                if (aExp.length && aExp.some(function (x) { return x.ref === f.field_id; })) {
+                if (aExp.length && aExp.some(function (x) { return this._shRef(x.ref, f) === f.field_id; }.bind(this))) {
                     // Search Help export: every export field writes its value to its reference
                     // screen field (the field the help was opened from is one of them)
                     aExp.forEach(function (x) {
-                        oForm.setProperty("/values/" + f.role + "/" + x.ref, oItem.row.f[x.pos - 1]);
-                    });
+                        oForm.setProperty("/values/" + f.role + "/" + this._shRef(x.ref, f), oItem.row.f[x.pos - 1]);
+                    }.bind(this));
                 } else if (aExp.length) {
                     // The Search Help belongs to other fields (none of its exports points to the
                     // field it was opened from, e.g. a help shared by two fields): only this

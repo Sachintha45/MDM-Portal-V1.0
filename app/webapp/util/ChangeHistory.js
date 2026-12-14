@@ -60,6 +60,7 @@ sap.ui.define([
             is_active: "Active", active: "Active", technical_name: "Technical Name", description: "Description",
             data_type: "Data Type", display_type: "Display Type", grid: "Grid", length: "Length", min_length: "Min Length",
             decimals: "Decimals", sap_validation: "SAP Level Validation", sap_check_id: "Check ID",
+            long_description: "Description", source_table: "Backend Table ID",
             backend_table: "Backend Table", source: "Source", max_results: "Max Results", level: "Level",
             role_assigned: "Assigned to BP Role", role_removed: "Removed from BP Role",
             field_assigned: "Field Assigned", field_removed: "Field Removed",

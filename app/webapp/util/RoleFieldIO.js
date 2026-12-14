@@ -8,16 +8,16 @@ sap.ui.define([
 
     // Excel upload / download of the BP roles, their fields and the fields' screen layout.
     // Sheet: BP Role ID | SAP Role Name | Description | BP Type | BP number required | Sequence no
-    //        | Technical Field Name | Line Number | Line label | Position | Max Length
+    //        | Technical Field Name | Line Number | Line label | Position
     //        | Description field position (None/Beside) | Required
     // One row per field of a role (the role columns repeated); a role without fields
     // has one row without a field. The data download adds Field ID / Field Label /
     // Field Status at the end for reference; the upload ignores them, so a downloaded
     // file can be changed and uploaded again.
     var HEAD = ["BP Role ID", "SAP Role Name", "Description", "BP Type", "BP number required", "Sequence no",
-        "Technical Field Name", "Line Number", "Line label", "Position", "Max Length",
+        "Technical Field Name", "Line Number", "Line label", "Position",
         "Description field position (None/Beside)", "Required"];
-    var WIDTHS = [12, 14, 34, 16, 18, 12, 22, 12, 26, 10, 11, 20, 10];
+    var WIDTHS = [12, 14, 34, 16, 18, 12, 22, 12, 26, 10, 20, 10];
     var readAll = SectionFieldIO._readAll, cell = SectionFieldIO._cell, stamp = SectionFieldIO._stamp;
     var TEMPLATE = "Use the template (Download > Download Template (Role Field Assignment)).";
     var yn = function (b) { return b ? "Yes" : "No"; };
@@ -47,7 +47,7 @@ sap.ui.define([
                 "BP number required / Required: Yes or No.  Sequence no: a whole number greater than 0.",
                 "Technical Field Name: one row per field of the role (repeat the role columns); the Field ID also works. A new field is added as Optional (Required Yes: Required). For a field already in the role the filled cells are updated and empty cells keep their value; Required No makes a Required field Optional.",
                 "Screen layout, per section of the field: fields with the same Line Number share one row of the screen, in the order of their Position (empty: the next free one). Line label: the label of the whole line (empty: the field labels joined with \" / \"); give it on one field of the line or the same on all.",
-                "Max Length: the input length on this role's screen, at most the field's Max Length.  Description field position: None or Beside (the description of the value beside the input)."
+                "The input length on the screen is the field's Max Length (Maintain Fields).  Description field position: None or Beside (the description of the value beside the input)."
             ].forEach(function (t) { aoa.push([t]); });
             var ws = X.utils.aoa_to_sheet(aoa);
             ws["!cols"] = WIDTHS.slice(0, 6).map(function (w) { return { wch: w }; });
@@ -75,7 +75,7 @@ sap.ui.define([
             return Promise.all([
                 ValueTableIO.loadXlsx(), this._loadRoles(oModel),
                 readAll(oModel, "/BPRoleFields", ["role_role_id", "field_field_id", "field_status", "sequence",
-                    "line_number", "line_position", "line_label", "max_length", "desc_display"],
+                    "line_number", "line_position", "line_label", "desc_display"],
                     [new Sorter("role_role_id"), new Sorter("sequence")]),
                 readAll(oModel, "/FieldMasters", ["field_id", "technical_name", "description"])
             ]).then(function (a) {
@@ -102,7 +102,7 @@ sap.ui.define([
                     aL.forEach(function (l) {
                         var f = mF[l.field_field_id] || {};
                         aoa.push(RoleFieldIO._roleCells(r).concat([fieldName(l.field_field_id), nz(l.line_number), l.line_label || "",
-                            nz(l.line_position), nz(l.max_length), l.desc_display === "BESIDE" ? "Beside" : "None",
+                            nz(l.line_position), l.desc_display === "BESIDE" ? "Beside" : "None",
                             yn(l.field_status === "REQUIRED"), l.field_field_id, f.description || "", l.field_status || ""]));
                     });
                 });
@@ -141,7 +141,7 @@ sap.ui.define([
 
         _rows: function (aoa) {
             var col = { id: -1, tech: -1, desc: -1, type: -1, bpno: -1, seq: -1, fieldTech: -1, fieldId: -1, fseq: -1,
-                        line: -1, label: -1, pos: -1, maxLen: -1, dsc: -1, req: -1 };
+                        line: -1, label: -1, pos: -1, dsc: -1, req: -1 };
             aoa[0].forEach(function (h, i) {
                 var s = String(h || "").toLowerCase().replace(/[^a-z0-9]/g, "");
                 if (s === "bproleid" || s === "roleid") { col.id = i; }
@@ -156,7 +156,6 @@ sap.ui.define([
                 else if (/^(linenumber|lineno|line)$/.test(s)) { col.line = i; }
                 else if (s === "linelabel") { col.label = i; }
                 else if (/^(position|lineposition|pos)$/.test(s)) { col.pos = i; }
-                else if (/^(maxlength|maxlen)$/.test(s)) { col.maxLen = i; }
                 else if (/^(de?s?cr?iption|desc)(field)?(position|postion|display)/.test(s)) { col.dsc = i; }
                 else if (s === "required") { col.req = i; }
             });
@@ -172,7 +171,7 @@ sap.ui.define([
                           bp_type: cell(r, col.type), bp_number_required: cell(r, col.bpno), role_sequence: cell(r, col.seq),
                           field: cell(r, iField), field_sequence: cell(r, col.fseq),
                           line_number: cell(r, col.line), line_label: cell(r, col.label), line_position: cell(r, col.pos),
-                          max_length: cell(r, col.maxLen), desc_display: cell(r, col.dsc), required: cell(r, col.req),
+                          desc_display: cell(r, col.dsc), required: cell(r, col.req),
                           _sheetRow: idx + 2 };
                 var bAny = Object.keys(o).some(function (k) { return k !== "_sheetRow" && o[k]; });
                 if (!bAny) { return; }
@@ -201,7 +200,7 @@ sap.ui.define([
                          bp_number_required: r.bp_number_required, role_sequence: r.role_sequence,
                          field: r.field, field_sequence: r.field_sequence,
                          line_number: r.line_number, line_label: r.line_label, line_position: r.line_position,
-                         max_length: r.max_length, desc_display: r.desc_display, required: r.required };
+                         desc_display: r.desc_display, required: r.required };
             }));
             return oOp.execute("$direct").then(function () {
                 var oRes = oOp.getBoundContext().getObject();

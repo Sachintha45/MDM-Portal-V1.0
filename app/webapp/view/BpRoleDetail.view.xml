@@ -138,7 +138,7 @@
                                     <Column width="5rem" hAlign="Center"><Label text="Line" design="Bold" tooltip="Line Number: fields with the same line number share one row of their section"/></Column>
                                     <Column width="5rem" hAlign="Center"><Label text="Position" design="Bold" tooltip="Order of the field on its line (empty: the next free one)"/></Column>
                                     <Column width="11rem" minScreenWidth="Tablet" demandPopin="true"><Label text="Line Label" design="Bold" tooltip="Label of the whole line; empty = the field labels joined with ' / '"/></Column>
-                                    <Column width="6rem" hAlign="Center"><Label text="Max Length" design="Bold" tooltip="Input length on this role's screen, at most the field's Max Length"/></Column>
+                                    <Column width="6rem" hAlign="Center"><Label text="Max Length" design="Bold" tooltip="Max Length of the field (Screen Setup > Fields). Change it there."/></Column>
                                     <Column width="7.5rem" hAlign="Center"><Label text="Description Position" design="Bold" wrapping="true" tooltip="Show the description of the value beside the input"/></Column>
                                     <Column width="8rem" hAlign="Center"><Label text="Field Status"  design="Bold"/></Column>
                                     <Column visible="{view>/editMode}" width="5rem" hAlign="End"/>
@@ -163,14 +163,7 @@
                                                 <Input value="{assigned>line_label}" maxLength="100" width="100%"
                                                        visible="{view>/editMode}" liveChange=".onLayoutChange"/>
                                             </HBox>
-                                            <HBox justifyContent="Center">
-                                                <Text text="{assigned>max_length}" visible="{= !${view>/editMode} }"
-                                                      tooltip="{= ${assigned>field_length} ? 'Field Max Length: ' + ${assigned>field_length} : '' }"/>
-                                                <Input value="{assigned>max_length}" type="Number" width="5rem" textAlign="Center"
-                                                       placeholder="{= ${assigned>field_length} ? String(${assigned>field_length}) : '' }"
-                                                       tooltip="{= ${assigned>field_length} ? 'At most ' + ${assigned>field_length} + ', the Max Length of the field' : '' }"
-                                                       visible="{view>/editMode}" liveChange=".onLayoutChange"/>
-                                            </HBox>
+                                            <Text text="{assigned>field_length}"/>
                                             <HBox justifyContent="Center">
                                                 <Text text="{= ${assigned>desc_display} === 'BESIDE' ? 'Beside' : 'None' }"
                                                       visible="{= !${view>/editMode} }"/>

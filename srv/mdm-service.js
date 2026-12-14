@@ -124,6 +124,9 @@ class MDMPortalService extends cds.ApplicationService {
         // Maintain Fields: Excel upload (Delta / Full)
         require('./field-upload')(this);
 
+        // Sections: one SAP field in several sections (copies), Assign Fields
+        require('./field-sections')(this);
+
         // Sections: assign fields to sections by Excel upload
         require('./section-upload')(this);
 
@@ -2461,7 +2464,8 @@ class MDMPortalService extends cds.ApplicationService {
         //  generated — an ID sent by the caller (manual create, copy or any
         //  upload) is ignored — so the sequence never has gaps or jumps.
         //  Fields created before this rule (BPF…, MTF…) keep their IDs.
-        //  technical_name holds the S/4HANA reference and is unique.
+        //  technical_name holds the S/4HANA reference and is unique; a field's may be
+        //  used again in another section (checked in field-sections.js).
         // =====================================================================
         const fieldPrefixFor = (sObjClass) => {
             const c = String(sObjClass || '').toUpperCase().replace(/[^A-Z]/g, '');
@@ -2548,7 +2552,7 @@ class MDMPortalService extends cds.ApplicationService {
                 if (alwaysGenerate) { aData.forEach(o => { delete o[key]; }); }
                 for (const o of aData) {
                     if (typeof o.technical_name === 'string') { o.technical_name = o.technical_name.trim(); }
-                    if (o.technical_name) {
+                    if (o.technical_name && entity !== 'FieldMasters') {
                         const oDup = await SELECT.one.from(table).columns(key)
                             .where({ technical_name: o.technical_name });
                         if (oDup) {
@@ -2602,7 +2606,7 @@ class MDMPortalService extends cds.ApplicationService {
                         return req.reject(400, 'Master Data Type cannot be changed after the field is created.');
                     }
                 }
-                if (typeof o.technical_name !== 'string') { return; }
+                if (typeof o.technical_name !== 'string' || entity === 'FieldMasters') { return; }
                 o.technical_name = o.technical_name.trim();
                 if (!o.technical_name) {
                     return req.reject(400, 'Technical Name is required.');
@@ -2870,6 +2874,7 @@ class MDMPortalService extends cds.ApplicationService {
         let bChanged = false;
         const mAdd = {
             min_length:     'INTEGER',
+            long_description: 'NVARCHAR(255)',
             sap_validation: 'BOOLEAN NOT NULL DEFAULT FALSE',
             sap_check_id:   'NVARCHAR(30)'
         };
@@ -2947,7 +2952,7 @@ class MDMPortalService extends cds.ApplicationService {
             if (bExists) { await cds.run(`DROP VIEW ${sView}`); }
             await cds.run(sDdl);
         }
-        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / SAP check columns, SapCheck (slots), SapCheckResult'); }
+        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / long_description / SAP check columns, SapCheck (slots), SapCheckResult'); }
     }
 }
 

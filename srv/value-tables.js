@@ -714,10 +714,9 @@ module.exports = function registerValueTables(srv) {
                 else { vt = hits[0]; }
             }
 
-            const rowsOut = []; let exports = 0;
+            const rowsOut = []; let exports = 0; const given = {};
             if (vt) {
                 const names = techNames(vt);
-                const given = {};
                 g.rows.forEach(({ r, i }) => {
                     const tn = clean(r.technical_name, 30) ? clean(r.technical_name, 30).toUpperCase() : null;
                     if (!tn) { return gerr(i, 'Technical name is empty.'); }
@@ -757,7 +756,14 @@ module.exports = function registerValueTables(srv) {
                 id = cur[0].search_help_id;
                 // keep the reference screen fields already set on the screen, per field position;
                 // empty ones get the technical-name default
-                const oldF = await tx.run(SELECT.from(T.SHF).columns('position', 'ref_field_field_id').where({ search_help_search_help_id: id }));
+                const oldF = await tx.run(SELECT.from(T.SHF).columns('position', 'technical_name', 'description', 'ref_field_field_id').where({ search_help_search_help_id: id }));
+                // the file normally has no field descriptions: keep the ones set on the screen
+                rowsOut.forEach(r => {
+                    const o = given[r.position - 1];
+                    if (o && clean(o.r.field_description, 40)) { return; }
+                    const old = oldF.find(f => f.position === r.position && norm(f.technical_name) === norm(r.technical_name));
+                    if (old && old.description) { r.description = old.description; }
+                });
                 const refAt = {}; oldF.forEach(f => { refAt[f.position] = f.ref_field_field_id || null; });
                 rowsOut.forEach(r => { r.ref_field_field_id = refAt[r.position] || r.ref_field_field_id || null; });
                 const set = { description: clean(g.description, 100).slice(0, 100) };

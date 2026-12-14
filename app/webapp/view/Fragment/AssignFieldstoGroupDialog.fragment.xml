@@ -5,7 +5,7 @@
 
     <Dialog id="assignFieldsToGroupDialog"
             title="Assign Fields to Group"
-            contentWidth="48rem"
+            contentWidth="60rem"
             contentHeight="36rem"
             draggable="true"
             resizable="true"
@@ -14,7 +14,7 @@
         <subHeader>
             <Toolbar>
                 <SearchField id="assignFgSearch"
-                             placeholder="Search by field ID or description..."
+                             placeholder="Search by field ID, technical name, description or section..."
                              width="100%"
                              liveChange=".onAssignFgSearchLiveChange"/>
             </Toolbar>
@@ -35,6 +35,7 @@
                     <Column width="8rem"><Label text="Field ID"    design="Bold"/></Column>
                     <Column width="10rem"><Label text="Technical Name" design="Bold"/></Column>
                     <Column>            <Label text="Description"  design="Bold"/></Column>
+                    <Column width="14rem"><Label text="Current Section" design="Bold"/></Column>
                     <Column width="7rem"><Label text="Data Type"   design="Bold"/></Column>
                     <Column width="8rem"><Label text="Display Type" design="Bold"/></Column>
                 </columns>
@@ -44,6 +45,7 @@
                             <ObjectIdentifier title="{assignFgPicker>field_id}"/>
                             <Text text="{assignFgPicker>technical_name}" wrapping="false"/>
                             <Text text="{assignFgPicker>description}" wrapping="false"/>
+                            <Text text="{assignFgPicker>section_text}" wrapping="false" tooltip="{assignFgPicker>section_text}"/>
                             <Text text="{assignFgPicker>data_type}"   wrapping="false"/>
                             <Text text="{assignFgPicker>display_type}" wrapping="false"/>
                         </cells>

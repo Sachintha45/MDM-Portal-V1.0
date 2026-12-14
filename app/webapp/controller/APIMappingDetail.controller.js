@@ -15,8 +15,8 @@ sap.ui.define([
     "use strict";
 
     // API Mapping detail (Screen Setup > API Mappings > AM0001): which screen field is sent to
-    // which S/4HANA API property. Opens read-only; in edit mode the Technical Field Name is picked
-    // from the screen fields of Maintain Fields (APIMappingFieldNames).
+    // which S/4HANA API property. Opens read-only; in edit mode the Technical Field Name is typed
+    // or picked from the screen fields of Maintain Fields (APIMappingFieldNames).
     // The name may be empty: the API property is not mapped to a screen field yet.
     // The API target (segment / property) is maintained by upload only.
     return Controller.extend("mdm.portal.controller.APIMappingDetail", {
@@ -111,6 +111,12 @@ sap.ui.define([
             return o ? (o.description || "") : "";
         },
 
+        // ── Typed field name: stored in upper case; the server checks it on save ──
+        onFieldNameLiveChange: function () { this._oView.setProperty("/isDirty", true); },
+        onFieldNameChange: function () {
+            this._oMap.setProperty("/field_name", String(this._oMap.getProperty("/field_name") || "").trim().toUpperCase());
+        },
+
         // ── Field name picker: Technical Field Name | Field ID | Description, one row per portal field
         onFieldNameValueHelp: function () {
             var sCur = this._oMap.getProperty("/field_name") || "";
@@ -188,7 +194,7 @@ sap.ui.define([
             }
             var oOp = this._model().bindContext("/SaveAPIMapping(...)");
             oOp.setParameter("mapping_id", o.mapping_id);
-            oOp.setParameter("field_name", o.field_name || "");
+            oOp.setParameter("field_name", String(o.field_name || "").trim().toUpperCase());
             this._oView.setProperty("/busy", true);
             oOp.execute("$direct").then(function () {
                 this._oView.setProperty("/busy", false);

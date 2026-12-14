@@ -75,6 +75,13 @@
                                                liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
                                     <VBox>
+                                        <Label text="{i18n>lbl.description}" labelFor="inLongDescription"/>
+                                        <Input id="inLongDescription"
+                                               value="{long_description}"
+                                               maxLength="255"
+                                               liveChange=".onFieldChange" editable="{view>/editMode}"/>
+                                    </VBox>
+                                    <VBox>
                                         <Label text="Display Type" required="true"/>
                                         <Select forceSelection="false" editable="{view>/editMode}" id="selDisplayType"
                                                 selectedKey="{view>/displayKey}"

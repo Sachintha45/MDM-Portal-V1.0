@@ -41,9 +41,11 @@
                                         <Label text="Technical Field Name" labelFor="inFieldName"/>
                                         <Input id="inFieldName" value="{map>/field_name}" width="100%"
                                                editable="{view>/editMode}"
-                                               showValueHelp="{view>/editMode}" valueHelpOnly="true"
+                                               valueLiveUpdate="true" maxLength="80"
+                                               liveChange=".onFieldNameLiveChange" change=".onFieldNameChange"
+                                               showValueHelp="{view>/editMode}"
                                                valueHelpRequest=".onFieldNameValueHelp"
-                                               placeholder="Select a screen field"/>
+                                               placeholder="Type or select a screen field"/>
                                     </VBox>
                                     <VBox>
                                         <Label text="Screen Field(s)" labelFor="inFieldIds"/>

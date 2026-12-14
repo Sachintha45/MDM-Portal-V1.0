@@ -327,7 +327,7 @@ sap.ui.define(
           path: sPath,
           parameters: {
             $select: [
-              "field_id", "technical_name", "description", "data_type", "length", "min_length", "decimals",
+              "field_id", "technical_name", "description", "long_description", "data_type", "length", "min_length", "decimals",
               "sap_validation", "sap_check_id",
               "master_data_type_master_data_type_id", "display_type", "active", "grid", "source_table", "source_field",
               "main_group_group_id", "sub_group_group_id",
@@ -417,6 +417,7 @@ sap.ui.define(
                 technical_name: "",
                 master_data_type_master_data_type_id: null,
                 description: "",
+                long_description: null,
                 data_type: sDefaultDataType,
                 length: 10,
                 min_length: null,
@@ -454,6 +455,7 @@ sap.ui.define(
               var oContext = oListBinding.create({
                 technical_name: "",
                 description: "",
+                long_description: null,
                 data_type: "",
                 length: 10,
                 min_length: null,
@@ -1875,7 +1877,7 @@ sap.ui.define(
             if (bExists) {
               oInput.setValueState("Error");
               oInput.setValueStateText("Technical Name \"" + sTechName + "\" already exists.");
-              MessageBox.error("Technical Name \"" + sTechName + "\" already exists. Choose a different one.");
+              MessageBox.error("Technical Name \"" + sTechName + "\" already exists. Choose a different one, or, to use this field in another section as well, open that section and choose Assign Fields.");
               return;
             }
 
@@ -2038,6 +2040,7 @@ sap.ui.define(
             var oNewContext = oListBinding.create({
               technical_name: "",
               description: oData.description + " (Copy)",
+              long_description: oData.long_description,
               data_type: oData.data_type,
               length: oData.length,
               min_length: oData.min_length,

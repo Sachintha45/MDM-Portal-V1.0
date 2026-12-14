@@ -303,7 +303,7 @@ sap.ui.define([
         // upload format of the Search Helps list
         downloadSearchHelpFormat: function () {
             // template has no Active column: new search helps are created active
-            return this._writeFormat(this._searchHelpHead.filter(function (h) { return h !== "Active"; }), [22, 34, 8, 18, 28, 9, 9],
+            return this._writeFormat(this._searchHelpHead.filter(function (h) { return h !== "Active"; }), [22, 34, 22, 9, 9],
                 "Search_Helps", "Search_Help_Upload_Template.xlsx");
         },
 
@@ -422,7 +422,8 @@ sap.ui.define([
         },
 
         // ── Search help file: header and fields together ──────────────
-        // Columns: Value table | Description | Field | Technical name | Field description | Import | Export
+        // Columns: Reference Data Table | Search Help Description | Field Technical name | Import | Export
+        // (files in the older layout, with Field and Field description, are still read)
         // (no reference screen field: it is maintained on the search help screen)
         parseSearchHelpFile: function (oFile) {
             return this.loadXlsx().then(function (X) {
@@ -437,7 +438,7 @@ sap.ui.define([
                                 var a = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[k]], { header: 1, raw: false, defval: "", blankrows: false });
                                 if (a.length && a[0].some(function (h) { return /technical/i.test(String(h)); })) { aoa = a; }
                             }
-                            if (!aoa) { throw new Error("No sheet with a \"Technical name\" column found. Columns: Value table, Description, Field, Technical name, Field description, Import, Export."); }
+                            if (!aoa) { throw new Error("No sheet with a \"Field Technical name\" column found. Columns: Reference Data Table, Search Help Description, Field Technical name, Import, Export."); }
                             resolve(ValueTableIO._searchHelpRows(aoa));
                         } catch (ex) { reject(ex); }
                     };
@@ -451,7 +452,7 @@ sap.ui.define([
             aoa[0].forEach(function (h, i) {
                 var s = String(h || "").toLowerCase().replace(/[^a-z0-9]/g, "");
                 if (/^valuetable(id)?$|^backendtable$|^referencedatatable(id)?$/.test(s)) { col.vt = i; }
-                else if (s === "description") { col.desc = i; }
+                else if (/^(searchhelp)?(description|desc)$/.test(s)) { col.desc = i; }
                 else if (/^(field|fieldno|fieldnumber|fieldseq|fieldsequence|seq|position)$/.test(s)) { col.pos = i; }
                 else if (/^(technicalname|techname|fieldtechnicalname)$/.test(s)) { col.tech = i; }
                 else if (/^(fielddescription|fielddesc)$/.test(s)) { col.fdesc = i; }
@@ -460,7 +461,7 @@ sap.ui.define([
                 else if (/^(active|isactive)$/.test(s)) { col.active = i; }
             });
             if (col.vt < 0 || col.desc < 0 || col.tech < 0) {
-                throw new Error("Columns \"Value table\", \"Description\" and \"Technical name\" are required.");
+                throw new Error("Columns \"Reference Data Table\", \"Search Help Description\" and \"Field Technical name\" are required.");
             }
             var cell = function (r, i) { return i < 0 || r[i] === undefined || r[i] === null ? "" : String(r[i]).trim(); };
             var yes = function (s) { return /^(yes|y|true|1|x)$/i.test(s); };
@@ -486,7 +487,7 @@ sap.ui.define([
         },
 
         // Column order of the search help file (upload, format and download)
-        _searchHelpHead: ["Reference Data Table", "Description", "Field", "Technical name", "Field description", "Import", "Export", "Active"],
+        _searchHelpHead: ["Reference Data Table", "Search Help Description", "Field Technical name", "Import", "Export", "Active"],
 
         // search helps and their fields in the upload layout (selected ones, or all)
         downloadSearchHelps: function (oModel, aIds) {
@@ -497,7 +498,7 @@ sap.ui.define([
             };
             return Promise.all([
                 get("/SearchHelps", ["search_help_id", "description", "value_table_value_table_id", "is_active"]),
-                get("/SearchHelpFields", ["search_help_search_help_id", "position", "technical_name", "description", "is_import", "is_export"])
+                get("/SearchHelpFields", ["search_help_search_help_id", "position", "technical_name", "is_import", "is_export"])
             ]).then(function (a) {
                 var aSh = a[0], mF = {};
                 if (aIds && aIds.length) { aSh = aSh.filter(function (h) { return aIds.indexOf(h.search_help_id) >= 0; }); }
@@ -506,14 +507,14 @@ sap.ui.define([
                 var aoa = [that._searchHelpHead.slice()];
                 aSh.forEach(function (h) {
                     (mF[h.search_help_id] || []).sort(function (x, y) { return x.position - y.position; }).forEach(function (f) {
-                        aoa.push([h.value_table_value_table_id, h.description, f.position, f.technical_name || "", f.description || "",
+                        aoa.push([h.value_table_value_table_id, h.description, f.technical_name || "",
                             f.is_import ? "Yes" : "No", f.is_export ? "Yes" : "No", h.is_active === false ? "No" : "Yes"]);
                     });
                 });
                 var d = new Date(), p2 = function (n) { return (n < 10 ? "0" : "") + n; };
                 return that.loadXlsx().then(function (X) {
                     var ws = X.utils.aoa_to_sheet(aoa);
-                    ws["!cols"] = [{ wch: 22 }, { wch: 34 }, { wch: 8 }, { wch: 18 }, { wch: 28 }, { wch: 9 }, { wch: 9 }, { wch: 8 }];
+                    ws["!cols"] = [{ wch: 22 }, { wch: 34 }, { wch: 22 }, { wch: 9 }, { wch: 9 }, { wch: 8 }];
                     var wb = X.utils.book_new();
                     X.utils.book_append_sheet(wb, ws, "Search_Helps");
                     X.writeFile(wb, "Search_Help_Download_" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + ".xlsx");

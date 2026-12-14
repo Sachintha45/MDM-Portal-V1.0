@@ -21,10 +21,14 @@ sap.ui.define([
         exists: function (oModel, sEntitySet, sName, sKey, sOwnId) {
             if (!sName) { return Promise.resolve(false); }
             var aFilters = [new Filter("technical_name", FilterOperator.EQ, sName)];
-            if (sOwnId) { aFilters.push(new Filter(sKey, FilterOperator.NE, sOwnId)); }
-            return oModel.bindList("/" + sEntitySet, null, [], aFilters, { $select: "technical_name", $$groupId: "$direct" })
-                .requestContexts(0, 1)
-                .then(function (aCtx) { return aCtx.length > 0; });
+            var oParams = { $select: sKey ? "technical_name," + sKey : "technical_name", $$groupId: "$direct" };
+            return oModel.bindList("/" + sEntitySet, null, [], aFilters, oParams)
+                .requestContexts(0, 100)
+                .then(function (aCtx) {
+                    // the record keeps its own name (a field's can also be in other sections)
+                    var bOwn = !!sOwnId && aCtx.some(function (c) { return c.getProperty(sKey) === sOwnId; });
+                    return aCtx.length > 0 && !bOwn;
+                });
         }
     };
 });

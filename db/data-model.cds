@@ -188,7 +188,8 @@ entity FieldMaster : managed {
     key field_id        : String(40);             // e.g. BPF001 – referenced by all other modules
         technical_name  : String(40) @mandatory;  // S/4HANA field name, e.g. TITLE_MEDI
         master_data_type : Association to MasterDataType;  // chosen when the field is created, not changeable
-        description     : String(100)  not null;
+        description     : String(100)  not null;  // shown as "Label" on the screens
+        long_description : String(255);           // shown as "Description": what the field is for
         data_type       : DataType     not null;
         length          : Integer;                // Max Length (required on the screen)
         min_length      : Integer;                // Min Length (optional, <= length)
@@ -358,7 +359,6 @@ entity BPRoleField : managed {
         line_number     : Integer;
         line_position   : Integer;               // order on the line: 1, 2 …
         line_label      : String(100);           // label of the line; empty = the field labels joined with " / "
-        max_length      : Integer;               // input length on this screen, <= the field's Max Length
         desc_display    : DescDisplay default 'NONE';   // fields with a search help: description beside the input
 }
 

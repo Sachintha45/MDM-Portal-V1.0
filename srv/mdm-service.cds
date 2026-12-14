@@ -227,8 +227,8 @@ service MDMPortalService {
         }
     ) returns { search_help_id: String; };
 
-    // One file holds the search help and its fields together: Value table (backend table), Description,
-    // Field, Technical name, Field description, Import, Export, Ref screen field, Active.
+    // One file holds the search help and its fields together: Reference Data Table, Search Help Description,
+    // Field Technical name, Import, Export (optional, from older files: Field, Field description, Active).
     // Rows are grouped by Value table + Description; the group becomes (or updates) a search help.
     // A group with any error is skipped as a whole; the other groups are saved.
     action UploadSearchHelps(
@@ -260,6 +260,8 @@ service MDMPortalService {
     // code or the name. The file is checked first: with any error nothing is saved.
     action UploadFieldMasters(
         rows : array of {
+            // only needed when the technical name is used in several sections
+            field_id       : String(40);
             technical_name : String(100);
             description    : String(200);
             display_type   : String(60);
@@ -272,6 +274,10 @@ service MDMPortalService {
             // Search Help Description: mapped to an existing search help by its description;
             // null = column not in the file
             search_help_desc : String(200);
+            // Description (long text) and Backend table ID (source table, e.g. BUT000);
+            // empty or null = the saved value is kept
+            long_description : String(500);
+            source_table     : String(100);
         },
         // used for the new fields of the file (and as the scope of a Full upload)
         master_data_type : String(40),
@@ -285,6 +291,18 @@ service MDMPortalService {
         unchanged   : Integer;
         deactivated : Integer;
         errors      : array of { row : Integer; message : String; };
+    };
+
+    // Assign Fields of a section. keep = true: a field that is already in another section
+    // stays there and this section gets a copy of it (same technical name, own Field ID,
+    // own value); false: the field moves here. With any error nothing is saved.
+    action AssignFieldsToSection(
+        group_id  : String(100),
+        field_ids : array of String(40),
+        keep      : Boolean
+    ) returns {
+        message : String;
+        created : array of { field_id : String; copy_of : String; };
     };
 
     // Sections upload: puts fields into sections. One row per field: Master Data
@@ -335,7 +353,7 @@ service MDMPortalService {
     // per role field (the role columns repeated), or one row per role without a
     // field: BP Role ID, SAP Role Name, Description, BP Type, BP number required,
     // Sequence no (the role), Technical Field Name (or Field ID), Line Number, Line
-    // label, Position, Max Length, Description field position (None / Beside),
+    // label, Position, Description field position (None / Beside),
     // Required (the assignment). An existing role / assignment is updated (empty
     // cells keep their value), an unknown one is created; a new assignment is
     // Optional unless Required is Yes. field_sequence: the old Field Sequence
@@ -354,7 +372,6 @@ service MDMPortalService {
             line_number        : String(20);
             line_label         : String(200);
             line_position      : String(20);
-            max_length         : String(20);
             desc_display       : String(20);
             required           : String(20);
         }
@@ -380,7 +397,6 @@ service MDMPortalService {
             line_number   : String(20);
             line_position : String(20);
             line_label    : String(200);
-            max_length    : String(20);
             desc_display  : String(20);
         }
     ) returns {

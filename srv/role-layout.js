@@ -1,16 +1,16 @@
 'use strict';
 /**
  * Screen layout of the fields of a BP role (BPRoleField): Line Number, Position,
- * Line label, Max Length, Description display and Required (= field status).
+ * Line label, Description display and Required (= field status).
  * Shared by the role field assignment upload (section-upload.js) and the Field
  * Assignment tab of a BP role (SaveRoleFieldLayout), so both check the same way.
  *
- *  - Line Number / Position / Max Length: whole numbers greater than 0.
+ *  - Line Number / Position: whole numbers greater than 0.
  *  - Fields with the same Line Number share one row of their section; on one line
  *    of a section every field has its own Position (an empty Position takes the
  *    next free one). A Position needs a Line Number.
  *  - Line label: one text per line (the same, or empty, on its other fields).
- *  - Max Length: at most the field's Max Length (Maintain Fields).
+ *  - The input length is not part of it: it is the field's Max Length (Maintain Fields).
  *  - Description display: None or Beside, for any field.
  *  - The field's sequence follows its line: Line Number × 100 + Position.
  */
@@ -35,28 +35,27 @@ const descDisplay = (s) => {
     return undefined;
 };
 const STATUSES = ['REQUIRED', 'OPTIONAL', 'SUPPRESS'];
-const LAYOUT_COLS = ['line_number', 'line_position', 'line_label', 'max_length', 'desc_display'];
+const LAYOUT_COLS = ['line_number', 'line_position', 'line_label', 'desc_display'];
 
-// the layout cells of one row → { line, pos, label, maxLen, desc } (null = empty);
+// the layout cells of one row → { line, pos, label, desc } (null = empty);
 // a wrong cell is reported through err and comes back undefined
 function parseLayout(r, err) {
     const o = {
         line: posInt(r.line_number), pos: posInt(r.line_position), label: text(r.line_label),
-        maxLen: posInt(r.max_length), desc: descDisplay(r.desc_display)
+        desc: descDisplay(r.desc_display)
     };
     if (o.line === undefined) { err(`Line Number "${text(r.line_number)}" must be a whole number greater than 0.`); }
     if (o.pos === undefined) { err(`Position "${text(r.line_position)}" must be a whole number greater than 0.`); }
-    if (o.maxLen === undefined) { err(`Max Length "${text(r.max_length)}" must be a whole number greater than 0.`); }
     if (o.desc === undefined) { err(`Description field position "${text(r.desc_display)}" must be None or Beside.`); }
     if (o.label.length > 100) { err('Line label is longer than 100 characters.'); }
     if (!o.label) { o.label = null; }
     return o;
 }
 
-// a stored BPRoleField as layout { line, pos, label, maxLen, desc }
+// a stored BPRoleField as layout { line, pos, label, desc }
 const layoutOf = (l) => ({
     line: l.line_number || null, pos: l.line_position || null, label: l.line_label || null,
-    maxLen: l.max_length || null, desc: l.desc_display || 'NONE'
+    desc: l.desc_display || 'NONE'
 });
 
 /**
@@ -64,7 +63,7 @@ const layoutOf = (l) => ({
  * aItems: [{ fieldId, layout, row }] — every field of the role as it will be saved;
  *         row is where an error is reported (null for a field not in the request:
  *         a clash between two such fields was there before and is not reported).
- * mField: field_id → FieldMaster row (length, search_help_search_help_id, main/sub group).
+ * mField: field_id → FieldMaster row (technical_name, main/sub group).
  * err(row, message)
  */
 function checkRoleLayout(aItems, mField, err) {
@@ -72,9 +71,6 @@ function checkRoleLayout(aItems, mField, err) {
     aItems.forEach((it) => {
         const L = it.layout, f = mField.get(it.fieldId) || {};
         const e = (m) => { if (it.row !== null && it.row !== undefined) { err(it.row, `Field ${f.technical_name || it.fieldId}: ${m}`); } };
-        if (L.maxLen && f.length && L.maxLen > f.length) {
-            e(`Max Length ${L.maxLen} is more than the field's Max Length ${f.length}.`);
-        }
         if (L.pos && !L.line) { e('Position needs a Line Number.'); }
         if (!L.line) { return; }
         const k = `${f.sub_group_group_id || f.main_group_group_id || ''}|${L.line}`;
@@ -111,10 +107,10 @@ const seqOfLayout = (L) => (L.line ? L.line * 100 + (L.pos || 1) : null);
 // the BPRoleField columns of a layout
 const layoutCols = (L) => ({
     line_number: L.line || null, line_position: L.line ? (L.pos || null) : null, line_label: L.label || null,
-    max_length: L.maxLen || null, desc_display: L.desc || 'NONE'
+    desc_display: L.desc || 'NONE'
 });
 
-const FIELD_COLS = ['field_id', 'technical_name', 'length', 'search_help_search_help_id',
+const FIELD_COLS = ['field_id', 'technical_name',
     'main_group_group_id', 'sub_group_group_id'];
 
 /*

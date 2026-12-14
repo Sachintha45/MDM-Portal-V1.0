@@ -565,12 +565,22 @@ sap.ui.define([
             // No fixed cap: FieldMaster grows with every upload, and a 500-row
             // limit silently hid the tail of the list (BF507 onwards).
             oModel.bindList("/FieldMasters", null, [new Sorter("field_id")], [oFilter], {
-                $select: "field_id,technical_name,description,data_type,display_type,active"
+                $select: "field_id,technical_name,description,data_type,display_type,active,main_group_group_id,sub_group_group_id",
+                $expand: "main_group($select=group_id,description),sub_group($select=group_id,description)"
             }).requestContexts(0, Infinity).then(function (aCtx) {
+                // SAP fields this section already has (a technical name is in a section only once)
+                var mHere = {};
+                (this.getView().getModel("assignedFields").getProperty("/items") || []).forEach(function (o) {
+                    if ((o.sub_group_group_id || o.main_group_group_id) === sGroupId) { mHere[o.technical_name] = true; }
+                });
                 var aItems = aCtx
-                    .filter(function (c) { return c.getProperty("active"); })
+                    .filter(function (c) { return c.getProperty("active") && !mHere[c.getProperty("technical_name")]; })
                     .map(function (c) {
+                        var sAt = c.getProperty("sub_group_group_id") || c.getProperty("main_group_group_id") || "";
+                        var sAtText = c.getProperty(c.getProperty("sub_group_group_id") ? "sub_group/description" : "main_group/description");
                         return {
+                            section     : sAt,
+                            section_text: sAt ? (sAtText ? sAtText + " (" + sAt + ")" : sAt) : "\u2014",
                             field_id    : c.getProperty("field_id"),
                             technical_name: c.getProperty("technical_name") || "",
                             description : c.getProperty("description"),
@@ -618,7 +628,8 @@ sap.ui.define([
                 ? aAll.filter(function (item) {
                     return item.field_id.toLowerCase().indexOf(sQuery) >= 0 ||
                            item.technical_name.toLowerCase().indexOf(sQuery) >= 0 ||
-                           item.description.toLowerCase().indexOf(sQuery) >= 0;
+                           item.description.toLowerCase().indexOf(sQuery) >= 0 ||
+                           item.section_text.toLowerCase().indexOf(sQuery) >= 0;
                 })
                 : aAll;
             oPickerModel.setProperty("/items", aFiltered);
@@ -630,46 +641,64 @@ sap.ui.define([
             if (this._oAssignFgDialog) { this._oAssignFgDialog.close(); }
         },
 
+        // Fields without a section just go into this one. For fields that are already in
+        // another section the user chooses: add them here as well (this section gets a
+        // copy with the same technical name and its own value) or move them.
         onAssignFgConfirm: function () {
             var oCtx = this.getView().getBindingContext();
             if (!oCtx) { return; }
-            var sGroupId    = oCtx.getProperty("group_id");
-            var bIsMain     = !oCtx.getProperty("parent_group_id_group_id");
-            var sGroupField = bIsMain ? "main_group_group_id" : "sub_group_group_id";
+            var sGroupId  = oCtx.getProperty("group_id");
+            var sParentId = oCtx.getProperty("parent_group_id_group_id") || "";
 
             var oTable = Fragment.byId(this.getView().getId(), "assignFgTable");
-            var aSelected = oTable ? oTable.getSelectedItems() : [];
+            var aSelected = (oTable ? oTable.getSelectedItems() : []).map(function (oItem) {
+                return oItem.getBindingContext("assignFgPicker").getObject();
+            });
             if (!aSelected.length) { return; }
 
-            var oModel = this.getOwnerComponent().getModel();
-            var aFieldIds = aSelected.map(function (oItem) {
-                return oItem.getBindingContext("assignFgPicker").getProperty("field_id");
+            var mNames = {}, sTwice = "";
+            aSelected.forEach(function (o) {
+                if (mNames[o.technical_name]) { sTwice = o.technical_name; }
+                mNames[o.technical_name] = true;
             });
+            if (sTwice) {
+                MessageBox.error("Technical Name \"" + sTwice + "\" is selected more than once. A section can have it only once.");
+                return;
+            }
 
-            // Patch each selected field's group FK directly via a PATCH request.
-            // bindList + filter + requestContexts gives us a live OData V4 context
-            // with setProperty() available — bindContext() returns a binding object,
-            // not the context itself, so we use bindList filtered to the single key.
-            var aPatches = aFieldIds.map(function (sFieldId) {
-                return oModel.bindList("/FieldMasters", null, null, [
-                    new Filter("field_id", FilterOperator.EQ, sFieldId)
-                ], {
-                    $select       : "field_id," + sGroupField,
-                    $$updateGroupId: "fieldGroupAssign"
-                }).requestContexts(0, 1).then(function (aCtxs) {
-                    if (!aCtxs.length) {
-                        throw new Error("Field " + sFieldId + " not found.");
-                    }
-                    aCtxs[0].setProperty(sGroupField, sGroupId);
-                });
+            var aIds = aSelected.map(function (o) { return o.field_id; });
+            var aElse = aSelected.filter(function (o) { return o.section && o.section !== sParentId; });
+            if (!aElse.length) { this._assignFieldsToSection(sGroupId, aIds, false); return; }
+
+            var sAdd = "Add Here as Well", sMove = "Move Here";
+            MessageBox.confirm(aElse.length + " of the selected field(s) are already in another section:\n\n" +
+                aElse.slice(0, 10).map(function (o) { return o.technical_name + " \u2013 " + o.section_text; }).join("\n") +
+                (aElse.length > 10 ? "\n\u2026 and " + (aElse.length - 10) + " more" : "") +
+                "\n\n" + sAdd + ": the field stays there and this section gets it too, with its own Field ID and its own value. " +
+                "Assign the new field to the BP roles that need it, and check its SAP table if the value belongs to another SAP field.\n\n" +
+                sMove + ": the field is taken out of the other section.", {
+                title: "Field Already Assigned",
+                actions: [sAdd, sMove, MessageBox.Action.CANCEL],
+                emphasizedAction: sAdd,
+                onClose: function (sAction) {
+                    if (sAction === sAdd || sAction === sMove) { this._assignFieldsToSection(sGroupId, aIds, sAction === sAdd); }
+                }.bind(this)
             });
+        },
 
-            Promise.all(aPatches).then(function () {
-                return oModel.submitBatch("fieldGroupAssign");
-            }).then(function () {
-                MessageToast.show(aFieldIds.length + " field" +
-                    (aFieldIds.length > 1 ? "s" : "") + " assigned to " + sGroupId + ".");
+        _assignFieldsToSection: function (sGroupId, aFieldIds, bKeep) {
+            var oOp = this.getOwnerComponent().getModel().bindContext("/AssignFieldsToSection(...)");
+            oOp.setParameter("group_id", sGroupId);
+            oOp.setParameter("field_ids", aFieldIds);
+            oOp.setParameter("keep", bKeep);
+            oOp.execute("$direct").then(function () {
+                var oRes = oOp.getBoundContext().getObject();
                 if (this._oAssignFgDialog) { this._oAssignFgDialog.close(); }
+                var aNew = oRes.created || [];
+                if (aNew.length) {
+                    MessageBox.success(oRes.message + "\n\nNew Field ID(s): " +
+                        aNew.map(function (o) { return o.field_id + " (copy of " + o.copy_of + ")"; }).join(", "));
+                } else { MessageToast.show(oRes.message); }
                 this._loadAssignedFields();
                 this._loadChangeLog();
             }.bind(this)).catch(function (oErr) {

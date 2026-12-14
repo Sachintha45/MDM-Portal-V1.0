@@ -1305,3 +1305,13 @@ html body .mdmGridFieldSection { border-top: none; padding-top: 0; margin-left: 
 html body .mdmGridFieldLabelCol { padding: 0.5rem 0.5rem 0 0; box-sizing: border-box; }
 html body .mdmGridFieldLabelCol .sapMLabel { font-size: 0.875rem; font-weight: 400; text-align: right; white-space: normal; }
 html body .mdmGridFieldBody { padding-left: 0.5rem; box-sizing: border-box; }
+
+/* Create BP form rows: the fields sit 1 cm closer to their label; a long label wraps
+   before it reaches the field. On a phone the label is above the field: no shift. */
+@media (min-width: 600px) {
+    html body .mdmLayoutField { position: relative; left: -1cm; }
+    html body .mdmLayoutLabel { box-sizing: border-box; padding-right: 1cm; }
+    /* description beside the field: 0.375rem from the input instead of the 1rem grid gap */
+    html body .mdmLayoutField.mdmLayoutDesc { left: calc(-1cm - 0.625rem); }
+}
+html body .sapMText.mdmLayoutDesc { font-size: 1rem !important; }
