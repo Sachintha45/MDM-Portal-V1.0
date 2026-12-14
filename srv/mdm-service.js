@@ -2314,6 +2314,9 @@ class MDMPortalService extends cds.ApplicationService {
                     );
                 }
 
+                // Log which API mapping every field uses: "[api-mapping] CR <id>"
+                await integration.logRequestMappings(sCrId, submit ? 'request submitted' : 'draft saved');
+
                 // ── Determine release strategy + create snapshot ─────────
                 // (submit only). Mirrors submitChangeRequest's own logic —
                 // this action never called determineReleaseStrategy before,

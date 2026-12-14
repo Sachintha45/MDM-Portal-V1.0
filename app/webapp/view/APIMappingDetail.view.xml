@@ -63,11 +63,11 @@
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
                                     <VBox>
-                                        <Label text="API Entity" labelFor="inEntity"/>
+                                        <Label text="API Name" labelFor="inEntity"/>
                                         <Input id="inEntity" value="{= ${map>/api_entity} || '—' }" editable="false"/>
                                     </VBox>
                                     <VBox>
-                                        <Label text="Segment" labelFor="inSegment"/>
+                                        <Label text="API Segment" labelFor="inSegment"/>
                                         <Input id="inSegment" value="{map>/segment}" editable="false"/>
                                     </VBox>
                                     <VBox>
