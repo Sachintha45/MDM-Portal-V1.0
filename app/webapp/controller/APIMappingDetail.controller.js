@@ -18,7 +18,7 @@ sap.ui.define([
     // which S/4HANA API property. Opens read-only; in edit mode the Technical Field Name is picked
     // from the screen fields of Maintain Fields (APIMappingFieldNames).
     // The name may be empty: the API property is not mapped to a screen field yet.
-    // The API target (segment / property / value type) is maintained by upload only.
+    // The API target (segment / property) is maintained by upload only.
     return Controller.extend("mdm.portal.controller.APIMappingDetail", {
 
         onInit: function () {
@@ -67,7 +67,7 @@ sap.ui.define([
                     if (!o) { MessageToast.show("API mapping not found"); this.onNavBack(); return; }
                     this._oMap.setData({
                         mapping_id: o.mapping_id, field_name: o.field_name || "", api_entity: o.api_entity || "",
-                        segment: o.segment || "", api_property: o.api_property || "", value_type: o.value_type || ""
+                        segment: o.segment || "", api_property: o.api_property || ""
                     });
                     // the mapping ID is only the internal key: the page is named after the field,
                     // or after the API property when no field is mapped yet
@@ -108,22 +108,22 @@ sap.ui.define([
         },
         fieldDescText: function (sName) {
             var o = sName && this._nameInfo(sName);
-            return o ? (o.description || "") + (o.source_table ? "  (" + o.source_table + ")" : "") : "";
+            return o ? (o.description || "") : "";
         },
 
-        // ── Field name picker: Technical Field Name | Screen Field(s) | Description | Source Table | Kind
+        // ── Field name picker: Technical Field Name | Field ID | Description, one row per portal field
         onFieldNameValueHelp: function () {
             var sCur = this._oMap.getProperty("/field_name") || "";
-            var aItems = (this.getView().getModel("fieldNames").getProperty("/items") || []).map(function (o) {
-                return Object.assign({}, o, { selected: o.field_name === sCur });
-            });
+            var aItems = (this.getView().getModel("fieldNames").getProperty("/items") || [])
+                .filter(function (o) { return o.selectable; })
+                .map(function (o) { return Object.assign({}, o, { selected: o.field_name === sCur }); });
             if (!this._oNameDlg) {
                 var fnSearch = function (e) {
                     var s = String(e.getParameter("value") || "").trim();
                     var oBinding = e.getParameter("itemsBinding") || e.getSource().getBinding("items");
                     if (!oBinding) { return; }
                     oBinding.filter(s ? [new Filter({
-                        filters: ["field_name", "field_ids", "description", "source_table"].map(function (p) {
+                        filters: ["field_name", "field_ids", "description"].map(function (p) {
                             return new Filter({ path: p, operator: FilterOperator.Contains, value1: s, caseSensitive: false });
                         }),
                         and: false
@@ -135,11 +135,9 @@ sap.ui.define([
                     growing: true,
                     growingThreshold: 200,
                     columns: [
-                        new Column({ width: "14rem", header: new Text({ text: "Technical Field Name" }) }),
-                        new Column({ width: "12rem", header: new Text({ text: "Screen Field(s)" }) }),
-                        new Column({ header: new Text({ text: "Description" }) }),
-                        new Column({ width: "7rem", header: new Text({ text: "Source Table" }) }),
-                        new Column({ width: "7rem", header: new Text({ text: "Kind" }) })
+                        new Column({ width: "20rem", header: new Text({ text: "Technical Field Name" }) }),
+                        new Column({ width: "8rem", header: new Text({ text: "Field ID" }) }),
+                        new Column({ header: new Text({ text: "Description" }) })
                     ],
                     items: {
                         path: "nameDlg>/items",
@@ -148,9 +146,7 @@ sap.ui.define([
                             cells: [
                                 new Text({ text: "{nameDlg>field_name}", wrapping: false }).addStyleClass("mdmBoldText"),
                                 new Text({ text: "{nameDlg>field_ids}", wrapping: false, tooltip: "{nameDlg>field_ids}" }),
-                                new Text({ text: "{nameDlg>description}", wrapping: false, tooltip: "{nameDlg>description}" }),
-                                new Text({ text: "{nameDlg>source_table}", wrapping: false }),
-                                new Text({ text: "{nameDlg>kind}", wrapping: false })
+                                new Text({ text: "{nameDlg>description}", wrapping: false, tooltip: "{nameDlg>description}" })
                             ]
                         })
                     },

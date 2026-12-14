@@ -52,12 +52,12 @@ const SEGMENTS = {
 const SEGMENT_ORDER = Object.keys(SEGMENTS);
 const SEGMENT_BY_NORM = {};
 SEGMENT_ORDER.forEach((s) => { SEGMENT_BY_NORM[s.toUpperCase()] = s; });
-const VALUE_TYPES = ['', 'date', 'flag'];
 const entityOf = (sSegment) => SEGMENTS[sSegment] || '';
 
 // The S/4 API properties with their usual SAP field names: field name → [segment,
-// API property, value type]. Only fills the Excel download while nothing is saved
-// yet, and the Suggested Field Name column — it is NOT used to post to S/4.
+// API property, value type]. Fills the Excel download while nothing is saved yet and
+// the Suggested Field Name column, and gives the value type of a mapping (valueTypeOf).
+// Which field is sent where is NOT decided here, only by the saved mappings.
 const SUGGESTED_FIELDS = {
     // ── General data (BUT000) ────────────────────────────────────────────
     PARTNER          : ['header', 'BusinessPartner'],
@@ -291,10 +291,21 @@ const MORE_API_FIELDS = [
 const builtIn = () => Object.keys(SUGGESTED_FIELDS).map((sName) => {
     const a = SUGGESTED_FIELDS[sName];
     return { field_name: sName, segment: a[0], api_property: a[1] === undefined ? '' : String(a[1]),
-             value_type: a[2] || '', active: true };
+             value_type: a[2] || '' };
 });
 
 const targetKey = (m) => `${m.segment}|${m.api_property || ''}`;
+
+// Value type of a mapping (how the value is converted for S/4: null = text, date,
+// flag). Not maintained by the user: known API properties have their type in the
+// lists above, for any other the data type of the mapped field decides.
+const TYPE_OF_PROPERTY = new Map(MORE_API_FIELDS.map((a) => [targetKey({ segment: a[0], api_property: a[1] }), a[3] || null])
+    .concat(builtIn().map((m) => [targetKey(m), m.value_type || null])));
+const TYPE_OF_DATA = { DATE: 'date', BOOLEAN: 'flag' };
+const valueTypeOf = (m, oName) => {
+    const sKey = targetKey(m);
+    return TYPE_OF_PROPERTY.has(sKey) ? TYPE_OF_PROPERTY.get(sKey) : (oName && TYPE_OF_DATA[oName.data_type]) || null;
+};
 const sortRows = (a) => a.sort((x, y) =>
     (SEGMENT_ORDER.indexOf(x.segment) - SEGMENT_ORDER.indexOf(y.segment)) ||
     (x.api_property || '').localeCompare(y.api_property || '') ||
@@ -310,7 +321,7 @@ const formatId = (n) => ID_PREFIX + String(n).padStart(4, '0');
 // Keys of the snapshot are the labels shown on the Change History tab.
 const snapshot = (m) => (m ? {
     'Technical Field Name': m.field_name || '', 'API Entity': m.api_entity || entityOf(m.segment), 'Segment': m.segment,
-    'API Property': m.api_property || '', 'Value Type': m.value_type || 'text', 'Active': m.active !== false
+    'API Property': m.api_property || ''
 } : null);
 const audit = (req, key, action, before, after) => INSERT.into('mdm.portal.AuditLog').entries({
     audit_id: cds.utils.uuid(), entity_name: 'APIFieldMapping', entity_key: key, action,
@@ -322,46 +333,56 @@ const audit = (req, key, action, before, after) => INSERT.into('mdm.portal.Audit
 // ── Field names a mapping may use (Maintain Fields) ─────────────────────
 // The S/4 posting finds a field's mapping by its technical name (a grid
 // column: its column name) or source field, with or without the source table
-// in front (integration-service resolveTarget). Every such name of every
-// screen field and grid column is offered; name → { field_ids, description,
-// source_table, kind }.
+// in front (integration-service resolveTarget). The upload accepts every such
+// name of every screen field and grid column; name → { refs, description, data_type }.
 const NAME_RE = /^([A-Z0-9_\/]+\.)?[A-Z0-9_\/-]+$/;
 async function screenFieldNames() {
     const aF = await SELECT.from('mdm.portal.FieldMaster')
-        .columns('field_id', 'technical_name', 'description', 'source_table', 'source_field');
+        .columns('field_id', 'technical_name', 'description', 'data_type', 'source_table', 'source_field');
     const aG = await SELECT.from('mdm.portal.GridColumn')
-        .columns('field_field_id', 'column_name', 'description', 'source_table', 'source_field');
+        .columns('field_field_id', 'column_name', 'description', 'data_type', 'source_table', 'source_field');
     const mNames = new Map();
-    const add = (sName, sRef, oSrc, sKind) => {
+    const add = (sName, sRef, oSrc) => {
         const s = text(sName).toUpperCase();
         // placeholders such as "?" in Maintain Fields are no names a mapping can use
         if (!s || !NAME_RE.test(s)) { return; }
         let o = mNames.get(s);
         if (!o) {
-            o = { field_name: s, refs: [], description: text(oSrc.description), source_table: text(oSrc.source_table).toUpperCase(), kind: sKind };
+            o = { field_name: s, refs: [], description: text(oSrc.description), data_type: oSrc.data_type };
             mNames.set(s, o);
         }
         if (!o.refs.includes(sRef)) { o.refs.push(sRef); }
     };
-    const addAll = (sTech, sRef, oSrc, sKind) => {
+    const addAll = (sTech, sRef, oSrc) => {
         const sTable = text(oSrc.source_table).toUpperCase();
         const sField = text(oSrc.source_field).toUpperCase();
         [text(sTech).toUpperCase(), sField].filter(Boolean).forEach((sName) => {
-            add(sName, sRef, oSrc, sKind);
-            if (sTable) { add(`${sTable}.${sName}`, sRef, oSrc, sKind); }
+            add(sName, sRef, oSrc);
+            if (sTable) { add(`${sTable}.${sName}`, sRef, oSrc); }
         });
     };
-    aF.forEach((f) => addAll(f.technical_name, f.field_id, f, 'Field'));
-    aG.forEach((g) => addAll(g.column_name, `${g.field_field_id} / ${g.column_name}`, g, 'Grid column'));
+    aF.forEach((f) => addAll(f.technical_name, f.field_id, f));
+    aG.forEach((g) => addAll(g.column_name, `${g.field_field_id} / ${g.column_name}`, g));
     return mNames;
 }
 
+// For the detail page: every name a mapping may have, with the field(s) behind it.
+// Only the portal's own field names (technical name of an active field in Maintain
+// Fields) are selectable = offered in the picker, one per field. The other names
+// (source field, with table, grid column) come from the Excel upload; the page needs
+// them to show the field of such a mapping.
 async function apiMappingFieldNames() {
     const mNames = await screenFieldNames();
+    const aF = await SELECT.from('mdm.portal.FieldMaster')
+        .columns('field_id', 'technical_name', 'description', 'active');
+    const mOwn = new Map(aF.filter((f) => f.active !== false).map((f) => [text(f.technical_name).toUpperCase(), f]));
     return Array.from(mNames.values())
         .sort((a, b) => a.field_name.localeCompare(b.field_name))
-        .map((o) => ({ field_name: o.field_name, field_ids: o.refs.join(', '), description: o.description,
-            source_table: o.source_table, kind: o.kind }));
+        .map((o) => {
+            const f = mOwn.get(o.field_name);
+            return { field_name: o.field_name, field_ids: f ? f.field_id : o.refs.join(', '),
+                description: f ? text(f.description) : o.description, selectable: !!f };
+        });
 }
 
 // The built-in suggestions, one per API property. Where several field names are
@@ -381,15 +402,13 @@ async function apiFieldList() {
     const bSaved = aSaved.length > 0;
     const aRows = (bSaved ? aSaved : await suggestions()).map((m) => ({
         field_name: m.field_name || '', segment: m.segment, api_property: m.api_property || '',
-        value_type: m.value_type || '', active: m.active !== false,
-        status: !m.field_name ? 'Not mapped' : bSaved ? 'Saved' : 'Suggested',
         suggested_name: ''
     }));
     const oTaken = new Set(aRows.map(targetKey));
     const oNames = new Set(aRows.map((r) => r.field_name).filter(Boolean));
     // the API catalogue: built-in targets the saved list dropped, then more API properties
     const aMore = (bSaved ? builtIn() : []).concat(MORE_API_FIELDS.map((a) => (
-        { field_name: a[2], segment: a[0], api_property: a[1], value_type: a[3] || '', active: true })));
+        { field_name: a[2], segment: a[0], api_property: a[1] })));
     // saved rows without a field name get the usual name as suggestion too
     aRows.filter((r) => !r.field_name).forEach((r) => {
         const o = aMore.find((m) => targetKey(m) === targetKey(r) && !oNames.has(m.field_name));
@@ -400,19 +419,11 @@ async function apiFieldList() {
         oTaken.add(targetKey(m));
         // the suggestion goes in its own column: uploading the list unchanged
         // saves the property without a field name
-        aRows.push(Object.assign({}, m, { field_name: '', status: 'Not mapped',
-            suggested_name: oNames.has(m.field_name) ? '' : m.field_name }));
+        aRows.push({ field_name: '', segment: m.segment, api_property: m.api_property,
+            suggested_name: oNames.has(m.field_name) ? '' : m.field_name });
     });
     return sortRows(aRows).map((r) => Object.assign(r, { api_entity: entityOf(r.segment) }));
 }
-
-const yesNo = (s) => {
-    const v = text(s).toUpperCase();
-    if (!v) { return true; }
-    if (['YES', 'Y', 'X', 'TRUE', '1', 'ACTIVE'].includes(v)) { return true; }
-    if (['NO', 'N', 'FALSE', '0', 'INACTIVE'].includes(v)) { return false; }
-    return undefined;
-};
 
 const notAField = (sName) => `Technical Field Name "${sName}" is not a field in Maintain Fields. ` +
     'Use the technical name (or source field) of a screen field or grid column, optionally with its source table in front (KNVV.WAERS).';
@@ -465,13 +476,6 @@ async function uploadAPIMappings(req) {
         } else if (sSeg && !sProp) { err('API Property is required.'); }
         else if (sProp && !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(sProp)) { err(`API Property "${sProp}" is not a valid property name.`); }
 
-        const sType = text(r.value_type).toLowerCase();
-        const sTypeN = (sType === 'text' || sType === 'string') ? '' : sType;
-        if (!VALUE_TYPES.includes(sTypeN)) { err(`Value Type "${text(r.value_type)}": use Text (or empty), date or flag.`); }
-
-        const bActive = yesNo(r.active);
-        if (bActive === undefined) { err(`Active "${text(r.active)}": use Yes or No.`); }
-
         if (sName && mNameRow.has(sName)) { err(`Technical Field Name "${sName}" is already in row ${mNameRow.get(sName)} — a field maps to one API property only.`); }
         const sKey = targetKey({ segment: sSeg, api_property: sProp });
         if (sSeg && oKeys.has(sKey)) {
@@ -480,8 +484,10 @@ async function uploadAPIMappings(req) {
         if (errors.length > iBefore) { return; }
         oKeys.add(sKey);
         if (sName) { mNameRow.set(sName, iRow); }
-        aPlan.push({ row: iRow, id: '', mapping: { field_name: sName || null, api_entity: entityOf(sSeg), segment: sSeg,
-            api_property: sProp || null, value_type: sTypeN || null, active: bActive } });
+        const oMapping = { field_name: sName || null, api_entity: entityOf(sSeg), segment: sSeg,
+            api_property: sProp || null, active: true };
+        oMapping.value_type = valueTypeOf(oMapping, mFieldNames.get(sName));
+        aPlan.push({ row: iRow, id: '', mapping: oMapping });
     });
     if (errors.length) {
         return { success: false, errors, created: 0, updated: 0, unchanged: 0, removed: 0, skipped,
@@ -529,7 +535,8 @@ async function uploadAPIMappings(req) {
             (o.value_type || null) === m.value_type && (o.active !== false) === m.active &&
             (o.api_entity || '') === m.api_entity) { unchanged++; continue; }
         await UPDATE(T).set(m).where({ mapping_id: p.id });
-        await audit(req, p.id, 'UPDATE', snapshot(o), snapshot(m));
+        // nothing to show when only the value type was corrected by the server
+        if (JSON.stringify(snapshot(o)) !== JSON.stringify(snapshot(m))) { await audit(req, p.id, 'UPDATE', snapshot(o), snapshot(m)); }
         updated++;
     }
 
@@ -548,8 +555,8 @@ async function saveAPIMapping(req) {
     const o = sId ? await SELECT.one.from(T).where({ mapping_id: sId }) : null;
     if (!o) { return req.reject(404, `API mapping ${sId} does not exist.`); }
     const sName = text(req.data.field_name).toUpperCase();
+    const mFieldNames = await screenFieldNames();
     if (sName) {
-        const mFieldNames = await screenFieldNames();
         if (!mFieldNames.has(sName)) { return req.reject(400, notAField(sName)); }
         const oOther = await SELECT.one.from(T).columns('mapping_id', 'segment', 'api_property')
             .where({ field_name: sName, mapping_id: { '!=': sId } });
@@ -560,7 +567,7 @@ async function saveAPIMapping(req) {
     }
 
     if ((o.field_name || '') === sName) { return { mapping_id: sId }; }
-    await UPDATE(T).set({ field_name: sName || null }).where({ mapping_id: sId });
+    await UPDATE(T).set({ field_name: sName || null, value_type: valueTypeOf(o, mFieldNames.get(sName)), active: true }).where({ mapping_id: sId });
     await audit(req, sId, 'UPDATE', snapshot(o), snapshot(Object.assign({}, o, { field_name: sName })));
     return { mapping_id: sId };
 }

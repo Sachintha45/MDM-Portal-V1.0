@@ -6,19 +6,17 @@ sap.ui.define([
     "use strict";
 
     // Excel download / upload of the S/4HANA API field mappings (Screen Setup > API Mappings).
-    // Sheet: API Entity | Segment | API Property | Technical Field Name | Value Type | Active
-    //        | Status | Suggested Field Name
+    // Sheet: API Entity | Segment | API Property | Technical Field Name | Suggested Field Name
     // Key: API Entity + Segment + API Property, one row per API property.
     // The download is the whole API field list: every mapping (saved, else the built-in
     // suggestion) plus the API properties nobody is mapped to yet (Technical Field Name
     // empty, the usual SAP name in Suggested Field Name). The upload replaces the saved
-    // mappings with the file; Status and Suggested Field Name are only for reading. Rows
+    // mappings with the file; Suggested Field Name is only for reading. Rows
     // without a Technical Field Name are saved with an empty name (not mapped yet; the
     // field is picked on the detail page). A row updates the saved mapping of its API
     // property or is new.
-    var HEAD = ["API Entity", "Segment", "API Property", "Technical Field Name", "Value Type", "Active",
-        "Status", "Suggested Field Name"];
-    var WIDTHS = [40, 16, 32, 24, 11, 8, 12, 22];
+    var HEAD = ["API Entity", "Segment", "API Property", "Technical Field Name", "Suggested Field Name"];
+    var WIDTHS = [40, 16, 32, 24, 22];
     var cell = SectionFieldIO._cell, stamp = SectionFieldIO._stamp;
     var TITLE = "Upload API Mappings";
 
@@ -27,11 +25,10 @@ sap.ui.define([
         "Technical Field Name: the technical name (or source field) of a screen field or grid column in Maintain Fields, or <source table>.<name> where the same name means something different per table (e.g. KNVV.WAERS). It may be empty: the API property is saved without a field, and you can pick the field later on the screen. A name that is filled but not in Maintain Fields is rejected. A field can be used in one row only.",
         "Segment / API Property: where the value goes in API_BUSINESS_PARTNER. Segments: header, name, address, phone, mobile, fax, email, tax, kna1Tax, ident, industry, bank, customerGeneral, supplierGeneral, partnerLink, company, sales, purchasing.",
         "Special segments: name → API Property 1-4 (name line, property depends on the BP category); kna1Tax → the tax number digit 0-5 (tax category from the address country); partnerLink → no API Property (linked vendor / customer).",
-        "Value Type: empty (text), date or flag.   Active: Yes or No (empty = Yes).",
         "To map an API property that is not mapped yet, fill its Technical Field Name (see Suggested Field Name), or open it on the API Mappings screen and choose Edit.",
         "API Entity belongs to the Segment. You may leave it empty (the portal fills it); a filled one must match the Segment.",
-        "The upload replaces all saved API mappings with the rows of the file, also the rows without a Technical Field Name: a mapping missing from the file is removed. Status and Suggested Field Name in the file are ignored.",
-        "The saved mappings are used when a request is posted to S/4HANA. An API property without a Technical Field Name, or with Active = No, is not sent. The same is true for an API property that is not in the list.",
+        "The upload replaces all saved API mappings with the rows of the file, also the rows without a Technical Field Name: a mapping missing from the file is removed. Suggested Field Name in the file is ignored.",
+        "The saved mappings are used when a request is posted to S/4HANA. An API property without a Technical Field Name is not sent: clear the name to stop sending a field. The same is true for an API property that is not in the list.",
         "The file is checked first: if any row has an error, nothing is saved."
     ];
 
@@ -51,8 +48,7 @@ sap.ui.define([
                 var X = a[0];
                 var aoa = [HEAD];
                 a[1].forEach(function (r) {
-                    aoa.push([r.api_entity || "", r.segment || "", r.api_property || "", r.field_name || "",
-                        r.value_type || "", r.active === false ? "No" : "Yes", r.status || "", r.suggested_name || ""]);
+                    aoa.push([r.api_entity || "", r.segment || "", r.api_property || "", r.field_name || "", r.suggested_name || ""]);
                 });
                 var wb = X.utils.book_new();
                 var ws = X.utils.aoa_to_sheet(aoa);
@@ -97,21 +93,18 @@ sap.ui.define([
         _key: function (h) { return String(h || "").toLowerCase().replace(/[^a-z0-9]/g, ""); },
 
         _rows: function (aoa) {
-            var col = { ent: -1, name: -1, seg: -1, prop: -1, type: -1, act: -1 };
+            var col = { ent: -1, name: -1, seg: -1, prop: -1 };
             aoa[0].forEach(function (h, i) {
                 var s = APIMappingIO._key(h);
                 if (s === "apientity") { col.ent = i; }
                 else if (s === "technicalfieldname") { col.name = i; }
                 else if (s === "segment") { col.seg = i; }
                 else if (s === "apiproperty") { col.prop = i; }
-                else if (s === "valuetype") { col.type = i; }
-                else if (s === "active") { col.act = i; }
             });
             if (col.prop < 0) { throw new Error("Column \"API Property\" missing in the file. Use the file from Download API Field List."); }
             var aOut = [];
             aoa.slice(1).forEach(function (r, idx) {
-                var o = { api_entity: col.ent < 0 ? "" : cell(r, col.ent), field_name: cell(r, col.name), segment: cell(r, col.seg), api_property: cell(r, col.prop),
-                          value_type: cell(r, col.type), active: cell(r, col.act), _sheetRow: idx + 2 };
+                var o = { api_entity: col.ent < 0 ? "" : cell(r, col.ent), field_name: cell(r, col.name), segment: cell(r, col.seg), api_property: cell(r, col.prop), _sheetRow: idx + 2 };
                 if (!o.api_entity && !o.field_name && !o.segment && !o.api_property) { return; }
                 aOut.push(o);
             });
@@ -135,8 +128,7 @@ sap.ui.define([
         upload: function (oModel, aRows) {
             var oOp = oModel.bindContext("/UploadAPIMappings(...)");
             oOp.setParameter("rows", aRows.map(function (r) {
-                return { api_entity: r.api_entity || "", field_name: r.field_name, segment: r.segment, api_property: r.api_property,
-                         value_type: r.value_type, active: r.active };
+                return { api_entity: r.api_entity || "", field_name: r.field_name, segment: r.segment, api_property: r.api_property };
             }));
             return oOp.execute("$direct").then(function () {
                 var oRes = oOp.getBoundContext().getObject();

@@ -72,10 +72,6 @@
                                         <Label text="API Property" labelFor="inProperty"/>
                                         <Input id="inProperty" value="{= ${map>/api_property} || '—' }" editable="false"/>
                                     </VBox>
-                                    <VBox>
-                                        <Label text="Value Type" labelFor="inValueType"/>
-                                        <Input id="inValueType" value="{= ${map>/value_type} || 'text' }" editable="false"/>
-                                    </VBox>
                                 </l:content>
                             </l:Grid>
                             </content></Panel>

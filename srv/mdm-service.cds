@@ -396,14 +396,13 @@ service MDMPortalService {
 
     // The technical field names a mapping may use: every screen field and grid
     // column of Maintain Fields by technical name / source field, with or
-    // without its source table in front (KNVV.WAERS). Picker of the detail page;
-    // the upload and SaveAPIMapping accept only these names.
+    // without its source table in front (KNVV.WAERS). The upload and SaveAPIMapping
+    // accept only these names; the picker of the detail page offers the selectable ones.
     function APIMappingFieldNames() returns array of {
         field_name   : String;
         field_ids    : String;   // the Field Master field(s) behind the name
         description  : String;
-        source_table : String;
-        kind         : String;   // Field | Grid column
+        selectable   : Boolean;  // own technical name of a field: offered in the picker
     };
 
     // Detail page save of one mapping: its field name (a name from
@@ -422,10 +421,7 @@ service MDMPortalService {
         api_entity   : String;
         segment      : String;
         api_property : String;
-        value_type   : String;
-        active       : Boolean;
-        status       : String;   // Saved | Suggested | Not mapped
-        suggested_name : String; // Not mapped: the usual SAP field name
+        suggested_name : String; // no field name: the usual SAP field name
     };
 
     // API Mappings upload. The file is the complete list: it replaces every
@@ -440,8 +436,6 @@ service MDMPortalService {
             field_name   : String(100);
             segment      : String(100);
             api_property : String(100);
-            value_type   : String(100);
-            active       : String(20);
         }
     ) returns {
         success   : Boolean;

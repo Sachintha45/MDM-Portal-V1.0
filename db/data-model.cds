@@ -340,8 +340,8 @@ entity APIFieldMapping : managed {
         api_entity   : String(80);
         segment      : String(30)  not null;
         api_property : String(80);
-        value_type   : String(10);            // empty = text, date, flag
-        active       : Boolean     not null default true;
+        value_type   : String(10);            // empty = text, date, flag; set by the server (api-mapping.js)
+        active       : Boolean     not null default true;   // not maintained on the screen or in the file
 }
 
 entity BPRoleField : managed {
