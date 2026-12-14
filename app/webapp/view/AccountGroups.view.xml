@@ -39,14 +39,6 @@
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
-                        <SegmentedButton id="typeSegment" selectedKey="CUSTOMER"
-                                         selectionChange=".onTypeSegmentChange">
-                            <items>
-                                <SegmentedButtonItem key="CUSTOMER" text="Customer"/>
-                                <SegmentedButtonItem key="VENDOR"   text="Vendor"/>
-                            </items>
-                        </SegmentedButton>
-                        <ToolbarSeparator/>
                         <Button id="exportBtn" text="Export" icon="sap-icon://download"
                                 type="Transparent" press=".onExport">
                             <layoutData><OverflowToolbarLayoutData priority="Low" overflowText="Export"/></layoutData>
@@ -63,13 +55,23 @@
         <f:header>
             <f:DynamicPageHeader pinnable="false" backgroundDesign="Translucent">
                 <VBox>
-                    <l:Grid defaultSpan="XL6 L6 M6 S12" hSpacing="1" vSpacing="0.5"
+                    <l:Grid defaultSpan="XL4 L4 M6 S12" hSpacing="1" vSpacing="0.5"
                             class="sapUiSmallMarginTopBottom">
                         <l:content>
                             <VBox>
                                 <Label text="Account Group / Description" labelFor="filterSearch" design="Bold"/>
                                 <Input id="filterSearch" placeholder="Search…" showClearIcon="true"
                                        width="100%" liveChange=".onFilterLiveChange"/>
+                            </VBox>
+                        </l:content>
+                        <l:content>
+                            <VBox>
+                                <Label text="BP Type" labelFor="filterType" design="Bold"/>
+                                <Select id="filterType" width="100%" change=".onFilterChange" forceSelection="false">
+                                    <core:Item key="" text="All"/>
+                                    <core:Item key="CUSTOMER" text="Customer"/>
+                                    <core:Item key="VENDOR" text="Vendor"/>
+                                </Select>
                             </VBox>
                         </l:content>
                         <l:content>
@@ -96,7 +98,7 @@
                         length: 10,
                         parameters: {
                             $count: true,
-                            $select: 'account_group_id,technical_name,description,type,number_range_id,assignment_mode,one_time,active',
+                            $select: 'account_group_id,technical_name,bp_account_group,description,type,number_range_id,assignment_mode,one_time,active',
                             $orderby: 'account_group_id asc'
                         }
                     }"
@@ -127,10 +129,12 @@
                             <Label text="Account Group ID" design="Bold"/></Column>
                         <Column id="colTechnicalName" width="8rem" vAlign="Middle" importance="High">
                             <Label text="Technical Name" design="Bold"/></Column>
+                        <Column id="colBpAccountGroup" width="8rem" vAlign="Middle" importance="High">
+                            <Label text="BP Account Group" design="Bold"/></Column>
                         <Column id="colDesc"     width="11rem" vAlign="Middle" importance="High">
                             <Label text="Description" design="Bold"/></Column>
                         <Column id="colType"     width="7rem"  vAlign="Middle" importance="Medium">
-                            <Label text="Type" design="Bold"/></Column>
+                            <Label text="BP Type" design="Bold"/></Column>
                         <Column id="colNumbering" width="7rem" vAlign="Middle" importance="Medium">
                             <Label text="Internal / External" design="Bold"/></Column>
                         <Column id="colFields"   width="7rem"  vAlign="Middle" hAlign="Center" importance="Low" visible="false">
@@ -145,6 +149,7 @@
                             <cells>
                                 <Link text="{account_group_id}" press=".onLinkPress" wrapping="false"/>
                                 <Text text="{technical_name}" wrapping="false"/>
+                                <Text text="{= ${bp_account_group} || '—' }" wrapping="false"/>
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
                                 <ObjectStatus text="{path: 'type', formatter: '.formatType'}" state="None"/>
                                 <ObjectStatus text="{path: 'assignment_mode', formatter: '.formatNumbering'}"
