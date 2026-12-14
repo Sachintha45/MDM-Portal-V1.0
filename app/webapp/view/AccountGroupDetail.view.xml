@@ -70,14 +70,11 @@
                                     </VBox>
                                     <VBox>
                                         <!-- Internal / External number assignment flag (stored in assignment_mode) -->
-                                        <Label text="Number Assignment" labelFor="selNumberRange"/>
-                                        <SegmentedButton id="selNumberRange" selectedKey="INTERNAL"
-                                                         selectionChange=".onFieldChange" enabled="{view>/editMode}">
-                                            <items>
-                                                <SegmentedButtonItem key="INTERNAL" text="Internal"/>
-                                                <SegmentedButtonItem key="EXTERNAL" text="External"/>
-                                            </items>
-                                        </SegmentedButton>
+                                        <Label text="Number Assignment" labelFor="rbgNumberAssignment"/>
+                                        <RadioButtonGroup id="rbgNumberAssignment" columns="2" select=".onFieldChange" editable="{view>/editMode}">
+                                            <RadioButton id="rbInternal" text="Internal"/>
+                                            <RadioButton id="rbExternal" text="External"/>
+                                        </RadioButtonGroup>
                                         
                                     </VBox>
                                      <VBox>

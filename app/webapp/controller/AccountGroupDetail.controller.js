@@ -85,8 +85,7 @@ sap.ui.define([
                             if (!oData) { return; }
                             this._refreshHeader(oData);
                             this._setTypeRadio(oData.type);
-                            var oSel = this.byId("selNumberRange");
-                            if (oSel) { oSel.setSelectedKey(oData.assignment_mode || "INTERNAL"); }
+                            this._setNumberAssignmentRadio(oData.assignment_mode);
                             // Load the field-assignment count eagerly, right when
                             // the record loads — not lazily on tab-select — so the
                             // "Additional Fields" badge is correct immediately.
@@ -121,8 +120,14 @@ sap.ui.define([
             this.getView().unbindObject();
             this.getView().setBindingContext(oContext);
             this._setTypeRadio("CUSTOMER");
-            this.byId("selNumberRange").setSelectedKey("INTERNAL");
+            this._setNumberAssignmentRadio("INTERNAL");
             this._refreshHeader({ account_group_id: "", description: "", type: "CUSTOMER", active: true });
+        },
+
+        // RadioButtonGroup has no selectedKey: index 0 = INTERNAL, 1 = EXTERNAL
+        _setNumberAssignmentRadio: function (sMode) {
+            var oGroup = this.byId("rbgNumberAssignment");
+            if (oGroup) { oGroup.setSelectedIndex(sMode === "EXTERNAL" ? 1 : 0); }
         },
 
         _setTypeRadio: function (sType) {
@@ -425,7 +430,7 @@ sap.ui.define([
             var sTechName = this.byId("inTechnicalName").getValue().trim().toUpperCase();
             var sDesc = this.byId("inDescription").getValue().trim();
             var sType = this.byId("typeGroup").getSelectedIndex() === 1 ? "VENDOR" : "CUSTOMER";
-            var sMode = this.byId("selNumberRange").getSelectedKey();
+            var sMode = this.byId("rbgNumberAssignment").getSelectedIndex() === 1 ? "EXTERNAL" : "INTERNAL";
 
             var bIsNew = this._oViewModel.getProperty("/isNew");
 
@@ -567,7 +572,7 @@ sap.ui.define([
                 this._oViewModel.setProperty("/editMode", true);
                 this._oViewModel.setProperty("/isDirty", true);
                 this._setTypeRadio(oData.type);
-                this.byId("selNumberRange").setSelectedKey(oData.assignment_mode || "INTERNAL");
+                this._setNumberAssignmentRadio(oData.assignment_mode);
                 this._refreshHeader({ account_group_id: "", description: oData.description + " (Copy)", type: oData.type, active: false });
                 this.byId("detailTabs").setSelectedKey("general");
                 MessageToast.show("Copied — enter a new Technical Name and press Save.");
