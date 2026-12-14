@@ -43,7 +43,8 @@ sap.ui.define([
                 actionable        : false,
                 roleCount         : 0,
                 infoBannerText    : "",
-                infoBannerVisible : false
+                infoBannerVisible : false,
+                hdr               : {}
             });
             this.getView().setModel(this._oViewModel, "view");
 
@@ -74,6 +75,7 @@ sap.ui.define([
 
             oVm.setProperty("/busy", true);
             oVm.setProperty("/crId", this._sCrId);
+            oVm.setProperty("/hdr", {});
             var oTabs = this.byId("approvalTabs");
             if (oTabs) { oTabs.destroyItems(); }
             var oProgressBox = this.byId("releaseProgressBox");
@@ -353,13 +355,88 @@ sap.ui.define([
                     }
                 });
 
-                return that._loadScopes(sBase, fetchJson, aCodesUsed);
+                return Promise.all([
+                    that._loadScopes(sBase, fetchJson, aCodesUsed),
+                    that._loadRoleFields(sBase, fetchJson),
+                    that._loadHeaderData(sBase, fetchJson)
+                ]);
             }).then(function () {
                 that._renderAll();
                 oVm.setProperty("/busy", false);
             }).catch(function (oErr) {
                 oVm.setProperty("/busy", false);
                 MessageBox.error("Could not load approval: " + ((oErr && oErr.message) || String(oErr)));
+            });
+        },
+
+        // Header data of the request, as the requester sees it in My Requests.
+        _loadHeaderData: function (sBase, fetchJson) {
+            var oCr = this._oCr, that = this, sNone = "\u2014";
+            var sAg = oCr.account_group_account_group_id;
+            var fnWithText = function (sId, sText) {
+                return sId ? sId + (sText && sText !== sId ? " \u2014 " + sText : "") : sNone;
+            };
+            var pAg = sAg
+                ? fetchJson(sBase + "/AccountGroups('" + encodeURIComponent(sAg) +
+                    "')?$select=account_group_id,number_range_id,description")
+                : Promise.resolve({});
+
+            return pAg.then(function (oAg) {
+                that._oViewModel.setProperty("/hdr", {
+                    status      : (oCr.status || sNone).toLowerCase().replace(/_/g, " ")
+                        .replace(/\b\w/g, function (c) { return c.toUpperCase(); }),
+                    type        : oCr.request_type || sNone,
+                    bpNumber    : oCr.posted_object_no || oCr.reference_object_no || sNone,
+                    priority    : oCr.priority || sNone,
+                    category    : oCr.bp_category_category_id || sNone,
+                    accountGroup: fnWithText(sAg, oAg.description),
+                    numberRange : oAg.number_range_id || sNone,
+                    strategy    : oCr.strategy_strategy_id || sNone,
+                    requester   : oCr.requester || sNone,
+                    submittedOn : that._fmtDate(oCr.submitted_at) || sNone,
+                    roles       : that._aCrRoleIds.map(function (s) {
+                        return fnWithText(s, that._mRoleMeta[s]);
+                    }).join(", ") || sNone
+                });
+            });
+        },
+
+        // Adds the fields the requester left empty and puts every role's fields in
+        // the order of the role, so the approver sees the same list as in My Requests.
+        // Saved values of fields no longer assigned to the role stay in the list.
+        _loadRoleFields: function (sBase, fetchJson) {
+            var that = this;
+            this._mRequired = {};
+            if (!this._aCrRoleIds.length) { return Promise.resolve(); }
+            var sFilter = this._aCrRoleIds.map(function (s) {
+                return "role_role_id eq '" + s.replace(/'/g, "''") + "'";
+            }).join(" or ");
+
+            return fetchJson(
+                sBase + "/BPRoleFields?$filter=" + encodeURIComponent(sFilter) +
+                "&$select=role_role_id,field_field_id,field_status,sequence" +
+                "&$orderby=role_role_id,sequence&$top=5000"
+            ).then(function (aRows) {
+                if (!Array.isArray(aRows)) { return; }
+                var mSaved = {}, aList = [];
+                that._aCrFieldValues.forEach(function (fv) { mSaved[fv.role_id + "|" + fv.field_id] = fv; });
+                aRows.forEach(function (rf) {
+                    var sKey = rf.role_role_id + "|" + rf.field_field_id;
+                    if (rf.field_status === "REQUIRED") { that._mRequired[sKey] = true; }
+                    if (mSaved[sKey]) {
+                        aList.push(mSaved[sKey]);
+                        delete mSaved[sKey];
+                    } else if (rf.field_status !== "SUPPRESS" && that._mFieldMeta[rf.field_field_id]) {
+                        // (an assignment whose field was deleted is skipped)
+                        aList.push({
+                            role_id: rf.role_role_id, field_id: rf.field_field_id,
+                            old_value: "", new_value: "", source_level: ""
+                        });
+                    }
+                });
+                that._aCrFieldValues = aList.concat(that._aCrFieldValues.filter(function (fv) {
+                    return mSaved[fv.role_id + "|" + fv.field_id] === fv;
+                }));
             });
         },
 
@@ -513,9 +590,7 @@ sap.ui.define([
         // Read-only field row: Label + disabled Input showing the value \u2014
         // same shape as MyRequestDetail.controller.js's _buildFieldRow, so a
         // field looks identical whether the requester is viewing what they
-        // filled in or an approver is reviewing it. (CRFieldValue doesn't
-        // carry a per-request field_status here, so unlike MyRequestDetail
-        // this doesn't show a required-field asterisk.)
+        // filled in or an approver is reviewing it.
         _buildDiffRow: function (fv) {
             var oFm = this._mFieldMeta[fv.field_id] || {};
 
@@ -529,7 +604,7 @@ sap.ui.define([
                 alignItems: "Center",
                 class: "sapUiTinyMarginBottom",
                 items: [
-                    new Label({ text: sLabel, tooltip: fv.field_id, width: "14rem", class: "sapUiTinyMarginEnd" }),
+                    new Label({ text: sLabel, tooltip: fv.field_id, required: !!this._mRequired[fv.role_id + "|" + fv.field_id], width: "14rem", class: "sapUiTinyMarginEnd" }),
                     new Input({
                         value      : fv.new_value || "",
                         editable   : false,

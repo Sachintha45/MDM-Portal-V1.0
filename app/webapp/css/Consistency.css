@@ -452,3 +452,48 @@ html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMObjStatus,
 html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMLnk,
 html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMText,
 html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMBtn { vertical-align: top !important; }
+
+/* ── Grid headings: same 0.75rem text as the rows, low heading row ── */
+html body .sapTntToolPage .sapMDMFormalTable.sapMList.sapMList thead tr > th :is(.sapMText, .sapMLabel, .sapMLabelTextWrapper, .sapMColumnHeader, .sapMColumnHeaderContent, bdi),
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList thead tr > th :is(.sapMText, .sapMLabel, .sapMLabelTextWrapper, .sapMColumnHeader, .sapMColumnHeaderContent, bdi) {
+    font-size: 0.75rem !important;
+    line-height: 1rem !important;
+}
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList thead tr,
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList thead tr > th {
+    height: 1.375rem !important;
+    min-height: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+}
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList thead tr > th .sapMColumnHeader {
+    min-height: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+}
+
+/* ── Collapsed side menu: flyout of a group and the name shown on mouse-over ── */
+html body .sapTntNavLIPopover .sapTntNavLIPopup .sapTntNavLIItem {
+    height: 1.625rem !important;
+    min-height: 1.625rem !important;
+    line-height: 1.625rem !important;
+}
+html body .sapTntNavLIPopover .sapTntNavLIPopup .sapTntNavLIItem a { height: 100% !important; min-height: 0 !important; }
+html body .sapTntNavLIPopover .sapTntNavLIPopup .sapTntNavLIText { font-size: 0.75rem !important; line-height: 1.625rem !important; }
+html body .sapTntNavLIPopover .sapTntNavLIPopup .sapTntNavLIGroup .sapTntNavLIText { font-size: 0.8125rem !important; font-weight: 700 !important; }
+html body .sapTntToolPage .sapTntNavLICollapsed .sapTntNavLIItem:hover { background-color: #22344f !important; }
+html body .sapTntToolPage .sapTntNavLICollapsed .sapTntNavLIItem .sapTntNavLIText { font-size: 0.75rem !important; }
+/* the "select all" box no longer sets the height of the heading row */
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList thead tr > th.sapMListTblSelCol .sapMCb {
+    height: 1.25rem !important;
+    min-height: 0 !important;
+    line-height: 1.25rem !important;
+}
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList thead tr > th.sapMListTblSelCol .sapMCbBg {
+    top: 50% !important;
+    margin-top: 0 !important;
+    transform: translateY(-50%) !important;
+}
+
+/* ── My Approvals detail: header data of the request, five per line ── */
+html body .mdmHdrGrid .mdmHdrField { flex: 0 0 20%; min-width: 11rem; box-sizing: border-box; padding: 0 0.75rem 0.5rem 0; }

@@ -39,6 +39,57 @@
                     <HBox id="releaseProgressBox" class="sapUiSmallMarginBottom"/>
                 </ScrollContainer>
 
+                <!-- ── Header data of the request ──────────────────────── -->
+                <Panel headerText="Header Details" expandable="true" expanded="true"
+                       class="sapUiSmallMarginBottom">
+                    <VBox>
+                        <HBox wrap="Wrap" class="mdmHdrGrid">
+                            <VBox class="mdmHdrField">
+                                <Label text="Request Status"/>
+                                <Text text="{view>/hdr/status}"/>
+                            </VBox>
+                            <VBox class="mdmHdrField">
+                                <Label text="Request Type"/>
+                                <Text text="{view>/hdr/type}"/>
+                            </VBox>
+                            <VBox class="mdmHdrField">
+                                <Label text="BP Number"/>
+                                <Text text="{view>/hdr/bpNumber}"/>
+                            </VBox>
+                            <VBox class="mdmHdrField">
+                                <Label text="Priority"/>
+                                <Text text="{view>/hdr/priority}"/>
+                            </VBox>
+                            <VBox class="mdmHdrField">
+                                <Label text="BP Category"/>
+                                <Text text="{view>/hdr/category}"/>
+                            </VBox>
+                            <VBox class="mdmHdrField">
+                                <Label text="BP Account Group"/>
+                                <Text text="{view>/hdr/accountGroup}"/>
+                            </VBox>
+                            <VBox class="mdmHdrField">
+                                <Label text="Number Range"/>
+                                <Text text="{view>/hdr/numberRange}"/>
+                            </VBox>
+                            <VBox class="mdmHdrField">
+                                <Label text="Approval Flow"/>
+                                <Text text="{view>/hdr/strategy}"/>
+                            </VBox>
+                            <VBox class="mdmHdrField">
+                                <Label text="Submitted By"/>
+                                <Text text="{view>/hdr/requester}"/>
+                            </VBox>
+                            <VBox class="mdmHdrField">
+                                <Label text="Submitted On"/>
+                                <Text text="{view>/hdr/submittedOn}"/>
+                            </VBox>
+                        </HBox>
+                        <Label text="BP Roles"/>
+                        <Text text="{view>/hdr/roles}"/>
+                    </VBox>
+                </Panel>
+
                 <!-- ── Role switcher (mirrors My Requests / Create BP ACTIVE ROLE bar) ──
                      Field values are grouped exactly the way the requester filled
                      them in: pick a role here, its Field-Group tabs render below. ── -->
