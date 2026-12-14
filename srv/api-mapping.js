@@ -505,11 +505,11 @@ async function uploadAPIMappings(req) {
 
         const sProp = text(r.api_property);
         if (sSeg === 'partnerLink') {
-            if (sProp) { err('API Segment ${segName(sSeg)} takes no API Property (leave it empty).'); }
+            if (sProp) { err(`API Segment ${segName(sSeg)} takes no API Property (leave it empty).`); }
         } else if (sSeg === 'name') {
-            if (!/^[1-4]$/.test(sProp)) { err('API Segment ${segName(sSeg)}: API Property must be the name number 1-4.'); }
+            if (!/^[1-4]$/.test(sProp)) { err(`API Segment ${segName(sSeg)}: API Property must be the name number 1-4.`); }
         } else if (sSeg === 'kna1Tax') {
-            if (!/^[0-5]$/.test(sProp)) { err('API Segment ${segName(sSeg)}: API Property must be the tax number digit 0-5.'); }
+            if (!/^[0-5]$/.test(sProp)) { err(`API Segment ${segName(sSeg)}: API Property must be the tax number digit 0-5.`); }
         } else if (sSeg && !sProp) { err('API Property is required.'); }
         else if (sProp && !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(sProp)) { err(`API Property "${sProp}" is not a valid property name.`); }
 
