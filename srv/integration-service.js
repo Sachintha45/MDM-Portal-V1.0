@@ -35,6 +35,7 @@
 
 const cds = require('@sap/cds');
 const { SELECT } = cds.ql;
+const { SEGMENTS, findSegment, propertyType } = require('./bp-api-segments');
 
 // Name of the cds.requires entry in package.json that points at S/4HANA.
 const S4_BP_SERVICE = 'API_BUSINESS_PARTNER';
@@ -72,7 +73,9 @@ const ROLE_INSTANCE_SEGMENTS = ['company', 'sales', 'purchasing'];
 const CHILD_SEGMENTS = {
     partnerFunction: {
         customer: { parent: 'sales', nav: 'to_PartnerFunction', set: 'A_CustSalesPartnerFunc',
-            required: ['PartnerFunction', 'BPCustomerNumber'], optional: ['PartnerCounter'],
+            required: ['PartnerFunction'], optional: ['PartnerCounter'],
+            // the partner is a customer, supplier, employee or contact person
+            oneOf: ['BPCustomerNumber', 'Supplier', 'PersonnelNumber', 'ContactPerson'],
             notHere: ['ReferenceSupplier', 'SupplierSubrange', 'Plant'] },
         supplier: { parent: 'purchasing', nav: 'to_PartnerFunction', set: 'A_SupplierPartnerFunc',
             required: ['PartnerFunction', 'ReferenceSupplier'], optional: ['SupplierSubrange', 'Plant', 'PartnerCounter'],
@@ -95,6 +98,11 @@ const CHILD_SEGMENTS = {
             notHere: ['WithholdingTaxAgent', 'ObligationDateBegin', 'ObligationDateEnd'] }
     }
 };
+
+// Entities whose rows are sent one by one when the Business Partner exists, by segment
+// code: { name, code, side, given, parent, nav, need, match } — see bp-api-segments.js.
+const AFTER_SEGMENTS = {};
+SEGMENTS.filter((o) => o.after).forEach((o) => { AFTER_SEGMENTS[o.code] = Object.assign({}, o, o.after); });
 
 // Field → [segment, API property, value type].
 //
@@ -296,13 +304,21 @@ function s4FieldName(sFieldId, mFieldMeta) {
 }
 
 // The rows of APIFieldMapping, prepared for resolveTarget:
-// field name → { target: [segment, property, value type], active }
+// field name → { target: [segment, property, value type, side], active }
+// The segment is the short code of bp-api-segments.js, whichever name the mapping has;
+// side is set when the mapping is for a customer or for a supplier only.
 function indexApiMappings(aRows) {
     const mByName = new Map();
     (aRows || []).filter((m) => m.field_name).forEach((m) => {
-        const aTarget = [m.segment];
+        const oSegment = findSegment(m.segment);
+        const aTarget = [oSegment ? oSegment.code : m.segment];
         if (m.api_property) { aTarget[1] = m.api_property; }
-        if (m.value_type) { aTarget[2] = m.value_type; }
+        const sKnown = propertyType(m.segment, m.api_property);
+        const sType = sKnown === undefined ? m.value_type : sKnown;
+        if (sType) { aTarget[2] = sType; }
+        if (oSegment && oSegment.side) { aTarget[3] = oSegment.side; }
+        // BP number, address ID, company code of the parent row …: set from the request
+        if (oSegment && (oSegment.given || []).includes(m.api_property)) { aTarget.given = true; }
         mByName.set(m.field_name.toUpperCase(), { target: aTarget, active: m.active !== false });
     });
     return mByName;
@@ -369,6 +385,27 @@ function toV2Date(sValue) {
     if (!aMatch) { return null; }
     const iMs = Date.UTC(Number(aMatch[1]), Number(aMatch[2]) - 1, Number(aMatch[3]));
     return Number.isNaN(iMs) ? null : `/Date(${iMs})/`;
+}
+
+// A captured value as the API expects it (value types: bp-api-catalog.js).
+// undefined = not valid for this type, '' = nothing to send.
+function toS4Value(sValue, sType) {
+    switch (sType) {
+        case 'date'  : return toV2Date(sValue) || undefined;
+        case 'offset': {
+            const sDate = toV2Date(sValue);
+            return sDate ? sDate.replace(')/', '+0000)/') : undefined;
+        }
+        case 'flag'  : return toFlag(sValue);
+        case 'xflag' : return toFlag(sValue) ? 'X' : '';
+        case 'time'  : {
+            const a = /^(\d{2}):?(\d{2}):?(\d{2})?$/.exec(sValue);
+            return a && a[1] < 24 && a[2] < 60 && (a[3] || 0) < 60 ? `PT${a[1]}H${a[2]}M${a[3] || '00'}S` : undefined;
+        }
+        case 'int'    : return /^-?\d+$/.test(sValue) ? Number(sValue) : undefined;
+        case 'decimal': return /^-?\d+(\.\d+)?$/.test(sValue) ? sValue : undefined;
+        default       : return sValue;
+    }
 }
 
 function toFlag(sValue) {
@@ -449,7 +486,8 @@ function uniqueRows(aRows) {
  * @param {string}   [oInput.categoryCode] S/4 BusinessPartnerCategory to use
  *                   instead of deriving it from the CR (update mode passes
  *                   the existing BP's own category)
- * @returns {{payload: object, warnings: string[]}}
+ * @returns {{payload: object, warnings: string[], after: object[]}} after: the rows
+ *          of entities that are sent when the BP exists (see postRowsAfter)
  */
 function buildBusinessPartnerPayload(oInput) {
     const cr            = oInput.cr;
@@ -520,18 +558,27 @@ function buildBusinessPartnerPayload(oInput) {
             return;
         }
 
-        let vValue = sValue;
-        if (aTarget[2] === 'date') {
-            vValue = toV2Date(sValue);
-            if (!vValue) {
-                aWarnings.push(`Field ${sLabel}: "${sValue}" is not a valid date and was not sent.`);
-                return;
-            }
-        } else if (aTarget[2] === 'flag') {
-            vValue = toFlag(sValue);
+        if (aTarget.given) {
+            aWarnings.push(`Field ${sLabel} is mapped to ${aTarget[1]}, which is set from the request itself — the field was not sent.`);
+            return;
         }
 
+        const vValue = toS4Value(sValue, aTarget[2]);
+        if (vValue === undefined) {
+            const sKind = { date: 'date', offset: 'date', time: 'time (HH:MM)' }[aTarget[2]] || 'number';
+            aWarnings.push(`Field ${sLabel}: "${sValue}" is not a valid ${sKind} and was not sent.`);
+            return;
+        }
+        if (vValue === '') { return; }
+
         const sRoleId = oFv.role_id || '';
+        // mapped to the customer (supplier) entity of data that depends on the role
+        const oAfter = AFTER_SEGMENTS[sSegment];
+        if (aTarget[3] && aTarget[3] !== sideOfRole(sRoleId, mRoleMeta, oAccountGroup) &&
+            (ROLE_INSTANCE_SEGMENTS.includes(sSegment) || CHILD_SEGMENTS[sSegment] || (oAfter && ROLE_INSTANCE_SEGMENTS.includes(oAfter.parent)))) {
+            aWarnings.push(`Field ${sLabel} (role ${s4RoleName(sRoleId, mRoleMeta) || '(none)'}) not sent — it is mapped to ${aTarget[3]} data.`);
+            return;
+        }
         const iInstance = oFv.instance_no || 1;
         let sBucketKey;
         if (SINGLE_ROW_SEGMENTS.includes(sSegment)) {
@@ -545,7 +592,7 @@ function buildBusinessPartnerPayload(oInput) {
         }
 
         if (!mBuckets[sBucketKey]) {
-            mBuckets[sBucketKey] = { segment: sSegment, role_id: sRoleId, instance_no: iInstance, props: {}, labels: [], from: {} };
+            mBuckets[sBucketKey] = { key: sBucketKey, segment: sSegment, role_id: sRoleId, instance_no: iInstance, props: {}, labels: [], from: {} };
         }
         // two fields mapped to the same place (API Mappings that differ only in API Name)
         const oBucket = mBuckets[sBucketKey];
@@ -593,7 +640,13 @@ function buildBusinessPartnerPayload(oInput) {
             .filter((sRole) => sRole && sRole !== BASE_BP_ROLE)
     ));
     if (aRoleNames.length) {
-        oPayload.to_BusinessPartnerRole = aRoleNames.map((sRole) => ({ BusinessPartnerRole: sRole }));
+        // with the validity dates … captured for the role, if mapped
+        const mRoleProps = {};
+        rowsOf('role').forEach((oBucket) => {
+            const sRole = s4RoleName(oBucket.role_id, mRoleMeta);
+            mRoleProps[sRole] = Object.assign(mRoleProps[sRole] || {}, oBucket.props);
+        });
+        oPayload.to_BusinessPartnerRole = aRoleNames.map((sRole) => Object.assign({ BusinessPartnerRole: sRole }, mRoleProps[sRole]));
     }
 
     // ── 4. Address + communication ───────────────────────────────────────
@@ -720,6 +773,7 @@ function buildBusinessPartnerPayload(oInput) {
             aOther.forEach((sProp) => { delete oRow[sProp]; });
             if (aOther.length) { aWarnings.push(`${sWhat}: ${aOther.join(', ')} not sent — S/4HANA does not have it for a ${sSide}.`); }
             const aMissing = oDef.required.filter((sProp) => !oRow[sProp]);
+            if (oDef.oneOf && !oDef.oneOf.some((sProp) => oRow[sProp])) { aMissing.push(oDef.oneOf[0]); }
             if (aMissing.length) {
                 aWarnings.push(`${sWhat} not sent — ${aMissing.join(' and ')} missing for this ${sSegment} row.`);
                 return;
@@ -764,13 +818,47 @@ function buildBusinessPartnerPayload(oInput) {
     if (mSide.supplier.purchasing.length) { oSupplier.to_SupplierPurchasingOrg = mSide.supplier.purchasing; }
     if (Object.keys(oSupplier).length)    { oPayload.to_Supplier = oSupplier; }
 
+    // ── 11. Rows that are sent when the BP exists ────────────────────────
+    const aAfter = [];
+    const oContactOf = (oBucket) => mBuckets[oBucket.key.replace(/^[^|]*/, 'contact')] ||
+        mBuckets[`contact|${oBucket.role_id}|${oBucket.instance_no}||0`];
+    Object.keys(AFTER_SEGMENTS).forEach((sSegment) => {
+        const oDef = AFTER_SEGMENTS[sSegment];
+        const oSeen = new Set();
+        rowsOf(sSegment).forEach((oBucket) => {
+            const sWhat = `${oBucket.labels.join(', ')} (${oDef.name})`;
+            const oRow = Object.assign({}, oBucket.props);
+            const aMissing = oDef.need.filter((sProp) => !oRow[sProp]);
+            const oItem = { def: oDef, row: oRow, what: sWhat, parentRow: null, person: '' };
+            if (ROLE_INSTANCE_SEGMENTS.includes(oDef.parent)) {
+                const oParent = mBuckets[`${oDef.parent}|${oBucket.role_id}|${oBucket.instance_no}`];
+                oItem.parentRow = oParent && oParent.row;
+                if (!oItem.parentRow) { aMissing.push(SEGMENT_KEY[oDef.parent]); }
+            } else if (oDef.parent === 'contact') {
+                const oContact = oContactOf(oBucket);
+                oItem.person = oRow.BusinessPartnerPerson || (oContact && oContact.props.BusinessPartnerPerson) || '';
+                delete oRow.BusinessPartnerPerson;
+                if (!oItem.person) { aMissing.push('BusinessPartnerPerson'); }
+            }
+            if (aMissing.length) {
+                aWarnings.push(`${sWhat} not sent — ${aMissing.join(' and ')} missing.`);
+                return;
+            }
+            // the same field captured under several roles
+            const sRow = JSON.stringify([oRow, oItem.person, oItem.parentRow && INSTANCE_KEY[oDef.parent].map((s) => oItem.parentRow[s])]);
+            if (oSeen.has(sRow)) { return; }
+            oSeen.add(sRow);
+            aAfter.push(oItem);
+        });
+    });
+
     if (aUnmapped.length) {
         aWarnings.push(
             `No S/4HANA mapping for field(s) ${Array.from(new Set(aUnmapped)).join(', ')} — not sent (see Screen Setup > API Mappings).`
         );
     }
 
-    return { payload: oPayload, warnings: aWarnings };
+    return { payload: oPayload, warnings: aWarnings, after: aAfter };
 }
 
 // Pulls a readable message out of a failed S/4 call. SAP Gateway puts the
@@ -912,8 +1000,8 @@ function logFieldMappings(oData, sWhen, sCategory) {
             if (aTarget[0] === 'partnerLink') {
                 aTarget = partnerLinkTarget(sideOfRole(oFv.role_id || '', oData.roleMeta, oData.accountGroup));
             }
-            const bBadDate = aTarget[2] === 'date' && !toV2Date(sValue);
-            count(mMapped, `${sLabel} → ${aTarget[0]} / ${aTarget[1]}` + (bBadDate ? '  (INVALID DATE, not sent)' : ''));
+            const bBad = toS4Value(sValue, aTarget[2]) === undefined;
+            count(mMapped, `${sLabel} → ${aTarget[0]} / ${aTarget[1]}` + (bBad ? '  (INVALID VALUE, not sent)' : ''));
         });
         const lines = (m, sMark) => Array.from(m, ([s, n]) => `\n  ${sMark} ${s}${n > 1 ? `  (${n} values)` : ''}`).join('');
         console.log(`[api-mapping] CR ${oData.cr.cr_id} — ${sWhen}: ${oData.apiMappings.size} saved mapping(s) with a field, ` +
@@ -1121,6 +1209,234 @@ function createStepRunner(s4) {
     };
 }
 
+// ── The API definition of the connected S/4 system ───────────────────────────
+// S/4 rejects a whole request because of one property it does not know, and which
+// properties API_BUSINESS_PARTNER has depends on the S/4 release. So its $metadata is
+// read (once an hour) and everything it does not offer is left out, with a warning.
+// { types: { <entity type>: { props: { <name>: { key, fixed } }, navs: { <nav>: <entity type> } } },
+//   sets : { <entity set>: { type, creatable, updatable } } }
+let S4_MODEL = null;
+let S4_MODEL_READ = 0;
+const S4_MODEL_AGE = 60 * 60 * 1000;
+
+async function loadS4Model(s4) {
+    if (S4_MODEL && Date.now() - S4_MODEL_READ < S4_MODEL_AGE) { return S4_MODEL; }
+    try {
+        const vXml = await s4.send({ method: 'GET', path: '/$metadata', headers: { accept: 'application/xml' } });
+        const oModel = parseMetadata(Buffer.isBuffer(vXml) ? vXml.toString('utf8') : vXml);
+        if (oModel) { S4_MODEL = oModel; S4_MODEL_READ = Date.now(); }
+        else { console.warn('[s4] The API definition ($metadata) of API_BUSINESS_PARTNER is not readable — everything is sent unchecked.'); }
+    } catch (err) {
+        console.warn('[s4] The API definition ($metadata) of API_BUSINESS_PARTNER could not be read — everything is sent unchecked:', err.message);
+    }
+    return S4_MODEL;
+}
+
+function parseMetadata(sXml) {
+    if (typeof sXml !== 'string' || !sXml.includes('<EntityType')) { return null; }
+    const attr = (s, sName) => { const a = new RegExp(`(?:^|\\s)${sName}="([^"]*)"`).exec(s); return a ? a[1] : ''; };
+    const plain = (s) => s.slice(s.lastIndexOf('.') + 1);
+    const ATTRS = '((?:[^>"]|"[^"]*")*?)';
+    const all = (s, sTag) => Array.from(s.matchAll(new RegExp(`<${sTag}\\s${ATTRS}(?:/>|>([\\s\\S]*?)</${sTag}>)`, 'g')), (a) => ({ a: a[1], body: a[2] || '' }));
+    // start tags only: elements that may have content or not
+    const tags = (s, sTag) => Array.from(s.matchAll(new RegExp(`<${sTag}\\s${ATTRS}/?>`, 'g')), (a) => a[1]);
+
+    const mEnds = {};
+    all(sXml, 'Association').forEach((o) => {
+        mEnds[attr(o.a, 'Name')] = Object.fromEntries(tags(o.body, 'End').map((s) => [attr(s, 'Role'), plain(attr(s, 'Type'))]));
+    });
+    const oModel = { types: {}, sets: {} };
+    all(sXml, 'EntityType').forEach((o) => {
+        const oKeys = new Set(tags(o.body, 'PropertyRef').map((s) => attr(s, 'Name')));
+        const oType = { props: {}, navs: {} };
+        tags(o.body, 'Property').forEach((s) => {
+            const sName = attr(s, 'Name');
+            oType.props[sName] = { key: oKeys.has(sName),
+                fixed: attr(s, 'sap:creatable') === 'false' && attr(s, 'sap:updatable') === 'false' };
+        });
+        tags(o.body, 'NavigationProperty').forEach((s) => {
+            oType.navs[attr(s, 'Name')] = (mEnds[plain(attr(s, 'Relationship'))] || {})[attr(s, 'ToRole')] || '';
+        });
+        oModel.types[attr(o.a, 'Name')] = oType;
+    });
+    tags(sXml, 'EntitySet').forEach((s) => {
+        oModel.sets[attr(s, 'Name')] = { type: plain(attr(s, 'EntityType')),
+            creatable: attr(s, 'sap:creatable') !== 'false', updatable: attr(s, 'sap:updatable') !== 'false' };
+    });
+    return Object.keys(oModel.sets).length ? oModel : null;
+}
+
+// Removes from oRow (and the rows below it) what the S/4 system does not know or
+// only fills itself. Key properties always stay.
+function keepKnownProps(oRow, sSet, oModel, aWarnings) {
+    const oSet = oModel && oModel.sets[sSet];
+    if (!oSet) { return; }
+    const mUnknown = {}, mFixed = {};
+    const add = (m, sType, s) => { (m[sType] = m[sType] || new Set()).add(s); };
+    const walk = (o, sType) => {
+        const oType = oModel.types[sType];
+        if (!oType) { return; }
+        const sEntity = sType.replace(/Type$/, '');
+        Object.keys(o).forEach((s) => {
+            if (s.startsWith('to_')) {
+                if (!(s in oType.navs)) { add(mUnknown, sEntity, s); delete o[s]; return; }
+                [].concat(o[s]).forEach((oChild) => walk(oChild, oType.navs[s]));
+                return;
+            }
+            const oProp = oType.props[s];
+            if (!oProp) { add(mUnknown, sEntity, s); delete o[s]; }
+            else if (oProp.fixed && !oProp.key) { add(mFixed, sEntity, s); delete o[s]; }
+        });
+    };
+    walk(oRow, oSet.type);
+    const list = (m, sWhy) => Object.keys(m).forEach((s) => {
+        aWarnings.push(`${s}: ${Array.from(m[s]).join(', ')} not sent — ${sWhy}.`);
+    });
+    list(mUnknown, "this S/4HANA system's API_BUSINESS_PARTNER does not have it");
+    list(mFixed, 'S/4HANA fills it itself (read-only in API_BUSINESS_PARTNER)');
+}
+
+/**
+ * Sends the rows of AFTER_SEGMENTS for an existing Business Partner: a row S/4
+ * already has is updated, the others are added.
+ *
+ * @param {object[]} aAfter   from buildBusinessPartnerPayload
+ * @param {boolean}  bSoft    true: a row that fails becomes a warning (the BP was just
+ *                            created and must not be posted again); false: it throws
+ */
+async function postRowsAfter(s4, oRunner, sBp, aAfter, oModel, aWarnings, bSoft) {
+    if (!aAfter.length) { return; }
+
+    let oBp;
+    try {
+        oBp = await readBusinessPartner(sBp, 'to_BusinessPartnerAddress,to_Customer,to_Supplier');
+    } catch (err) {
+        if (!bSoft) { throw err; }
+        aWarnings.push(`${aAfter.map((o) => o.what).join('; ')} not sent — the new Business Partner could not be read: ${extractS4Error(err)}`);
+        return;
+    }
+    const oAddress = asArray(oBp.to_BusinessPartnerAddress)[0];
+    const sAddressId = (oAddress && oAddress.AddressID) || '';
+    const sCustomer = (oBp.to_Customer && oBp.to_Customer.Customer) || '';
+    const sSupplier = (oBp.to_Supplier && oBp.to_Supplier.Supplier) || '';
+    const mHave = {};       // collection path → its rows, read once
+
+    // entity set, key and (for a contact) the row itself of the parent; null = S/4 has none
+    const parentOf = async (oItem) => {
+        const bSupplier = oItem.def.side === 'supplier';
+        const oPartner = bSupplier ? { Supplier: sSupplier } : { Customer: sCustomer };
+        const bPartner = !!(bSupplier ? sSupplier : sCustomer);
+        const below = (sSet, aKeys) => (bPartner
+            ? { set: sSet, keys: Object.assign(oPartner, Object.fromEntries(aKeys.map((s) => [s, oItem.parentRow[s] || '']))) } : null);
+        switch (oItem.def.parent) {
+            case 'bp'        : return { set: 'A_BusinessPartner', keys: { BusinessPartner: sBp } };
+            case 'address'   : return sAddressId ? { set: 'A_BusinessPartnerAddress', keys: { BusinessPartner: sBp, AddressID: sAddressId } } : null;
+            case 'customer'  : return below('A_Customer', []);
+            case 'supplier'  : return below('A_Supplier', []);
+            case 'company'   : return below(bSupplier ? 'A_SupplierCompany' : 'A_CustomerCompany', INSTANCE_KEY.company);
+            case 'sales'     : return below('A_CustomerSalesArea', INSTANCE_KEY.sales);
+            case 'purchasing': return below('A_SupplierPurchasingOrg', INSTANCE_KEY.purchasing);
+            default: {   // contact
+                const sList = `${keyPath('A_BusinessPartner', { BusinessPartner: sBp })}/${navOf('A_BusinessPartner', AFTER_SEGMENTS.contact)}`;
+                const oContact = asArray(await sendToS4(s4, { method: 'GET', path: sList }))
+                    .find((o) => o.BusinessPartnerPerson === oItem.person);
+                return oContact ? { set: 'A_BusinessPartnerContact', row: oContact, keys: { RelationshipNumber: oContact.RelationshipNumber,
+                    BusinessPartnerCompany: oContact.BusinessPartnerCompany, BusinessPartnerPerson: oContact.BusinessPartnerPerson } } : null;
+            }
+        }
+    };
+    // the navigation of the parent that leads to the entity, as the S/4 system calls it; '' = it has none
+    const navOf = (sParentSet, oDef) => {
+        const oParentSet = oModel && oModel.sets[sParentSet];
+        if (!oParentSet) { return oDef.nav; }
+        const mNavs = oModel.types[oParentSet.type].navs;
+        const sType = (oModel.sets[oDef.name] || {}).type;
+        if (oDef.nav in mNavs) { return oDef.nav; }
+        return (sType && Object.keys(mNavs).find((s) => mNavs[s] === sType)) || '';
+    };
+
+    for (const oItem of aAfter) {
+        const oDef = oItem.def;
+        try {
+            const oSet = oModel && oModel.sets[oDef.name];
+            if (oModel && !oSet) {
+                aWarnings.push(`${oItem.what} not sent — this S/4HANA system's API_BUSINESS_PARTNER does not have ${oDef.name}.`);
+                continue;
+            }
+            const oParent = await parentOf(oItem);
+            if (!oParent) {
+                const sMissing = { address: 'address', contact: `contact person ${oItem.person}` }[oDef.parent] || oDef.side;
+                aWarnings.push(`${oItem.what} not sent — Business Partner ${sBp} has no ${sMissing} in S/4HANA.`);
+                continue;
+            }
+            const sNav = navOf(oParent.set, oDef);
+            if (!sNav) {
+                aWarnings.push(`${oItem.what} not sent — this S/4HANA system's API_BUSINESS_PARTNER does not have ${oDef.name}.`);
+                continue;
+            }
+
+            const oWant = Object.assign({}, oItem.row);
+            keepKnownProps(oWant, oDef.name, oModel, aWarnings);
+            if (!Object.keys(oWant).length) { continue; }
+            // data that depends on the address belongs to the standard address unless another one is given
+            if ((oDef.match || []).includes('AddressID') && !oWant.AddressID) {
+                if (!sAddressId) {
+                    aWarnings.push(`${oItem.what} not sent — Business Partner ${sBp} has no address in S/4HANA.`);
+                    continue;
+                }
+                oWant.AddressID = sAddressId;
+            }
+
+            const sParentPath = entityPath(oParent.row, keyPath(oParent.set, oParent.keys));
+            const sPath = `${sParentPath}/${sNav}`;
+            if (!mHave[sPath]) { mHave[sPath] = await readRows(s4, sPath); }
+            const aKey = (oDef.matchNeed === false ? [] : oDef.need).concat(oDef.match || []);
+            const oHave = mHave[sPath].find((o) => aKey.every((s) => String(o[s] || '') === String(oWant[s] || '')));
+            const sLabel = [oDef.name].concat(aKey.map((s) => oWant[s])).filter(Boolean).join(' ');
+
+            if (oHave) {
+                if (oSet && !oSet.updatable) {
+                    if (Object.keys(changedProps(oWant, oHave)).length) { aWarnings.push(`${oItem.what} not changed — S/4HANA does not allow to change ${oDef.name} through the API.`); }
+                    continue;
+                }
+                const mKeys = Object.assign({}, oParent.keys);
+                aKey.concat(oSet ? Object.keys(oModel.types[oSet.type].props).filter((s) => oModel.types[oSet.type].props[s].key) : [])
+                    .forEach((s) => { if (oHave[s] !== undefined) { mKeys[s] = oHave[s]; } });
+                await patchChanges(oRunner, `Update ${sLabel}`, oWant, oHave, keyPath(oDef.name, mKeys));
+                Object.assign(oHave, oWant);
+                continue;
+            }
+            if (oSet && !oSet.creatable) {
+                aWarnings.push(`${oItem.what} not sent — S/4HANA does not allow to add ${oDef.name} through the API.`);
+                continue;
+            }
+            const oNew = Object.assign(oDef.parent === 'contact' || oDef.code === 'contact' ? {} : Object.assign({}, oParent.keys), oWant);
+            if (oDef.code === 'contact') { oNew.BusinessPartnerCompany = sBp; }
+            if (oSet) {   // e.g. a phone-like row has no BusinessPartner property
+                const mProps = oModel.types[oSet.type].props;
+                Object.keys(oNew).forEach((s) => { if (!mProps[s]) { delete oNew[s]; } });
+            }
+            await oRunner.post(`Add ${sLabel}`, sPath, oNew);
+            mHave[sPath].push(oNew);
+        } catch (err) {
+            if (!bSoft) { throw err; }
+            aWarnings.push(`${oItem.what} could not be added to the new Business Partner: ${extractS4Error(err)}`);
+        }
+    }
+}
+
+// The rows S/4 has under a navigation; [] when there are none.
+async function readRows(s4, sPath) {
+    try {
+        const v = await sendToS4(s4, { method: 'GET', path: sPath });
+        if (Array.isArray(v) || (v && v.results)) { return asArray(v).slice(); }
+        return v && typeof v === 'object' && Object.keys(v).length ? [v] : [];   // 0..1 navigation
+    } catch (err) {
+        if (isNotFound(err) && !unsupportedSegment(err)) { return []; }
+        throw err;
+    }
+}
+
 // The child segments (CHILD_SEGMENTS) of one side that the payload carries.
 function childNavsOf(sSide, oPartner) {
     const aParentNavs = sSide === 'customer'
@@ -1142,7 +1458,7 @@ async function upsertChildRows(oRunner, aDefs, sParentSet, mParentKeys, oWantPar
     for (const oDef of aDefs) {
         const aHave = asArray(oHaveParent && oHaveParent[oDef.nav]).slice();
         for (const oWant of asArray(oWantParent[oDef.nav])) {
-            const aKey = oDef.required.concat(oDef.optional.filter((k) => k !== oDef.counter || oWant[k]));
+            const aKey = oDef.required.concat((oDef.oneOf || []).filter((k) => oWant[k]), oDef.optional.filter((k) => k !== oDef.counter || oWant[k]));
             const oHave = aHave.find((o) => aKey.every((k) => String(o[k] || '') === String(oWant[k] || '')));
             const sLabel = [oDef.segment].concat(aKey.map((k) => oWant[k])).filter(Boolean).join(' ') +
                 ` (${Object.values(mParentKeys).slice(1).join('/')})`;
@@ -1199,7 +1515,10 @@ async function patchChanges(oRunner, sStep, oWant, oHave, sFallbackPath) {
 async function createBusinessPartner(cr) {
     const oData = await loadCrData(cr);
     logFieldMappings(oData, 'posting to S/4HANA (create)', BP_CATEGORY[String(cr.bp_category_category_id || '').toUpperCase()]);
-    const { payload, warnings } = buildBusinessPartnerPayload(oData);
+    const { payload, warnings, after } = buildBusinessPartnerPayload(oData);
+    const s4 = await connectS4();
+    const oModel = await loadS4Model(s4);
+    keepKnownProps(payload, 'A_BusinessPartner', oModel, warnings);
     dropUnsupportedNavs(payload, warnings);
 
     if (warnings.length) {
@@ -1207,7 +1526,6 @@ async function createBusinessPartner(cr) {
     }
     logPayload(cr, 'create BP', payload);
 
-    const s4 = await connectS4();
     const oResponse = await sendToS4(s4, {
         method: 'POST',
         path: '/A_BusinessPartner',
@@ -1243,7 +1561,8 @@ async function createBusinessPartner(cr) {
                 if (oHasRole.has(sRole)) { continue; }
                 try {
                     await oRunner.post(`Add role ${sRole}`, `${sBpPath}/to_BusinessPartnerRole`,
-                        { BusinessPartner: oCreated.BusinessPartner, BusinessPartnerRole: sRole });
+                        Object.assign({ BusinessPartner: oCreated.BusinessPartner },
+                            payload.to_BusinessPartnerRole.find((r) => r.BusinessPartnerRole === sRole)));
                     aChanges.push(`Role ${sRole} added`);
                     console.log(`[s4] CR ${cr.cr_id} — role ${sRole} was missing on BP ${oCreated.BusinessPartner}, added`);
                 } catch (eRole) {
@@ -1255,7 +1574,11 @@ async function createBusinessPartner(cr) {
         }
     }
 
-    return { bpNumber: oCreated.BusinessPartner, warnings, changes: aChanges };
+    // Same here: what cannot be added is reported, the BP stays created.
+    const oAfterRunner = createStepRunner(s4);
+    await postRowsAfter(s4, oAfterRunner, oCreated.BusinessPartner, after, oModel, warnings, true);
+
+    return { bpNumber: oCreated.BusinessPartner, warnings, changes: aChanges.concat(oAfterRunner.done) };
 }
 
 /**
@@ -1293,10 +1616,12 @@ async function updateBusinessPartner(cr) {
 
     const oData = await loadCrData(cr);
     logFieldMappings(oData, `posting to S/4HANA (update BP ${sBp})`, oBp.BusinessPartnerCategory);
-    const { payload, warnings } = buildBusinessPartnerPayload(Object.assign(oData, {
+    const { payload, warnings, after } = buildBusinessPartnerPayload(Object.assign(oData, {
         mode: 'update',
         categoryCode: oBp.BusinessPartnerCategory
     }));
+    const oModel = await loadS4Model(s4);
+    keepKnownProps(payload, 'A_BusinessPartner', oModel, warnings);
     // readBusinessPartner above has learnt which navigations S/4 lacks
     dropUnsupportedNavs(payload, warnings);
     logPayload(cr, `update BP ${sBp}`, payload);
@@ -1310,12 +1635,15 @@ async function updateBusinessPartner(cr) {
 
     // ── Roles — first, because adding FLCU01/FLVN01 is what creates the
     //    customer/supplier that company, sales and purchasing data need ──
-    const oHasRole = new Set(asArray(oBp.to_BusinessPartnerRole).map((r) => r.BusinessPartnerRole));
     let bRoleAdded = false;
     for (const oRole of (payload.to_BusinessPartnerRole || [])) {
-        if (!oHasRole.has(oRole.BusinessPartnerRole)) {
+        const oHaveRole = asArray(oBp.to_BusinessPartnerRole).find((r) => r.BusinessPartnerRole === oRole.BusinessPartnerRole);
+        if (!oHaveRole) {
             await oRunner.post(`Add role ${oRole.BusinessPartnerRole}`, `${sBpPath}/to_BusinessPartnerRole`, withBp(oRole));
             bRoleAdded = true;
+        } else {
+            await patchChanges(oRunner, `Update role ${oRole.BusinessPartnerRole}`, oRole, oHaveRole,
+                keyPath('A_BusinessPartnerRole', { BusinessPartner: sBp, BusinessPartnerRole: oRole.BusinessPartnerRole }));
         }
     }
 
@@ -1541,6 +1869,9 @@ async function updateBusinessPartner(cr) {
         }
     }
 
+    // ── Texts, unloading points, home page, contacts … ───────────────────
+    await postRowsAfter(s4, oRunner, sBp, after, oModel, warnings, false);
+
     if (!oRunner.done.length) {
         warnings.push(`Business Partner ${sBp} already had every value in the request — nothing was changed in S/4HANA.`);
     }
@@ -1740,9 +2071,9 @@ function fromS4Value(oRow, sProp, sType) {
     // Tax numbers over 20 characters live in the long field (see step 5
     // of buildBusinessPartnerPayload).
     if (sProp === 'BPTaxNumber' && !vValue && oRow) { vValue = oRow.BPTaxLongNumber; }
-    if (sType === 'flag') { return vValue === true || (vValue !== false && vValue !== null && vValue !== undefined && toFlag(vValue)); }
+    if (sType === 'flag' || sType === 'xflag') { return vValue === true || (vValue !== false && vValue !== null && vValue !== undefined && toFlag(vValue)); }
     if (vValue === null || vValue === undefined) { return ''; }
-    if (sType === 'date') { return fromV2Date(vValue); }
+    if (sType === 'date' || sType === 'offset') { return fromV2Date(vValue); }
     return String(vValue);
 }
 
@@ -1922,7 +2253,7 @@ async function readBPRoleInstances(sBpNumber, sRoleId) {
     const mSegmentFields = {};
     aFieldIds.forEach((sFieldId) => {
         const aTarget = resolveTarget(mFieldMeta[sFieldId], { field_field_id: sFieldId }, oBp.BusinessPartnerCategory, mMappings);
-        if (!aTarget || !SEGMENT_ROWS[sSide][aTarget[0]]) { return; }
+        if (!aTarget || !SEGMENT_ROWS[sSide][aTarget[0]] || (aTarget[3] && aTarget[3] !== sSide)) { return; }
         (mSegmentFields[aTarget[0]] = mSegmentFields[aTarget[0]] || []).push({ fieldId: sFieldId, prop: aTarget[1] });
     });
 

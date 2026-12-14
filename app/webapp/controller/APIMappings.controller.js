@@ -10,15 +10,12 @@ sap.ui.define([
 
     // Screen Setup > API Mappings: the saved S/4HANA API field mappings, maintained by
     // downloading the API field list, editing it in Excel and uploading it again.
-    var SEGMENTS = ["header", "name", "address", "phone", "mobile", "fax", "email", "tax", "kna1Tax", "ident",
-        "industry", "bank", "customerGeneral", "supplierGeneral", "partnerLink", "company", "sales", "purchasing",
-        "partnerFunction", "salesTax", "dunning", "withholdingTax"];
 
     return Controller.extend("mdm.portal.controller.APIMappings", {
 
         onInit: function () {
             this.getView().setModel(new JSONModel({
-                segments: [{ key: "", text: "All" }].concat(SEGMENTS.map(function (s) { return { key: s, text: s }; })),
+                segments: [{ key: "", text: "All" }],
                 total: 0
             }), "ui");
             this.getOwnerComponent().getRouter().getRoute("apiMappings").attachPatternMatched(this._onRouteMatched, this);
@@ -28,6 +25,22 @@ sap.ui.define([
             var oBinding = this.byId("mapTable").getBinding("items");
             if (oBinding) { oBinding.refresh(); }
             this._updateCount();
+            this._loadSegments();
+        },
+
+        // the segments of the saved mappings, for the filter
+        _loadSegments: function () {
+            var oUi = this.getView().getModel("ui");
+            var sUrl = this.getOwnerComponent().getModel().getServiceUrl().replace(/\/$/, "") +
+                "/APIFieldMappings?$apply=groupby((segment))&$orderby=segment&$top=500";
+            fetch(sUrl, { headers: { Accept: "application/json" } })
+                .then(function (r) { return r.ok ? r.json() : { value: [] }; })
+                .then(function (d) {
+                    oUi.setProperty("/segments", [{ key: "", text: "All" }].concat((d.value || []).map(function (o) {
+                        return { key: o.segment, text: o.segment };
+                    })));
+                })
+                .catch(function () { /* the list still works without the filter */ });
         },
 
         _binding: function () { return this.byId("mapTable").getBinding("items"); },

@@ -17,16 +17,17 @@ sap.ui.define([
     // field is picked on the detail page). A row updates the saved mapping of its API
     // property or is new.
     var HEAD = ["API Name", "API Segment", "API Property", "Technical Field Name", "Suggested Field Name"];
-    var WIDTHS = [40, 16, 32, 24, 22];
+    var WIDTHS = [40, 48, 32, 24, 22];
     var cell = SectionFieldIO._cell, stamp = SectionFieldIO._stamp;
     var TITLE = "Upload API Mappings";
 
     var NOTES = [
-        "Key fields: API Name, API Segment and API Property. Each combination may be in the file only once. A row changes the saved mapping with the same key, or adds it if there is none.",
+        "Key fields: API Name, API Segment and API Property. A combination may be in the file several times only when every row has its own Technical Field Name (e.g. BirthDate with BIRTHDT and with GBDAT): the field that is filled is sent. A row changes the saved mapping with the same key, or adds it if there is none.",
         "Technical Field Name: the technical name (or source field) of a screen field or grid column in Maintain Fields, or <source table>.<name> where the same name means something different per table (e.g. KNVV.WAERS). It may be empty: the API property is saved without a field, and you can pick the field later on the screen. A name that is filled but not in Maintain Fields is rejected. A field can be used in one row only.",
-        "API Segment / API Property: where the value goes in API_BUSINESS_PARTNER. API Segments: header, name, address, phone, mobile, fax, email, tax, kna1Tax, ident, industry, bank, customerGeneral, supplierGeneral, partnerLink, company, sales, purchasing, partnerFunction, salesTax, dunning, withholdingTax.",
-        "partnerFunction and salesTax belong to a sales area (partnerFunction also to a purchasing organization), dunning and withholdingTax to a company code: they are only sent when the same role and instance of the request has that sales area, purchasing organization or company code.",
-        "Special API Segments: name → API Property 1-4 (name line, property depends on the BP category); kna1Tax → the tax number digit 0-5 (tax category from the address country); partnerLink → no API Property (linked vendor / customer).",
+        "API Segment / API Property: where the value goes in API_BUSINESS_PARTNER. The API Segment is the name of the S/4HANA entity (A_BusinessPartner, A_BusinessPartnerAddress, A_CustomerSalesArea …) as in this list. The short names of earlier files (header, address, sales …) still work.",
+        "Data of a company code, sales area or purchasing organization (also its texts, dunning, withholding tax, tax classification and partner functions) is only sent when the same role and instance of the request has that company code, sales area or purchasing organization. Segments of a customer are only sent for customer roles, segments of a supplier only for supplier roles.",
+        "Special API Segments: A_BusinessPartner (name by BP category) → API Property 1-4 (name line, property depends on the BP category); A_BusinessPartnerTaxNumber (category from country) → the tax number digit 0-5 (tax category from the address country); A_Customer.Supplier / A_Supplier.Customer → no API Property (linked vendor / customer).",
+        "BP number, address ID, customer, supplier and the company code / sales area of a text, dunning … row are set by the portal. The BP category and grouping come from the request. Fields mapped to them are not sent.",
         "To map an API property that is not mapped yet, fill its Technical Field Name (see Suggested Field Name), or open it on the API Mappings screen and choose Edit.",
         "API Name: any name up to 80 characters. It is saved and shown exactly as it is in the file, the portal does not check or change it. It may be empty. Where a value goes in S/4HANA is decided by API Segment and API Property: two rows that differ only in API Name send to the same place.",
         "The upload replaces all saved API mappings with the rows of the file, also the rows without a Technical Field Name: a mapping missing from the file is removed. Rows with an error are not saved and are listed after the upload; the other rows are saved, and then no missing mapping is removed. Suggested Field Name in the file is ignored.",
@@ -81,7 +82,7 @@ sap.ui.define([
                             for (var k = 0; k < wb.SheetNames.length && !aoa; k++) {
                                 var a = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[k]], { header: 1, raw: false, defval: "", blankrows: true });
                                 var aH = a.length ? a[0].map(APIMappingIO._key) : [];
-                                if (aH.indexOf("technicalfieldname") >= 0 && (aH.indexOf("apisegment") >= 0 || aH.indexOf("segment") >= 0)) { aoa = a; }
+                                if (aH.indexOf("technicalfieldname") >= 0 && aH.some(APIMappingIO._isSegment)) { aoa = a; }
                             }
                             if (!aoa) { throw new Error("No sheet with \"Technical Field Name\" and \"API Segment\" columns found. Use the file from Download API Field List."); }
                             resolve(APIMappingIO._rows(aoa));
@@ -94,13 +95,16 @@ sap.ui.define([
 
         _key: function (h) { return String(h || "").toLowerCase().replace(/[^a-z0-9]/g, ""); },
 
+        // "API Segmant" is how the column is written in some mapping files
+        _isSegment: function (s) { return ["apisegment", "segment", "apisegmant"].indexOf(s) >= 0; },
+
         _rows: function (aoa) {
             var col = { ent: -1, name: -1, seg: -1, prop: -1 };
             aoa[0].forEach(function (h, i) {
                 var s = APIMappingIO._key(h);
                 if (s === "apiname" || s === "apientity") { col.ent = i; }
                 else if (s === "technicalfieldname") { col.name = i; }
-                else if (s === "apisegment" || s === "segment") { col.seg = i; }
+                else if (APIMappingIO._isSegment(s)) { col.seg = i; }
                 else if (s === "apiproperty") { col.prop = i; }
             });
             if (col.prop < 0) { throw new Error("Column \"API Property\" missing in the file. Use the file from Download API Field List."); }

@@ -24,17 +24,18 @@
  * mapping is not sent.
  */
 const cds = require('@sap/cds');
+const { SEGMENTS, CATALOG, findSegment, propertyType } = require('./bp-api-segments');
 
 const T = 'mdm.portal.APIFieldMapping';
 const text = (s) => String(s === null || s === undefined ? '' : s).trim();
 
-// The segments a mapping may use, in list order: the parts of the S/4 request the
-// integration service can build (buildBusinessPartnerPayload).
-const SEGMENT_ORDER = ['header', 'name', 'address', 'phone', 'mobile', 'fax', 'email', 'tax', 'kna1Tax', 'ident',
-    'industry', 'bank', 'customerGeneral', 'supplierGeneral', 'partnerLink', 'company', 'sales', 'purchasing',
-    'partnerFunction', 'salesTax', 'dunning', 'withholdingTax'];
-const SEGMENT_BY_NORM = {};
-SEGMENT_ORDER.forEach((s) => { SEGMENT_BY_NORM[s.toUpperCase()] = s; });
+// The segments a mapping may use are the S/4 entities of bp-api-segments.js
+// (A_BusinessPartnerAddress …). The short codes of earlier files (address …) mean the
+// same segment: segName is its one name, used in every comparison.
+const segName = (s) => { const o = findSegment(s); return o ? o.name : text(s); };
+const segCode = (s) => { const o = findSegment(s); return o ? o.code : text(s); };
+const SEGMENT_POS = new Map(SEGMENTS.map((o, i) => [o.name, i]));
+const segPos = (s) => (SEGMENT_POS.has(segName(s)) ? SEGMENT_POS.get(segName(s)) : 999);
 
 // The S/4 API properties with their usual SAP field names: field name → [segment,
 // API property, value type]. Fills the Excel download while nothing is saved yet and
@@ -313,7 +314,7 @@ const builtIn = () => Object.keys(SUGGESTED_FIELDS).map((sName) => {
 });
 
 // the place in the S/4 request a mapping sends to
-const targetKey = (m) => `${m.segment}|${m.api_property || ''}`;
+const targetKey = (m) => `${segName(m.segment)}|${m.api_property || ''}`;
 // the key of a mapping in the list: API Name (upper / lower case is the same) + target
 const rowKey = (m) => `${text(m.api_entity).toUpperCase()}|${targetKey(m)}`;
 // the key as shown in messages
@@ -326,11 +327,13 @@ const TYPE_OF_PROPERTY = new Map(MORE_API_FIELDS.map((a) => [targetKey({ segment
     .concat(builtIn().map((m) => [targetKey(m), m.value_type || null])));
 const TYPE_OF_DATA = { DATE: 'date', BOOLEAN: 'flag' };
 const valueTypeOf = (m, oName) => {
+    const sKnown = propertyType(m.segment, m.api_property);
+    if (sKnown !== undefined) { return sKnown || null; }
     const sKey = targetKey(m);
     return TYPE_OF_PROPERTY.has(sKey) ? TYPE_OF_PROPERTY.get(sKey) : (oName && TYPE_OF_DATA[oName.data_type]) || null;
 };
 const sortRows = (a) => a.sort((x, y) =>
-    (SEGMENT_ORDER.indexOf(x.segment) - SEGMENT_ORDER.indexOf(y.segment)) ||
+    (segPos(x.segment) - segPos(y.segment)) ||
     (x.api_property || '').localeCompare(y.api_property || '') ||
     (x.api_entity || '').localeCompare(y.api_entity || '') ||
     (x.field_name || '').localeCompare(y.field_name || ''));
@@ -425,14 +428,22 @@ async function apiFieldList() {
     const aSaved = await SELECT.from(T);
     const bSaved = aSaved.length > 0;
     const aRows = (bSaved ? aSaved : await suggestions()).map((m) => ({
-        field_name: m.field_name || '', api_entity: m.api_entity || '', segment: m.segment,
+        field_name: m.field_name || '', api_entity: m.api_entity || '', segment: segName(m.segment),
         api_property: m.api_property || '', suggested_name: ''
     }));
     const oTaken = new Set(aRows.map(targetKey));
     const oNames = new Set(aRows.map((r) => r.field_name).filter(Boolean));
     // the API catalogue: built-in targets the saved list dropped, then more API properties
-    const aMore = (bSaved ? builtIn() : []).concat(MORE_API_FIELDS.map((a) => (
-        { field_name: a[2], segment: a[0], api_property: a[1] })));
+    const aKnown = builtIn().concat(MORE_API_FIELDS.map((a) => ({ field_name: a[2], segment: a[0], api_property: a[1] })));
+    // … and every other property of the S/4 API that the portal does not fill itself.
+    // Dunning, withholding tax and partner functions are one segment each for customer
+    // and supplier: the usual field name is found by the short code.
+    const mUsual = new Map(aKnown.map((m) => [`${segCode(m.segment)}|${m.api_property}`, m.field_name]));
+    const isOld = (m) => (findSegment(m.segment) || {}).old;
+    const aMore = (bSaved ? aKnown : aKnown.slice(builtIn().length)).filter((m) => !isOld(m));
+    SEGMENTS.forEach((o) => Object.keys(CATALOG[o.name] || {}).filter((s) => !(o.given || []).includes(s)).forEach((s) => {
+        aMore.push({ field_name: mUsual.get(`${o.code}|${s}`) || '', segment: o.name, api_property: s });
+    }));
     // saved rows without a field name get the usual name as suggestion too
     aRows.filter((r) => !r.field_name).forEach((r) => {
         const o = aMore.find((m) => targetKey(m) === targetKey(r) && !oNames.has(m.field_name));
@@ -443,7 +454,7 @@ async function apiFieldList() {
         oTaken.add(targetKey(m));
         // the suggestion goes in its own column: uploading the list unchanged
         // saves the property without a field name
-        aRows.push({ field_name: '', api_entity: '', segment: m.segment, api_property: m.api_property,
+        aRows.push({ field_name: '', api_entity: '', segment: segName(m.segment), api_property: m.api_property,
             suggested_name: oNames.has(m.field_name) ? '' : m.field_name });
     });
     return sortRows(aRows);
@@ -467,7 +478,7 @@ async function uploadAPIMappings(req) {
     const errors = [];
     let aPlan = [];                // { row, id, mapping }
     const mNameRow = new Map();    // field_name → row
-    const oKeys = new Set();       // rowKey of the good rows so far
+    const mKeys = new Map();       // rowKey of the good rows so far → all of them have a field name
     const oFileKeys = new Set();   // rowKey of every row, also of those with an error
     let skipped = 0;
     rows.forEach((r, i) => {
@@ -485,34 +496,36 @@ async function uploadAPIMappings(req) {
             err(`Technical Field Name "${sName}": use letters, digits and _ only, optionally with a table in front (KNVV.WAERS).`);
         } else if (!mFieldNames.has(sName)) { err(notAField(sName)); }
         const sSegIn = text(r.segment);
-        const sSeg = SEGMENT_BY_NORM[sSegIn.toUpperCase().replace(/\s/g, '')];
+        const sSeg = findSegment(sSegIn) && segCode(sSegIn);
         if (!sSegIn) { err('API Segment is required.'); }
-        else if (!sSeg) { err(`Unknown API Segment "${sSegIn}". Allowed: ${SEGMENT_ORDER.join(', ')}.`); }
+        else if (!sSeg) { err(`Unknown API Segment "${sSegIn}". Use the segment names of Download API Field List (A_BusinessPartner, A_BusinessPartnerAddress …).`); }
         // API Name is taken over as it is in the file
         const sEntity = text(r.api_entity);
         if (sEntity.length > 80) { err(`API Name "${sEntity}" is longer than 80 characters.`); }
 
         const sProp = text(r.api_property);
         if (sSeg === 'partnerLink') {
-            if (sProp) { err('API Segment partnerLink takes no API Property (leave it empty).'); }
+            if (sProp) { err('API Segment ${segName(sSeg)} takes no API Property (leave it empty).'); }
         } else if (sSeg === 'name') {
-            if (!/^[1-4]$/.test(sProp)) { err('API Segment name: API Property must be the name number 1-4.'); }
+            if (!/^[1-4]$/.test(sProp)) { err('API Segment ${segName(sSeg)}: API Property must be the name number 1-4.'); }
         } else if (sSeg === 'kna1Tax') {
-            if (!/^[0-5]$/.test(sProp)) { err('API Segment kna1Tax: API Property must be the tax number digit 0-5.'); }
+            if (!/^[0-5]$/.test(sProp)) { err('API Segment ${segName(sSeg)}: API Property must be the tax number digit 0-5.'); }
         } else if (sSeg && !sProp) { err('API Property is required.'); }
         else if (sProp && !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(sProp)) { err(`API Property "${sProp}" is not a valid property name.`); }
 
         if (sName && mNameRow.has(sName)) { err(`Technical Field Name "${sName}" is already in row ${mNameRow.get(sName)} — a field maps to one API property only.`); }
-        const oKey = { api_entity: sEntity, segment: sSeg, api_property: sProp };
+        const oKey = { api_entity: sEntity, segment: segName(sSegIn), api_property: sProp };
         const sKey = rowKey(oKey);
         if (sSeg) { oFileKeys.add(sKey); }
-        if (sSeg && oKeys.has(sKey)) {
-            err(`${keyText(oKey)} is in the file more than once. API Name, API Segment and API Property are the key: keep one row per key.`);
+        // Several fields may go to the same API property (BIRTHDT and GBDAT): the filled
+        // one is sent. A second row without a field has no meaning.
+        if (sSeg && mKeys.has(sKey) && !(sName && mKeys.get(sKey))) {
+            err(`${keyText(oKey)} is in the file more than once. Each of these rows needs its own Technical Field Name, else keep one row.`);
         }
         if (errors.length > iBefore) { return; }
-        oKeys.add(sKey);
+        mKeys.set(sKey, !!sName);
         if (sName) { mNameRow.set(sName, iRow); }
-        const oMapping = { field_name: sName || null, api_entity: sEntity || null, segment: sSeg,
+        const oMapping = { field_name: sName || null, api_entity: sEntity || null, segment: segName(sSegIn),
             api_property: sProp || null, active: true };
         oMapping.value_type = valueTypeOf(oMapping, mFieldNames.get(sName));
         aPlan.push({ row: iRow, id: '', mapping: oMapping });
@@ -520,19 +533,25 @@ async function uploadAPIMappings(req) {
     if (!aPlan.length && !errors.length) { return req.reject(400, 'The file contains no API mappings. Nothing was saved.'); }
 
     // ── 2. which saved mapping each row updates ─────────────────────────
-    // The saved mapping with the same key. Should older data have several: the one
-    // with the same field name, else the first; the others are removed.
+    // The saved mapping with the same key: first the one with the same field name, then
+    // the rows left over take the ones left over. Saved ones nobody takes are removed.
     const oUsed = new Set();
     const take = (p, aSame) => {
-        const o = aSame.find((m) => (m.field_name || null) === p.mapping.field_name) || aSame[0];
+        const aFree = aSame.filter((m) => !oUsed.has(m.mapping_id));
+        const o = aFree.find((m) => (m.field_name || null) === p.mapping.field_name) || aFree[0];
         if (o) { p.id = o.mapping_id; oUsed.add(o.mapping_id); }
     };
-    aPlan.forEach((p) => take(p, aOld.filter((m) => rowKey(m) === rowKey(p.mapping))));
+    const mOldByKey = new Map();
+    aOld.forEach((m) => { mOldByKey.set(rowKey(m), (mOldByKey.get(rowKey(m)) || []).concat(m)); });
+    const sameKey = (p) => mOldByKey.get(rowKey(p.mapping)) || [];
+    aPlan.forEach((p) => take(p, sameKey(p).filter((m) => (m.field_name || null) === p.mapping.field_name)));
+    aPlan.filter((p) => !p.id).forEach((p) => take(p, sameKey(p)));
     // Only the API Name was changed in the file: the saved mapping of the same segment
     // and property whose own key is not in the file any more. It keeps its ID and
     // Change History. Everything else is a new mapping.
-    aPlan.filter((p) => !p.id).forEach((p) => take(p, aOld.filter((m) =>
-        targetKey(m) === targetKey(p.mapping) && !oUsed.has(m.mapping_id) && !oFileKeys.has(rowKey(m)))));
+    const sameTarget = (p) => aOld.filter((m) => targetKey(m) === targetKey(p.mapping) && !oFileKeys.has(rowKey(m)));
+    aPlan.filter((p) => !p.id).forEach((p) => take(p, sameTarget(p).filter((m) => (m.field_name || null) === p.mapping.field_name)));
+    aPlan.filter((p) => !p.id).forEach((p) => take(p, sameTarget(p)));
     // Mappings that go: replaced by a row of the file with the same key; and,
     // without errors, everything that is not in the file.
     const goneOf = () => {

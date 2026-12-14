@@ -94,7 +94,7 @@
 
                     <columns>
                         <Column width="16rem" vAlign="Middle"><Label text="API Name" design="Bold"/></Column>
-                        <Column width="10rem" vAlign="Middle"><Label text="API Segment" design="Bold"/></Column>
+                        <Column width="20rem" vAlign="Middle"><Label text="API Segment" design="Bold"/></Column>
                         <Column width="16rem" vAlign="Middle"><Label text="API Property" design="Bold"/></Column>
                         <Column width="14rem" vAlign="Middle"><Label text="Technical Field Name" design="Bold"/></Column>
                     </columns>

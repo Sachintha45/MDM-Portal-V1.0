@@ -350,7 +350,7 @@ entity APIFieldMapping : managed {
     key mapping_id   : String(10);
         field_name   : String(80);            // null = not mapped yet
         api_entity   : String(80);
-        segment      : String(30)  not null;
+        segment      : String(80)  not null;         // name of the S/4 entity (srv/bp-api-segments.js)
         api_property : String(80);
         value_type   : String(10);            // empty = text, date, flag; set by the server (api-mapping.js)
         active       : Boolean     not null default true;   // not maintained on the screen or in the file
