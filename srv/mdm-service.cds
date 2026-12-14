@@ -734,7 +734,10 @@ service MDMPortalService {
         cr_id: String,
         step_number: Integer,
         comment: String,
-        action: String // APPROVE | REJECT | SEND_BACK
+        action: String, // APPROVE | REJECT | SEND_BACK
+        // modifiedAt of the request as the approver saw it: the decision is
+        // refused when the requester has changed the request since then
+        seen_modified_at: String
     ) returns {
         success: Boolean;
         message: String;

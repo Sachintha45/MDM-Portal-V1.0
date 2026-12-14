@@ -887,13 +887,17 @@ sap.ui.define([
                     cr_id: this._sCrId,
                     step_number: this._iStepNumber,
                     comment: sComment,
-                    action: sAction
+                    action: sAction,
+                    // the version on screen: refused if the requester changed it since
+                    seen_modified_at: (this._oCr && this._oCr.modifiedAt) || null
                 })
             })
             .then(function (r) {
                 if (!r.ok) {
                     return r.json().then(function (e) {
-                        throw new Error((e.error && e.error.message) || "HTTP " + r.status);
+                        var oErr = new Error((e.error && e.error.message) || "HTTP " + r.status);
+                        oErr.changed = r.status === 409;   // the requester changed the request meanwhile
+                        throw oErr;
                     });
                 }
                 return r.json();
@@ -929,6 +933,11 @@ sap.ui.define([
             })
             .catch(function (oErr) {
                 oVm.setProperty("/busy", false);
+                if (oErr.changed) {
+                    MessageBox.warning(oErr.message, { title: "Request Changed" });
+                    that._loadAll();   // show the current data
+                    return;
+                }
                 MessageBox.error("Could not record decision: " + oErr.message);
             });
         },

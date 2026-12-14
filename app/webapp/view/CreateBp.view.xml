@@ -8,7 +8,7 @@
     controllerName="mdm.portal.controller.CreateBp"
     displayBlock="true">
 
-    <Page id="createBpPage" busy="{rt>/busy}" busyIndicatorDelay="0"
+    <Page id="createBpPage" class="mdmDenseBp" busy="{rt>/busy}" busyIndicatorDelay="0"
           showNavButton="true" navButtonPress=".onCancel">
 
         <customHeader>
@@ -23,7 +23,7 @@
         <content>
             <!-- ── STEP 0: Create (pick category) OR Extend (pick BP) ─── -->
             <Panel id="pnlBpHeader" expandable="true" expanded="true" width="auto"
-                   class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop mdmHeaderPanel">
+                   class="mdmDenseBlock mdmHeaderPanel">
                 <headerToolbar>
                     <OverflowToolbar style="Clear">
                         <Title text="Business Partner Details" level="H5"/>
@@ -56,13 +56,13 @@
                     </VBox>
                 </HBox>
 
-                <!-- ── Correcting a failed posting: why S/4HANA rejected it ── -->
+                <!-- ── Editing a submitted request: why, and what saving does ── -->
                 <MessageStrip id="msPostingError"
-                              visible="{= !!${rt>/resubmit} }"
-                              type="Error"
+                              visible="{= !!${rt>/editNote} }"
+                              type="{rt>/editNoteType}"
                               showIcon="true"
                               class="sapUiSmallMarginTop"
-                              text="{= 'Posting to S/4HANA failed: ' + (${rt>/postingError} || 'no error details recorded') + '. Correct the data and resubmit — the request will go through approval again.' }"/>
+                              text="{rt>/editNote}"/>
 
                 <!-- ── EXTEND mode context strip ─────────────────────── -->
                 <MessageStrip id="msExtendCtx"
@@ -74,9 +74,8 @@
                               text="{= 'Existing BP: ' + ${rt>/extendBp} + '. Its current S/4HANA data is pre-filled — change any field and submit to update the BP in S/4HANA. Add a role or a new combination under Prerequisites to extend it.'}"/>
 
                 <!-- ── BP Roles + Account Group block ─────────────────── -->
-                <VBox id="rolesBlock" visible="{rt>/started}" class="sapUiSmallMarginTop">
-                    <Label text="BP Roles" required="true" labelFor="inRolesDisplay"
-                           class="sapUiTinyMarginBottom"/>
+                <VBox id="rolesBlock" visible="{rt>/started}">
+                    <Label text="BP Roles" required="true" labelFor="inRolesDisplay"/>
                     <MultiInput id="inRolesDisplay" width="100%" class="mdmRolesInput"
                                 placeholder="Click to select BP roles..."
                                 editable="true"
@@ -91,8 +90,8 @@
                         </tokens>
                     </MultiInput>
 
-                    <HBox alignItems="End" class="sapUiSmallMarginTop">
-                        <VBox width="33%" class="sapUiTinyMarginEnd">
+                    <HBox alignItems="End">
+                        <VBox width="25%" class="sapUiTinyMarginEnd">
                             <Label text="BP Account Group" required="true" labelFor="selBpAg"/>
                             <Input id="selBpAg" width="100%"
                                    placeholder="Click to select account group..."
@@ -102,21 +101,18 @@
                                    valueHelpOnly="true"
                                    valueHelpRequest=".onBpAgValueHelp"/>
                         </VBox>
-                        <VBox width="33%" class="sapUiTinyMarginEnd">
+                        <VBox width="25%" class="sapUiTinyMarginEnd">
                             <Label text="BP Number" labelFor="inBpNumber"/>
                             <Input id="inBpNumber" width="100%" value="{rt>/bpNumber}"
                                    editable="{rt>/bpNumberEditable}"
                                    placeholder="{rt>/bpNumberPlaceholder}"/>
                         </VBox>
-                        <VBox width="33%">
+                        <VBox width="25%" class="sapUiTinyMarginEnd">
                             <Label text="Number Range" labelFor="inNumberRange"/>
                             <Input id="inNumberRange" width="100%" value="{rt>/numberRange}"
                                    editable="false"/>
                         </VBox>
-                    </HBox>
-
-                    <HBox alignItems="End" class="sapUiSmallMarginTop">
-                        <VBox width="33%" class="sapUiTinyMarginEnd">
+                        <VBox width="25%">
                             <Label text="Priority" labelFor="selPriority"/>
                             <Select id="selPriority" width="100%"
                                     selectedKey="{rt>/priority}">
@@ -148,14 +144,14 @@
 
             <!-- ── Active Role switcher — only shown when a selected role has
                  auto-pulled prerequisite roles (wireframe: hidden for single role) ── -->
-            <VBox visible="{rt>/hasRoles}" class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop sapUiTinyMarginBottom">
-                <Label id="cbpRoleBarLabel" text="ACTIVE ROLE" class="sapUiTinyMarginBottom mdmRoleBarLabel"/>
+            <VBox visible="{rt>/hasRoles}" class="mdmDenseBlock">
+                <Label id="cbpRoleBarLabel" text="ACTIVE ROLE" class="mdmRoleBarLabel"/>
                 <SegmentedButton id="cbpRoleBar" width="100%" select=".onActiveRoleChange"/>
             </VBox>
 
             <!-- ── Dynamic tabs (built in controller from selected roles) ── -->
             <IconTabBar id="cbpTabs" headerMode="Inline" visible="{rt>/hasRoles}" expanded="true"
-                        class="sapUiMediumMarginBeginEnd sapUiResponsiveContentPadding">
+                        class="mdmDenseBlock sapUiNoContentPadding">
                 <items/>
             </IconTabBar>
         </content>
@@ -164,12 +160,12 @@
             <OverflowToolbar>
                 <ToolbarSpacer/>
                 <Button id="btnCancel"     text="Cancel"          type="Default"     press=".onCancel"/>
-                <!-- Hidden while correcting a failed posting: that request can
-                     only be resubmitted (see SaveBPChangeRequest) -->
+                <!-- Hidden once a request was submitted: it can only be
+                     changed or resubmitted (see SaveBPChangeRequest) -->
                 <Button id="btnSaveDraft"  text="Save Draft"      icon="sap-icon://save"
                         type="Transparent" press=".onSaveDraft"   enabled="{rt>/started}"
-                        visible="{= !${rt>/resubmit} }"/>
-                <Button id="btnSaveCreate" text="{= ${rt>/resubmit} ? 'Save &amp; Resubmit' : 'Save &amp; Create' }"
+                        visible="{= !${rt>/resubmit} &amp;&amp; !${rt>/inApproval} }"/>
+                <Button id="btnSaveCreate" text="{= ${rt>/inApproval} ? 'Save Changes' : ${rt>/resubmit} ? 'Save &amp; Resubmit' : 'Save &amp; Create' }"
                         type="Emphasized"
                         press=".onSaveCreate" enabled="{rt>/canSave}"/>
             </OverflowToolbar>

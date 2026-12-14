@@ -125,11 +125,16 @@
                     <Button id="btnEdit"   text="Edit Draft"      icon="sap-icon://edit"
                             visible="{= ${view>/status} === 'DRAFT'}"
                             press=".onEditDraft"/>
-                    <!-- Approved, but S/4HANA rejected the posting: correct the
-                         data and send it through the approvals again -->
+                    <!-- Submitted, but no approver has decided yet -->
+                    <Button id="btnEditInApproval" text="Edit" icon="sap-icon://edit"
+                            visible="{view>/canEditInApproval}"
+                            press=".onEditDraft"/>
+                    <!-- Approved but S/4HANA rejected the posting, or sent back by
+                         an approver: correct the data and send it through the
+                         approvals again -->
                     <Button id="btnEditResubmit" text="Edit &amp; Resubmit" icon="sap-icon://edit"
                             type="Emphasized"
-                            visible="{= ${view>/status} === 'POSTING_FAILED'}"
+                            visible="{= ${view>/status} === 'POSTING_FAILED' || (${view>/status} === 'SENT_BACK' &amp;&amp; ${view>/isRequester})}"
                             press=".onEditDraft"/>
                     <Button id="btnSubmit" text="Submit"          icon="sap-icon://paper-plane"
                             type="Emphasized"

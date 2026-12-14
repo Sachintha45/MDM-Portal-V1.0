@@ -9,7 +9,9 @@
  *  - Fields with the same Line Number share one row of their section; on one line
  *    of a section every field has its own Position (an empty Position takes the
  *    next free one). A Position needs a Line Number.
- *  - Line label: one text per line (the same, or empty, on its other fields).
+ *  - Line label: with one label on a line (on one field, or the same text on several)
+ *    it is the label of the whole line; with different labels each is shown in front
+ *    of its own field.
  *  - The input length is not part of it: it is the field's Max Length (Maintain Fields).
  *  - Description display: None or Beside, for any field.
  *  - The field's sequence follows its line: Line Number × 100 + Position.
@@ -79,14 +81,8 @@ function checkRoleLayout(aItems, mField, err) {
     });
     mLine.forEach((aLine) => {
         const mPos = new Map();
-        let sLabel = null, oLabelAt = null;
         aLine.forEach((it) => {
             const L = it.layout;
-            if (L.label) {
-                if (sLabel && L.label !== sLabel && (it.row || oLabelAt.row)) {
-                    err(it.row || oLabelAt.row, `Line ${L.line}: Line label "${L.label}" differs from "${sLabel}" on the same line of the section.`);
-                } else if (!sLabel) { sLabel = L.label; oLabelAt = it; }
-            }
             if (!L.pos) { return; }
             const oOther = mPos.get(L.pos);
             if (oOther && (it.row || oOther.row)) {

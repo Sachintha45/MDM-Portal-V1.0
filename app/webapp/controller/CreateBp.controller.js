@@ -147,7 +147,9 @@ sap.ui.define([
                 + "/ChangeRequests('" + encodeURIComponent(sCrId) + "')"
                 + "?$expand=bp_roles,field_values";
 
-            fetch(sUrl, { headers: { Accept: "application/json" } })
+            this._pLookups.then(function () {
+                return fetch(sUrl, { headers: { Accept: "application/json" } });
+            })
             .then(function (r) {
                 if (!r.ok) { throw new Error("HTTP " + r.status); }
                 return r.json();
@@ -155,14 +157,40 @@ sap.ui.define([
             .then(function (oData) {
                 oRt.setProperty("/busy", false);
 
-                // ── 0. Approved but S/4HANA rejected the posting ─────
-                var bResubmit = oData.status === "POSTING_FAILED";
-                oRt.setProperty("/resubmit",     bResubmit);
-                oRt.setProperty("/postingError", bResubmit ? (oData.posting_error || "") : "");
-                if (bResubmit) {
-                    oRt.setProperty("/status",   "Posting Failed");
-                    oRt.setProperty("/subtitle", "Correcting failed posting — " + sCrId +
+                // Only these can still be changed (the server checks it again)
+                if (["DRAFT", "POSTING_FAILED", "SENT_BACK", "IN_APPROVAL"].indexOf(oData.status) < 0) {
+                    this._onRouteMatched();
+                    MessageBox.warning("Request " + sCrId + " can no longer be edited.");
+                    this.getOwnerComponent().getRouter().navTo("myRequestDetail", { crId: encodeURIComponent(sCrId) }, true);
+                    return;
+                }
+
+                // ── 0. Already submitted: waiting for approval, sent back
+                //       by an approver, or rejected by S/4HANA on posting ──
+                var bInApproval = oData.status === "IN_APPROVAL";
+                var bResubmit   = oData.status === "POSTING_FAILED" || oData.status === "SENT_BACK";
+                oRt.setProperty("/inApproval", bInApproval);
+                oRt.setProperty("/resubmit",   bResubmit);
+                if (bInApproval) {
+                    oRt.setProperty("/status",       "In Approval");
+                    oRt.setProperty("/subtitle",     "Changing submitted request — " + sCrId);
+                    oRt.setProperty("/editNoteType", "Information");
+                    oRt.setProperty("/editNote",     "This request is waiting for approval. You can change it until an " +
+                        "approver decides on it. The approver is informed about your changes.");
+                } else if (oData.status === "SENT_BACK") {
+                    oRt.setProperty("/status",       "Sent Back");
+                    oRt.setProperty("/subtitle",     "Correcting sent back request — " + sCrId);
+                    oRt.setProperty("/editNoteType", "Warning");
+                    oRt.setProperty("/editNote",     "An approver sent this request back. Correct the data and " +
+                        "resubmit — the request will go through approval again.");
+                } else if (bResubmit) {
+                    oRt.setProperty("/status",       "Posting Failed");
+                    oRt.setProperty("/subtitle",     "Correcting failed posting — " + sCrId +
                         ". Resubmitting restarts the approval process.");
+                    oRt.setProperty("/editNoteType", "Error");
+                    oRt.setProperty("/editNote",     "Posting to S/4HANA failed: " +
+                        (oData.posting_error || "no error details recorded") +
+                        ". Correct the data and resubmit — the request will go through approval again.");
                 }
 
                 // ── 1. Restore header selections ─────────────────────
@@ -346,7 +374,9 @@ sap.ui.define([
                     this._onRoleKeysChanged(aRoleKeys);
                 }
 
-                MessageToast.show(bResubmit
+                MessageToast.show(bInApproval
+                    ? sCrId + " loaded — make your changes and save."
+                    : bResubmit
                     ? sCrId + " loaded \u2014 correct the data and resubmit for approval."
                     : "Draft " + sCrId + " loaded \u2014 make your changes and save.");
 
@@ -387,10 +417,14 @@ sap.ui.define([
                 // schema's own default. User can switch to HIGH on screen.
                 priority         : "NORMAL",
                 crId             : "",
-                // true while correcting a POSTING_FAILED request: it can
-                // only be resubmitted (approvals restart), not saved as draft
+                // true while correcting a POSTING_FAILED or SENT_BACK request: it
+                // can only be resubmitted (approvals restart), not saved as draft
                 resubmit         : false,
-                postingError     : "",
+                // true while changing a request no approver has decided on yet
+                inApproval       : false,
+                // message strip of these two cases
+                editNote         : "",
+                editNoteType     : "Information",
                 busy             : false,
                 // header strip
                 catDisp          : "\u2014",
@@ -440,7 +474,7 @@ sap.ui.define([
             var oModel = this.getOwnerComponent().getModel();
 
             // BP Categories
-            oModel.bindList("/BPCategories", null, [new Sorter("sequence")], [
+            var pCat = oModel.bindList("/BPCategories", null, [new Sorter("sequence")], [
                 new Filter("active", FilterOperator.EQ, true)
             ]).requestContexts(0, 200).then(function (aCtx) {
                 this.getView().getModel("cat").setProperty("/items", aCtx.map(function (c) {
@@ -449,7 +483,7 @@ sap.ui.define([
             }.bind(this)).catch(this._loadError("categories"));
 
             // BP Roles
-            oModel.bindList("/BPRoles", null, [new Sorter("sequence")], [
+            var pRoles = oModel.bindList("/BPRoles", null, [new Sorter("sequence")], [
                 new Filter("active", FilterOperator.EQ, true)
             ]).requestContexts(0, 500).then(function (aCtx) {
                 this._mRoleMeta = {};
@@ -492,7 +526,7 @@ sap.ui.define([
             }.bind(this)).catch(this._loadError("roles"));
 
             // Account Groups
-            oModel.bindList("/AccountGroups", null, [new Sorter("account_group_id")], [
+            var pAg = oModel.bindList("/AccountGroups", null, [new Sorter("account_group_id")], [
                 new Filter("active", FilterOperator.EQ, true)
             ]).requestContexts(0, 500).then(function (aCtx) {
                 var aItems = [];
@@ -517,6 +551,10 @@ sap.ui.define([
                 }.bind(this));
                 this.getView().getModel("ag").setProperty("/items", aItems);
             }.bind(this)).catch(this._loadError("account groups"));
+
+            // An existing request is only filled in once these are there:
+            // its category, number range and role texts are read from them
+            this._pLookups = Promise.all([pCat, pRoles, pAg]);
 
             // Field Groups (for tab labels / icons)
             // Explicit $select: the model uses autoExpandSelect, so without it
@@ -1721,8 +1759,8 @@ sap.ui.define([
                     if (aNormalFields.length) {
                         // a plain grid, not a SimpleForm: a form floats its labels to the
                         // right of the label column, leaving an empty block in front of them
-                        var oGrid = new Grid({ hSpacing: 1, vSpacing: 0.5, defaultSpan: "XL12 L12 M12 S12" });
-                        oGrid.addStyleClass("sapUiSmallMarginBeginEnd sapUiSmallMarginTop");
+                        var oGrid = new Grid({ hSpacing: 1, vSpacing: 0, defaultSpan: "XL12 L12 M12 S12" });
+                        oGrid.addStyleClass("sapUiTinyMarginBeginEnd mdmLayoutGrid");
                         this._addLayoutRows(oGrid, aNormalFields);
                         oPanelContent.addItem(oGrid);
                     }
@@ -1736,7 +1774,6 @@ sap.ui.define([
                         headerText: (oSubMeta.description || oBucket.key) + " (" + oBucket.fields.length + ")",
                         expandable: true, expanded: iIdx === 0, content: [oPanelContent]
                     });
-                    oPanel.addStyleClass("sapUiSmallMarginBottom");
                     oPanel.addStyleClass("sapUiNoContentPadding");
                     oTabContent.addItem(oPanel);
                 }.bind(this));
@@ -1765,13 +1802,17 @@ sap.ui.define([
         // ── Screen layout of a section (BP Roles > Field Assignment) ──
         // Within a section, Line Number is the vertical order and Position the
         // horizontal order: fields with the same line share one form row and one label
-        // (the Line Label, else the field labels joined with " / "). Fields without a
+        // (the Line Label, else the field labels joined with " / "). When fields of one
+        // line have different Line Labels, each label is shown in front of its own field
+        // (a field without one follows the field before it). Fields without a
         // line follow, one per row, by sequence. A field on a line
         // gets a width that follows its length; Description Position "Beside" shows the
         // description of the selected value next to the input.
         // oGrid (sap.ui.layout.Grid): each line starts a new row with its label in 3 of
         // 12 cells (XL/L/M), left-aligned; the fields share the other 9. On a phone (S)
-        // the label and every field take a full row.
+        // the label and every field take a full row. The css (Consistency.css, mdmLw* /
+        // mdmC*) narrows the label column to the longest label of the section and gives
+        // the fields the rest in the same proportions.
         _addLayoutRows: function (oGrid, aFields) {
             var FIELD_CELLS = 9, DESC_CELLS = 3;
             var aSorted = aFields.slice().sort(function (a, b) {
@@ -1791,40 +1832,71 @@ sap.ui.define([
                 return Math.max(2, Math.min(FIELD_CELLS, Math.ceil(f.length / 6) + 1));
             };
 
+            // width of the label column in rem: the longest label, 5 to 16 (longer ones wrap)
+            var iLabelRem = 5;
+            var oMeasure  = document.createElement("canvas").getContext("2d");
+            oMeasure.font = "bold 12px '72', Arial, sans-serif";
+
             aLines.forEach(function (oLine) {
                 var aF = oLine.fields;
                 var bSized = aF.length > 1 || !!aF[0].line;
-                var sLabel = (aF.length === 1 && !aF[0].lineLabel) ? aF[0].description
-                    : (aF.map(function (f) { return f.lineLabel; }).filter(Boolean)[0] ||
-                       aF.map(function (f) { return f.description; }).join(" / "));
+                var aLabels = aF.map(function (f) { return f.lineLabel; }).filter(Boolean);
+                var bOwnLabels = aLabels.some(function (s) { return s !== aLabels[0]; });
+                var sLabel = bOwnLabels ? (aF[0].lineLabel || aF[0].description)
+                    : (aF.length === 1 && !aF[0].lineLabel) ? aF[0].description
+                    : (aLabels[0] || aF.map(function (f) { return f.description; }).join(" / "));
+                var fnRequired = function (f) { return f.status === "REQUIRED"; };
+                // the fields a label stands for: own labels = up to the next labelled field
+                var fnLabelled = function (i) {
+                    var iEnd = i + 1;
+                    while (iEnd < aF.length && !(bOwnLabels && aF[iEnd].lineLabel)) { iEnd++; }
+                    return aF.slice(i, iEnd);
+                };
                 var oLabel = new Label({
                     text: sLabel,
                     showColon: true,
                     wrapping: true,
-                    required: aF.some(function (f) { return f.status === "REQUIRED"; }),
+                    required: fnLabelled(0).some(fnRequired),
                     layoutData: new GridData({ span: "XL3 L3 M3 S12", linebreak: true })
                 });
-                oLabel.addStyleClass("sapUiTinyMarginTop mdmLayoutLabel");   // in line with the input text
+                // + colon, required star and the space to the first field
+                iLabelRem = Math.max(iLabelRem, Math.min(16, Math.ceil((oMeasure.measureText(sLabel).width * 1.08 + 34) / 16)));
+                oLabel.addStyleClass("mdmLayoutLabel");   // in line with the input text
                 oGrid.addContent(oLabel);
 
                 // the controls of the line, with the cells each asks for
                 var aParts = [];
-                aF.forEach(function (f) {
+                aF.forEach(function (f, i) {
                     var oCtrl = this._fieldControl(f);
+                    if (bOwnLabels && i && f.lineLabel) {
+                        var oOwn = new Label({
+                            text: f.lineLabel, showColon: true, wrapping: true, labelFor: oCtrl,
+                            required: fnLabelled(i).some(fnRequired)
+                        });
+                        oOwn.addStyleClass("mdmLayoutOwnLabel");
+                        // about 13 characters fit in one cell
+                        aParts.push({ ctrl: oOwn, label: true, cells: Math.min(3, Math.ceil((f.lineLabel.length + 2) / 13)) });
+                    }
                     if (aF.length > 1 && oCtrl.setTooltip && !oCtrl.getTooltip()) { oCtrl.setTooltip(f.description); }
                     aParts.push({ ctrl: oCtrl, cells: cellsOf(f, bSized) });
                     var oDesc = f.descBeside && this._descBesideText(f);
                     if (oDesc) { aParts.push({ ctrl: oDesc, cells: DESC_CELLS, desc: true }); }
                 }.bind(this));
 
-                // more than fits: shrink every part in proportion (at least 1 cell each)
-                var iSum = aParts.reduce(function (n, p) { return n + p.cells; }, 0);
-                if (iSum > FIELD_CELLS) {
+                // more than fits: the labels keep their width (1 cell each if there is no
+                // room for that), the other parts shrink in proportion (at least 1 cell each)
+                var fnSum = function (a) { return a.reduce(function (n, p) { return n + p.cells; }, 0); };
+                var aOwn  = aParts.filter(function (p) { return p.label; });
+                var aRest = aParts.filter(function (p) { return !p.label; });
+                if (FIELD_CELLS - fnSum(aOwn) < aRest.length * 2) { aOwn.forEach(function (p) { p.cells = 1; }); }
+                var iRoom = Math.max(aRest.length, FIELD_CELLS - fnSum(aOwn));
+                var iSum  = fnSum(aRest);
+                if (iSum > iRoom) {
                     var iUsed = 0;
-                    aParts.forEach(function (p, i) {
-                        var iLeft = FIELD_CELLS - iUsed - (aParts.length - 1 - i);
-                        p.cells = i === aParts.length - 1 ? Math.max(1, FIELD_CELLS - iUsed)
-                            : Math.max(1, Math.min(iLeft, Math.floor(p.cells * FIELD_CELLS / iSum)));
+                    aRest.forEach(function (p, i) {
+                        var iLeft = iRoom - iUsed - (aRest.length - 1 - i);
+                        p.cells = i === aRest.length - 1 ? Math.max(1, iRoom - iUsed)
+                            : Math.max(1, Math.min(iLeft, Math.floor(p.cells * iRoom / iSum)));
                         iUsed += p.cells;
                     });
                 }
@@ -1832,10 +1904,11 @@ sap.ui.define([
                     p.ctrl.setLayoutData(new GridData({
                         span: "XL" + p.cells + " L" + p.cells + " M" + p.cells + " S12"
                     }));
-                    p.ctrl.addStyleClass("mdmLayoutField");   // moved 1 cm towards the label (css)
+                    p.ctrl.addStyleClass("mdmLayoutField mdmC" + p.cells);
                     oGrid.addContent(p.ctrl);
                 });
             }.bind(this));
+            oGrid.addStyleClass("mdmLw" + iLabelRem);
         },
 
         // Text with the description of the value selected in a Dropdown / Search Help
@@ -1864,7 +1937,7 @@ sap.ui.define([
                     formatter: fnDesc
                 }
             });
-            oText.addStyleClass("sapUiTinyMarginTop mdmLayoutDesc");
+            oText.addStyleClass("mdmLayoutDesc");
             this._loadValueList(sSet).then(function () {
                 this._oRt.setProperty("/valueListTick", (this._oRt.getProperty("/valueListTick") || 0) + 1);
             }.bind(this)).catch(function () {});
@@ -2639,8 +2712,6 @@ sap.ui.define([
             var oBody = new VBox({ width: "75%", items: [this._buildGridFieldControl(f)] });
             oBody.addStyleClass("mdmGridFieldBody");
             var oSection = new HBox({ width: "100%", alignItems: "Start", items: [oLabelBox, oBody] });
-            oSection.addStyleClass("sapUiSmallMarginTop");
-            oSection.addStyleClass("sapUiSmallMarginBottom");
             oSection.addStyleClass("mdmGridFieldSection");
             return oSection;
         },
@@ -3745,17 +3816,20 @@ sap.ui.define([
         },
 
         _confirmSaveCreate: function (aSapNotes) {
-            var bResubmit = this._oRt.getProperty("/resubmit");
+            var bResubmit   = this._oRt.getProperty("/resubmit");
+            var bInApproval = this._oRt.getProperty("/inApproval");
             // Warning / Information messages of validation rules and SAP checks do not block — show them here
             var aNotes = (this._aValNotes || []).concat(aSapNotes || []);
             var sNotes = aNotes.length ? "\n\nPlease note:\n" + aNotes.join("\n") : "";
             MessageBox.confirm(
-                (bResubmit
+                (bInApproval
+                    ? "Save the changes to this request?\n\nIt stays in approval and the approver sees the new data."
+                    : bResubmit
                     ? "Resubmit the corrected request?\n\nIt will go through the full approval process " +
                       "again and is posted to S/4HANA once the last approval is given."
                     : "Submit this change request for approval?") + sNotes,
                 {
-                    title  : bResubmit ? "Save & Resubmit" : "Save & Create",
+                    title  : bInApproval ? "Save Changes" : bResubmit ? "Save & Resubmit" : "Save & Create",
                     actions: [MessageBox.Action.YES, MessageBox.Action.NO],
                     onClose: function (sAction) {
                         if (sAction === MessageBox.Action.YES) { this._saveCR(true); }
@@ -3966,7 +4040,7 @@ sap.ui.define([
                     MessageBox.success(
                         (oResult && oResult.message) || ("Change request " + sCrId + " submitted for approval."),
                         {
-                            title  : oRt.getProperty("/resubmit") ? "Resubmitted" : "Submitted",
+                            title  : oRt.getProperty("/inApproval") ? "Changes Saved" : oRt.getProperty("/resubmit") ? "Resubmitted" : "Submitted",
                             onClose: function () {
                                 this.getOwnerComponent().getRouter().navTo("home");
                             }.bind(this)
@@ -4097,6 +4171,9 @@ sap.ui.define([
         getLeaveWarning: function () {
             var oRt = this._oRt;
             if (!oRt || !oRt.getProperty("/started") || oRt.getProperty("/status") === "Submitted") { return ""; }
+            if (oRt.getProperty("/inApproval")) {
+                return "Your changes are not saved yet.\n\nIf you leave now, they are lost. The submitted request stays as it was.";
+            }
             return "This request has not been submitted yet.\n\nIf you leave now, everything you entered is lost.";
         },
 

@@ -369,7 +369,7 @@ entity BPRoleField : managed {
         // same line number share one row; empty = a row of its own, by sequence.
         line_number     : Integer;
         line_position   : Integer;               // order on the line: 1, 2 …
-        line_label      : String(100);           // label of the line; empty = the field labels joined with " / "
+        line_label      : String(100);           // one per line: label of the whole line; different ones: each in front of its field; none: the field labels joined with " / "
         desc_display    : DescDisplay default 'NONE';   // fields with a search help: description beside the input
 }
 

@@ -293,9 +293,9 @@ class MDMPortalService extends cds.ApplicationService {
          * Approve/Reject a release step
          */
         this.on('approveReleaseStep', async (req) => {
-            const { cr_id, step_number, comment, action } = req.data;
+            const { cr_id, step_number, comment, action, seen_modified_at } = req.data;
             try {
-                const result = await this._applyStepDecision(cr_id, step_number, action, comment, req.user.id);
+                const result = await this._applyStepDecision(cr_id, step_number, action, comment, req.user.id, seen_modified_at);
                 return {
                     success: result.success,
                     message: result.message,
@@ -308,7 +308,8 @@ class MDMPortalService extends cds.ApplicationService {
                 };
             } catch (error) {
                 console.error('approveReleaseStep error:', error);
-                return req.error(error.status || 500, error.status === 400 ? error.message : `Failed to approve step: ${error.message}`);
+                return req.error(error.status || 500, error.status === 400 || error.status === 409
+                    ? error.message : `Failed to approve step: ${error.message}`);
             }
         });
 
@@ -1360,6 +1361,32 @@ class MDMPortalService extends cds.ApplicationService {
             }
         };
 
+        // Tells the approvers who currently have the request that its
+        // requester changed it. Never throws — a missing notification must
+        // not block the change itself.
+        this._notifyApproversOfChange = async function (crId, actorId) {
+            try {
+                const aStages = await this._computeApprovalStages(crId);
+                const aApprovers = [...new Set((aStages[0] || []).map(s => s.assigned_to).filter(Boolean))];
+                if (!aApprovers.length) { return; }
+                const sAbout = await this._crShortDescription(crId);
+                await cds.db.run(INSERT.into('mdm.portal.Notification').entries(aApprovers.map(a => ({
+                    notification_id: uuid(),
+                    cr_cr_id: crId,
+                    event_type: 'ASSIGNED',
+                    recipient: a,
+                    channel: 'IN_APP',
+                    subject: `Change Request ${crId} was changed and needs your approval`,
+                    body: `Change request ${crId}${sAbout} was changed by ${actorId} while waiting for your approval. ` +
+                        'Open My Approvals to review the current data.',
+                    status: 'SENT',
+                    sent_at: new Date()
+                }))));
+            } catch (e) {
+                console.error(`[notify] Failed to tell the approvers about the change of CR ${crId}:`, e.message);
+            }
+        };
+
         // Shared core for recording one approve/reject/send-back decision
         // on a CR's release step — used by BOTH the manual approveReleaseStep
         // action and the BPA-facing recordApprovalDecision callback, so the
@@ -1369,8 +1396,21 @@ class MDMPortalService extends cds.ApplicationService {
         // instance(s) — or marks the CR fully APPROVED if this was the
         // last stage. This is the actual mechanism behind "approving
         // notifies the next approver".
-        this._applyStepDecision = async function (crId, stepNumber, decision, comment, actorId) {
+        // seenModifiedAt (optional): modifiedAt of the request as the approver
+        // saw it. The requester may still change a request until the first
+        // decision, so a decision on an older version is refused.
+        this._applyStepDecision = async function (crId, stepNumber, decision, comment, actorId, seenModifiedAt) {
             const db = cds.db;
+
+            // Locked: see the same lock in SaveBPChangeRequest
+            const oHeader = await SELECT.one.from('mdm.portal.CRHeader').where({ cr_id: crId }).forUpdate();
+            if (seenModifiedAt && oHeader && oHeader.modifiedAt &&
+                new Date(seenModifiedAt).getTime() !== new Date(oHeader.modifiedAt).getTime()) {
+                const oChanged = new Error(`Request ${crId} was changed by the requester after you opened it. ` +
+                    'Please review the current data and decide again.');
+                oChanged.status = 409;
+                throw oChanged;
+            }
 
             const step = await SELECT.one.from('mdm.portal.CRReleaseStep')
                 .where({ cr_cr_cr_id: crId, step_number: stepNumber });
@@ -2121,6 +2161,12 @@ class MDMPortalService extends cds.ApplicationService {
         //  Persists Create BP form state to CRHeader + CRBPRole + CRFieldValue.
         //  Called by both "Save Draft" (submit=false) and "Save & Create" (submit=true).
         // =====================================================================
+        // Field values of a request as { "role/instance/field/column/row": value }
+        const fieldValueMap = (aRows) => Object.fromEntries((aRows || []).map(fv => [
+            [fv.role_id || '', fv.instance_no || 1, fv.field_field_id || fv.field_id, fv.column_name || '', fv.counter || 0].join('/'),
+            String(fv.new_value ?? '')
+        ]));
+
         this.on('SaveBPChangeRequest', async (req) => {
             const db = cds.db;
             const {
@@ -2175,6 +2221,9 @@ class MDMPortalService extends cds.ApplicationService {
             // corrected and resubmitted — its previous status/error are
             // kept for the audit log.
             let oResubmitOf = null;
+            // Set below when a request that is waiting for its first
+            // approval is being changed: { strategy_id, values } before the change.
+            let oInApprovalEdit = null;
 
             try {
                 if (isNew) {
@@ -2218,8 +2267,10 @@ class MDMPortalService extends cds.ApplicationService {
                     }
                 } else {
                     // ── Verify existing CR can still be edited ────────────
+                    // Locked, so an approval recorded at the same moment
+                    // cannot slip in between the check and the update.
                     const [existing] = await SELECT.from('mdm.portal.CRHeader')
-                        .where({ cr_id: sCrId });
+                        .where({ cr_id: sCrId }).forUpdate();
                     if (!existing) {
                         return req.error(404, `Change request ${sCrId} not found`);
                     }
@@ -2231,9 +2282,30 @@ class MDMPortalService extends cds.ApplicationService {
                     // resubmitted, not parked as a draft: a DRAFT is
                     // hard-deleted on cancel, which must not happen to a
                     // request that already carries approval history.
+                    // SENT_BACK: an approver asked for changes — corrected and
+                    // resubmitted the same way.
+                    // IN_APPROVAL: can be changed by its requester as long as
+                    // no approver has decided yet; it stays in approval.
                     const bPostingFailed = existing.status === 'POSTING_FAILED';
-                    if (existing.status !== 'DRAFT' && !bPostingFailed) {
+                    const bSentBack = existing.status === 'SENT_BACK';
+                    const bInApproval = existing.status === 'IN_APPROVAL';
+                    if (existing.status !== 'DRAFT' && !bPostingFailed && !bSentBack && !bInApproval) {
                         return req.error(400, `Cannot update CR ${sCrId} — status is ${existing.status}`);
+                    }
+                    if ((bSentBack || bInApproval) && existing.requester !== actor) {
+                        return req.error(403, `Only the requester (${existing.requester}) can change request ${sCrId}.`);
+                    }
+                    if ((bSentBack || bInApproval) && !submit) {
+                        return req.error(400, `Request ${sCrId} was already submitted and cannot be saved as a draft.`);
+                    }
+                    if (bInApproval) {
+                        const aSteps = await SELECT.from('mdm.portal.CRReleaseStep').where({ cr_cr_cr_id: sCrId });
+                        if (aSteps.some(s => s.status !== 'PENDING')) {
+                            return req.error(400,
+                                `Request ${sCrId} can no longer be changed — an approver has already decided on it.`);
+                        }
+                        const aOld = await SELECT.from('mdm.portal.CRFieldValue').where({ cr_cr_id: sCrId });
+                        oInApprovalEdit = { strategy_id: existing.strategy_strategy_id, values: fieldValueMap(aOld) };
                     }
                     if (bPostingFailed && !submit) {
                         return req.error(400,
@@ -2246,7 +2318,7 @@ class MDMPortalService extends cds.ApplicationService {
                         return req.error(400,
                             `CR ${sCrId} already has Business Partner ${existing.posted_object_no} in S/4HANA and cannot be resubmitted.`);
                     }
-                    if (bPostingFailed) {
+                    if (bPostingFailed || bSentBack) {
                         oResubmitOf = { status: existing.status, posting_error: existing.posting_error };
                     }
 
@@ -2261,7 +2333,8 @@ class MDMPortalService extends cds.ApplicationService {
                         business_justification         : business_justification || null,
                         priority                        : sPriority,
                         status                         : sStatus,
-                        submitted_at                   : submit ? dNow : null,
+                        // a change while waiting for approval keeps the original submit time
+                        submitted_at                   : bInApproval ? existing.submitted_at : (submit ? dNow : null),
                         // The old S/4 error no longer applies to the
                         // corrected data — a new failure will set it again.
                         ...(oResubmitOf ? { posting_error: null } : {}),
@@ -2357,7 +2430,15 @@ class MDMPortalService extends cds.ApplicationService {
                     }
 
                     sMatchedStrategyId = strategyResult.strategy_id;
+                }
 
+                // Changed while waiting for approval and the same approval
+                // flow still applies: the steps and the approver's open task
+                // stay as they are, the approver is only told about the change.
+                const bKeepApprovalFlow = !!oInApprovalEdit && oInApprovalEdit.strategy_id === sMatchedStrategyId;
+                if (bKeepApprovalFlow) {
+                    await this._notifyApproversOfChange(sCrId, actor);
+                } else if (submit) {
                     await UPDATE('mdm.portal.CRHeader').where({ cr_id: sCrId }).set({
                         strategy_strategy_id: sMatchedStrategyId,
                         strategy_master_data_type_master_data_type_id: 'BUSINESS PARTNER'
@@ -2368,7 +2449,7 @@ class MDMPortalService extends cds.ApplicationService {
 
                 // Notify SAP Build Process Automation on submit — same
                 // stage-based trigger used by submitChangeRequest.
-                if (submit) {
+                if (submit && !bKeepApprovalFlow) {
                     const aStages = await this._computeApprovalStages(sCrId);
                     if (aStages.length > 0) {
                         await this._triggerStage(sCrId, sMatchedStrategyId, aStages[0], actor);
@@ -2376,13 +2457,28 @@ class MDMPortalService extends cds.ApplicationService {
                 }
 
                 // ── Audit log ─────────────────────────────────────────────
-                await this.createAuditLog(
-                    'CRHeader', sCrId,
-                    isNew ? 'CREATE' : (submit ? 'SUBMIT' : 'UPDATE'),
-                    actor,
-                    oResubmitOf,
-                    oResubmitOf ? { status: sStatus, resubmitted_after_posting_failure: true } : null
-                );
+                if (oInApprovalEdit) {
+                    // Only the values that were changed, before and after
+                    const mNew = fieldValueMap(aFvRows);
+                    const mOld = oInApprovalEdit.values;
+                    const oBefore = {}, oAfter = {};
+                    new Set([...Object.keys(mOld), ...Object.keys(mNew)]).forEach(k => {
+                        if ((mOld[k] || '') === (mNew[k] || '')) { return; }
+                        oBefore[k] = mOld[k] || '';
+                        oAfter[k] = mNew[k] || '';
+                    });
+                    await this.createAuditLog('CRHeader', sCrId, 'UPDATE', actor,
+                        { strategy_id: oInApprovalEdit.strategy_id, values: oBefore },
+                        { strategy_id: sMatchedStrategyId, values: oAfter });
+                } else {
+                    await this.createAuditLog(
+                        'CRHeader', sCrId,
+                        isNew ? 'CREATE' : (submit ? 'SUBMIT' : 'UPDATE'),
+                        actor,
+                        oResubmitOf,
+                        oResubmitOf ? { status: sStatus, resubmitted_after: oResubmitOf.status } : null
+                    );
+                }
 
                 // Only a submitted CR has an approver to name; a draft has none.
                 const sApprover = submit ? this._approverNote(strategyResult) : '';
@@ -2393,7 +2489,11 @@ class MDMPortalService extends cds.ApplicationService {
                     strategy_id: submit ? sMatchedStrategyId : null,
                     first_release_code: submit && strategyResult ? (strategyResult.first_release_code || null) : null,
                     fallback: !!(submit && strategyResult && strategyResult.fallback),
-                    message: oResubmitOf
+                    message: oInApprovalEdit
+                        ? `Changes to request ${sCrId} saved. ` + (bKeepApprovalFlow
+                            ? 'It is still waiting for approval.'
+                            : 'A different approval flow now applies.' + sApprover)
+                        : oResubmitOf
                         ? `Change request ${sCrId} corrected and resubmitted for approval.` + sApprover
                         : submit
                             ? `Change request ${sCrId} submitted for approval.` + sApprover

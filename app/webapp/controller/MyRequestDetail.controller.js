@@ -24,14 +24,15 @@ sap.ui.define([
     "sap/m/VBox",
     "sap/m/HBox",
     "sap/m/Toolbar",
-    "sap/m/ToolbarSpacer"
+    "sap/m/ToolbarSpacer",
+    "mdm/portal/util/ApprovalHelper"
 ], function (
     Controller, JSONModel, MessageBox, MessageToast, MessageStrip,
     Token, SegmentedButtonItem, IconTabFilter,
     Panel, Title, Label, Text, Input, Select,
     Table, Column, ColumnListItem, ObjectIdentifier, ObjectStatus, Avatar,
     CoreItem, Icon,
-    VBox, HBox, Toolbar, ToolbarSpacer
+    VBox, HBox, Toolbar, ToolbarSpacer, ApprovalHelper
 ) {
     "use strict";
 
@@ -51,6 +52,9 @@ sap.ui.define([
                 createdAt   : "",
                 bpNumber    : "",
                 postingError: "",
+                // waiting for approval, nobody decided yet, and it is my request
+                canEditInApproval: false,
+                isRequester : false,
                 subtitle    : "",
                 roleCount   : 0,
                 activeRole  : ""
@@ -82,6 +86,8 @@ sap.ui.define([
             var oModel = this.getOwnerComponent().getModel();
             oVm.setProperty("/busy", true);
             oVm.setProperty("/crId", sCrId);
+            oVm.setProperty("/canEditInApproval", false);
+            oVm.setProperty("/isRequester", false);
             this._clearUI();
 
             var that   = this;
@@ -836,6 +842,15 @@ sap.ui.define([
                 that._aRsSteps      = aSteps;
                 that._aRsDecisions  = aDecisions;
 
+                // The requester can change the request until the first decision
+                ApprovalHelper.getCurrentUserId(that.getOwnerComponent().getModel()).then(function (sUserId) {
+                    if (that._oViewModel.getProperty("/crId") !== sCrId) { return; }
+                    var bMine = oData.requester === sUserId;
+                    that._oViewModel.setProperty("/isRequester", bMine);
+                    that._oViewModel.setProperty("/canEditInApproval", bMine && oData.status === "IN_APPROVAL" &&
+                        aSteps.length > 0 && aSteps.every(function (s) { return s.status === "PENDING"; }));
+                });
+
                 that._mReleaseCodeMeta = {};
                 aReleaseCodes.forEach(function (c) {
                     that._mReleaseCodeMeta[c.release_code_id] = {
@@ -1183,8 +1198,9 @@ sap.ui.define([
             var sStatus = this._oViewModel.getProperty("/status");
             // POSTING_FAILED: the Create BP screen opens in "correct and
             // resubmit" mode — saving it restarts the approval process.
-            if (sStatus !== "DRAFT" && sStatus !== "POSTING_FAILED") {
-                MessageBox.warning("Only DRAFT or Posting Failed requests can be edited.");
+            // SENT_BACK works the same way; IN_APPROVAL stays in approval.
+            if (["DRAFT", "POSTING_FAILED", "SENT_BACK", "IN_APPROVAL"].indexOf(sStatus) < 0) {
+                MessageBox.warning("This request can no longer be edited.");
                 return;
             }
             this.getOwnerComponent().getRouter().navTo("createBPEdit", {

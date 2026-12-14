@@ -46,7 +46,7 @@ sap.ui.define([
                 "SAP Role Name: the S/4HANA BP role (e.g. FLCU00), at most 10 characters.",
                 "BP number required / Required: Yes or No.  Sequence no: a whole number greater than 0.",
                 "Technical Field Name: one row per field of the role (repeat the role columns); the Field ID also works. A new field is added as Optional (Required Yes: Required). For a field already in the role the filled cells are updated and empty cells keep their value; Required No makes a Required field Optional.",
-                "Screen layout, per section of the field: fields with the same Line Number share one row of the screen, in the order of their Position (empty: the next free one). Line label: the label of the whole line (empty: the field labels joined with \" / \"); give it on one field of the line or the same on all.",
+                "Screen layout, per section of the field: fields with the same Line Number share one row of the screen, in the order of their Position (empty: the next free one). Line label: given on one field of the line (or the same on all) it is the label of the whole line; different labels are each shown in front of their own field; empty: the field labels joined with \" / \".",
                 "The input length on the screen is the field's Max Length (Maintain Fields).  Description field position: None or Beside (the description of the value beside the input)."
             ].forEach(function (t) { aoa.push([t]); });
             var ws = X.utils.aoa_to_sheet(aoa);
