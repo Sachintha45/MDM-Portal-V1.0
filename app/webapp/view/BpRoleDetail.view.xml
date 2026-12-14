@@ -131,23 +131,74 @@
                                        ]
                                    }">
                                 <columns>
-                                    <!-- Main ▸ Sub Group is shown once in each group header row, not on every field row -->
-                                    <Column width="20%"><Label text="Technical Name" design="Bold"/></Column>
-                                    <Column width="57%"><Label text="Description"  design="Bold"/></Column>
-                                    <Column width="15%" hAlign="Center"><Label text="Field Status"  design="Bold"/></Column>
-                                    <Column visible="{view>/editMode}" width="8%" hAlign="End"/>
+                                    <!-- Main ▸ Sub Group is shown once in each group header row, not on every field row.
+                                         Line … Description: the field's place on this role's BP screen, within its section -->
+                                    <Column width="9rem"><Label text="Technical Name" design="Bold"/></Column>
+                                    <Column minScreenWidth="Tablet" demandPopin="true"><Label text="Description"  design="Bold"/></Column>
+                                    <Column width="5rem" hAlign="Center"><Label text="Line" design="Bold" tooltip="Line Number: fields with the same line number share one row of their section"/></Column>
+                                    <Column width="5rem" hAlign="Center"><Label text="Position" design="Bold" tooltip="Order of the field on its line (empty: the next free one)"/></Column>
+                                    <Column width="11rem" minScreenWidth="Tablet" demandPopin="true"><Label text="Line Label" design="Bold" tooltip="Label of the whole line; empty = the field labels joined with ' / '"/></Column>
+                                    <Column width="6rem" hAlign="Center"><Label text="Max Length" design="Bold" tooltip="Input length on this role's screen, at most the field's Max Length"/></Column>
+                                    <Column width="7.5rem" hAlign="Center"><Label text="Description Position" design="Bold" wrapping="true" tooltip="Show the description of the value beside the input"/></Column>
+                                    <Column width="8rem" hAlign="Center"><Label text="Field Status"  design="Bold"/></Column>
+                                    <Column visible="{view>/editMode}" width="5rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onFieldRowPress">
+                                    <ColumnListItem>
                                         <cells>
                                             <Text text="{= ${assigned>technical_name} || ${assigned>field_id} }" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{assigned>description}" wrapping="false"/>
-                                            <ObjectStatus
-                                                text="{path: 'assigned>field_status', formatter: '.formatStatusText'}"
-                                                state="{path: 'assigned>field_status', formatter: '.formatStatusState'}"/>
-                                            <Button icon="sap-icon://decline" type="Transparent"
-                                                    tooltip="Remove from this role"
-                                                    press=".onRemoveAssignedField" visible="{view>/editMode}"/>
+                                            <HBox justifyContent="Center">
+                                                <Text text="{assigned>line_number}" visible="{= !${view>/editMode} }"/>
+                                                <Input value="{assigned>line_number}" type="Number" width="4rem" textAlign="Center"
+                                                       visible="{view>/editMode}" liveChange=".onLayoutChange"/>
+                                            </HBox>
+                                            <HBox justifyContent="Center">
+                                                <Text text="{assigned>line_position}" visible="{= !${view>/editMode} }"/>
+                                                <Input value="{assigned>line_position}" type="Number" width="4rem" textAlign="Center"
+                                                       visible="{view>/editMode}" liveChange=".onLayoutChange"/>
+                                            </HBox>
+                                            <HBox>
+                                                <Text text="{assigned>line_label}" wrapping="false" visible="{= !${view>/editMode} }"/>
+                                                <Input value="{assigned>line_label}" maxLength="100" width="100%"
+                                                       visible="{view>/editMode}" liveChange=".onLayoutChange"/>
+                                            </HBox>
+                                            <HBox justifyContent="Center">
+                                                <Text text="{assigned>max_length}" visible="{= !${view>/editMode} }"
+                                                      tooltip="{= ${assigned>field_length} ? 'Field Max Length: ' + ${assigned>field_length} : '' }"/>
+                                                <Input value="{assigned>max_length}" type="Number" width="5rem" textAlign="Center"
+                                                       placeholder="{= ${assigned>field_length} ? String(${assigned>field_length}) : '' }"
+                                                       tooltip="{= ${assigned>field_length} ? 'At most ' + ${assigned>field_length} + ', the Max Length of the field' : '' }"
+                                                       visible="{view>/editMode}" liveChange=".onLayoutChange"/>
+                                            </HBox>
+                                            <HBox justifyContent="Center">
+                                                <Text text="{= ${assigned>desc_display} === 'BESIDE' ? 'Beside' : 'None' }"
+                                                      visible="{= !${view>/editMode} }"/>
+                                                <Select selectedKey="{assigned>desc_display}" width="6.5rem" change=".onLayoutChange"
+                                                        visible="{view>/editMode}">
+                                                    <core:Item key="NONE" text="None"/>
+                                                    <core:Item key="BESIDE" text="Beside"/>
+                                                </Select>
+                                            </HBox>
+                                            <HBox justifyContent="Center">
+                                                <ObjectStatus visible="{= !${view>/editMode} }"
+                                                    text="{path: 'assigned>field_status', formatter: '.formatStatusText'}"
+                                                    state="{path: 'assigned>field_status', formatter: '.formatStatusState'}"/>
+                                                <Select selectedKey="{assigned>field_status}" width="7.5rem" change=".onLayoutChange"
+                                                        visible="{view>/editMode}">
+                                                    <core:Item key="REQUIRED" text="Required"/>
+                                                    <core:Item key="OPTIONAL" text="Optional"/>
+                                                    <core:Item key="SUPPRESS" text="Suppress"/>
+                                                </Select>
+                                            </HBox>
+                                            <HBox justifyContent="End">
+                                                <Button icon="sap-icon://edit" type="Transparent"
+                                                        tooltip="Default value and read-only setting of this field"
+                                                        press=".onFieldRowPress" visible="{view>/editMode}"/>
+                                                <Button icon="sap-icon://decline" type="Transparent"
+                                                        tooltip="Remove from this role"
+                                                        press=".onRemoveAssignedField" visible="{view>/editMode}"/>
+                                            </HBox>
                                         </cells>
                                     </ColumnListItem>
                                 </items>

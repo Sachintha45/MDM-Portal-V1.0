@@ -29,12 +29,14 @@ sap.ui.define([
     "sap/ui/layout/form/SimpleForm",
     "sap/ui/core/Fragment",
     "sap/m/Dialog",
-    "sap/ui/core/ListItem"
+    "sap/ui/core/ListItem",
+    "sap/ui/layout/GridData",
+    "sap/ui/layout/Grid"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
     MessageToast, MessageBox, IconTabFilter, IconTabBar, Input, ComboBox, CheckBox, DatePicker,
     Label, Panel, VBox, HBox, Text, Table, Column, ColumnListItem, Button, SegmentedButton, SegmentedButtonItem,
-    FileUploader, Item, CoreIcon, SimpleForm, Fragment, Dialog, ListItem
+    FileUploader, Item, CoreIcon, SimpleForm, Fragment, Dialog, ListItem, GridData, Grid
 ) {
     "use strict";
 
@@ -1247,7 +1249,8 @@ sap.ui.define([
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)," +
                              "grid_columns($select=column_name,description,data_type,display_type,length,source_table,search_help_code,value_table_code,value_table_source;" +
                              "$expand=validation($select=validation_id,function_name,trigger_on,error_message,input_param_1,input_param_2,input_param_3)))",
-                    $select: "role_role_id,field_field_id,field_status,sequence,read_only,default_value"
+                    $select: "role_role_id,field_field_id,field_status,sequence,read_only,default_value," +
+                             "line_number,line_position,line_label,max_length,desc_display"
                 }).requestContexts(0, Infinity),
                 this._getGroupParentMap(),
                 // key / description values maintained for Dropdown grid columns
@@ -1308,8 +1311,16 @@ sap.ui.define([
                         description: c.getProperty("field/description") || c.getProperty("field_field_id"),
                         data_type  : c.getProperty("field/data_type") || "STRING",
                         display    : c.getProperty("field/display_type") || "INPUT",
-                        length     : c.getProperty("field/length") || 0,
+                        // Max Length on the role (BP Roles > Field Assignment) wins over the field's own
+                        length     : c.getProperty("max_length") || c.getProperty("field/length") || 0,
                         minLength  : c.getProperty("field/min_length") || 0,
+                        // screen layout within the section: line (vertical order), position on the
+                        // line (horizontal order), label of the line, value description beside
+                        line       : c.getProperty("line_number") || 0,
+                        linePos    : c.getProperty("line_position") || 0,
+                        lineLabel  : c.getProperty("line_label") || "",
+                        roleMaxLen : c.getProperty("max_length") || 0,
+                        descBeside : c.getProperty("desc_display") === "BESIDE",
                         sourceTable: c.getProperty("field/source_table") || "",
                         // The Value Table linked to this field, and THAT
                         // table's own source_table (e.g. selecting the
@@ -1691,17 +1702,12 @@ sap.ui.define([
                     var oPanelContent = new VBox();
 
                     if (aNormalFields.length) {
-                        var oForm = new SimpleForm({
-                            editable: true,
-                            layout: "ResponsiveGridLayout",
-                            labelSpanXL: 3, labelSpanL: 3, labelSpanM: 3, labelSpanS: 12,
-                            columnsXL: 2, columnsL: 2, columnsM: 1
-                        });
-                        aNormalFields.forEach(function (f) {
-                            oForm.addContent(new Label({ text: f.description, required: f.status === "REQUIRED" }));
-                            oForm.addContent(this._fieldControl(f));
-                        }.bind(this));
-                        oPanelContent.addItem(oForm);
+                        // a plain grid, not a SimpleForm: a form floats its labels to the
+                        // right of the label column, leaving an empty block in front of them
+                        var oGrid = new Grid({ hSpacing: 1, vSpacing: 0.5, defaultSpan: "XL12 L12 M12 S12" });
+                        oGrid.addStyleClass("sapUiSmallMarginBeginEnd sapUiSmallMarginTop");
+                        this._addLayoutRows(oGrid, aNormalFields);
+                        oPanelContent.addItem(oGrid);
                     }
 
                     aGridFields.forEach(function (f) {
@@ -1737,6 +1743,114 @@ sap.ui.define([
             // Gate main tabs on first render — unlock immediately if all prereqs
             // are already filled (e.g. user switched roles and came back).
             this._checkAndGateTabs();
+        },
+
+        // ── Screen layout of a section (BP Roles > Field Assignment) ──
+        // Within a section, Line Number is the vertical order and Position the
+        // horizontal order: fields with the same line share one form row and one label
+        // (the Line Label, else the field labels joined with " / "). Fields without a
+        // line follow, one per row, by sequence. A field with a Max Length or on a line
+        // gets a width that follows its length; Description Position "Beside" shows the
+        // description of the selected value next to the input.
+        // oGrid (sap.ui.layout.Grid): each line starts a new row with its label in 3 of
+        // 12 cells (XL/L/M), left-aligned; the fields share the other 9. On a phone (S)
+        // the label and every field take a full row.
+        _addLayoutRows: function (oGrid, aFields) {
+            var FIELD_CELLS = 9, DESC_CELLS = 3;
+            var aSorted = aFields.slice().sort(function (a, b) {
+                if (!!a.line !== !!b.line) { return a.line ? -1 : 1; }        // fields on a line first
+                return (a.line - b.line) || (a.linePos - b.linePos) || (a.sequence - b.sequence);
+            });
+            var aLines = [];
+            aSorted.forEach(function (f) {
+                var oLast = aLines[aLines.length - 1];
+                if (f.line && oLast && oLast.line === f.line) { oLast.fields.push(f); return; }
+                aLines.push({ line: f.line, fields: [f] });
+            });
+
+            // cells a field asks for: from its length (1-6 characters: 2 cells … 50+: all 9)
+            var cellsOf = function (f, bSized) {
+                if (!bSized || !f.length) { return FIELD_CELLS; }
+                return Math.max(2, Math.min(FIELD_CELLS, Math.ceil(f.length / 6) + 1));
+            };
+
+            aLines.forEach(function (oLine) {
+                var aF = oLine.fields;
+                var bSized = aF.length > 1 || !!aF[0].line || !!aF[0].roleMaxLen;
+                var sLabel = (aF.length === 1 && !aF[0].lineLabel) ? aF[0].description
+                    : (aF.map(function (f) { return f.lineLabel; }).filter(Boolean)[0] ||
+                       aF.map(function (f) { return f.description; }).join(" / "));
+                var oLabel = new Label({
+                    text: sLabel,
+                    showColon: true,
+                    wrapping: true,
+                    required: aF.some(function (f) { return f.status === "REQUIRED"; }),
+                    layoutData: new GridData({ span: "XL3 L3 M3 S12", linebreak: true })
+                });
+                oLabel.addStyleClass("sapUiTinyMarginTop");   // in line with the input text
+                oGrid.addContent(oLabel);
+
+                // the controls of the line, with the cells each asks for
+                var aParts = [];
+                aF.forEach(function (f) {
+                    var oCtrl = this._fieldControl(f);
+                    if (aF.length > 1 && oCtrl.setTooltip && !oCtrl.getTooltip()) { oCtrl.setTooltip(f.description); }
+                    aParts.push({ ctrl: oCtrl, cells: cellsOf(f, bSized) });
+                    var oDesc = f.descBeside && this._descBesideText(f);
+                    if (oDesc) { aParts.push({ ctrl: oDesc, cells: DESC_CELLS, desc: true }); }
+                }.bind(this));
+
+                // more than fits: shrink every part in proportion (at least 1 cell each)
+                var iSum = aParts.reduce(function (n, p) { return n + p.cells; }, 0);
+                if (iSum > FIELD_CELLS) {
+                    var iUsed = 0;
+                    aParts.forEach(function (p, i) {
+                        var iLeft = FIELD_CELLS - iUsed - (aParts.length - 1 - i);
+                        p.cells = i === aParts.length - 1 ? Math.max(1, FIELD_CELLS - iUsed)
+                            : Math.max(1, Math.min(iLeft, Math.floor(p.cells * FIELD_CELLS / iSum)));
+                        iUsed += p.cells;
+                    });
+                }
+                aParts.forEach(function (p) {
+                    p.ctrl.setLayoutData(new GridData({
+                        span: "XL" + p.cells + " L" + p.cells + " M" + p.cells + " S12"
+                    }));
+                    oGrid.addContent(p.ctrl);
+                });
+            }.bind(this));
+        },
+
+        // Text with the description of the value selected in a Dropdown / Search Help
+        // field (from its value list), for Description Position "Beside"; null for a
+        // field without a value list.
+        _descBesideText: function (f) {
+            var sSet = this._mFieldEntitySet && this._mFieldEntitySet[f.field_id];
+            if (!sSet) { return null; }
+            var fnDesc = function (sValue) {
+                var aVals = (this._mValueListCache || {})[sSet] || [];
+                var sCode = String(sValue || "").trim().toUpperCase();
+                var o = sCode && aVals.find(function (v) { return String(v.code).toUpperCase() === sCode; });
+                if (!o) { return ""; }
+                var iDash = String(o.text || "").indexOf(" — ");
+                return o.desc || (iDash > 0 ? o.text.slice(iDash + 3) : "");
+            }.bind(this);
+            // follows the field's value; rt>/valueListTick re-runs it once the value list has loaded
+            var oText = new Text({
+                wrapping: false,
+                text: {
+                    parts: [{ path: "form>/values/" + f.role + "/" + f.field_id }, { path: "rt>/valueListTick" }],
+                    formatter: fnDesc
+                },
+                tooltip: {
+                    parts: [{ path: "form>/values/" + f.role + "/" + f.field_id }, { path: "rt>/valueListTick" }],
+                    formatter: fnDesc
+                }
+            });
+            oText.addStyleClass("sapUiTinyMarginTop");
+            this._loadValueList(sSet).then(function () {
+                this._oRt.setProperty("/valueListTick", (this._oRt.getProperty("/valueListTick") || 0) + 1);
+            }.bind(this)).catch(function () {});
+            return oText;
         },
 
         // Build the prerequisite SimpleForm with liveChange gating.

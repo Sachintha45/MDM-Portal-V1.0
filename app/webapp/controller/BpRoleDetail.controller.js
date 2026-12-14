@@ -16,6 +16,13 @@ sap.ui.define([
 ) {
     "use strict";
 
+    // the screen layout of a role field (BPRoleField), edited in the Field Assignment tab
+    var LAYOUT_COLS = ["line_number", "line_position", "line_label", "max_length", "desc_display"];
+    var toInt = function (v) {
+        var s = String(v === null || v === undefined ? "" : v).trim();
+        return /^\d+$/.test(s) && parseInt(s, 10) > 0 ? parseInt(s, 10) : null;
+    };
+
     return Controller.extend("mdm.portal.controller.BPRoleDetail", Object.assign({}, AssignFieldsHelper, FieldAssignmentEditHelper, {
 
         onInit: function () {
@@ -341,8 +348,8 @@ sap.ui.define([
                     ],
                     [new Filter("role_role_id", FilterOperator.EQ, sRole)],
                     {
-                        $expand: "field($select=field_id,technical_name,description,data_type,main_group_group_id,sub_group_group_id)",
-                        $select: "role_role_id,field_field_id,field_status,sequence"
+                        $expand: "field($select=field_id,technical_name,description,data_type,main_group_group_id,sub_group_group_id,length,search_help_search_help_id)",
+                        $select: "role_role_id,field_field_id,field_status,sequence," + LAYOUT_COLS.join(",")
                     }
                 ).requestContexts(0, Infinity).then(function (aCtx) {
                     // Guard against the view having been torn down while this
@@ -364,7 +371,7 @@ sap.ui.define([
                             ? this._findRootGroup(sSub, oParentOf)
                             : (c.getProperty("field/main_group_group_id") || "");
                         var sFid  = c.getProperty("field_field_id");
-                        return {
+                        return this._withLayout({
                             field_id       : sFid,
                             technical_name : c.getProperty("field/technical_name") || "",
                             description    : c.getProperty("field/description") || "",
@@ -377,7 +384,7 @@ sap.ui.define([
                             field_status   : c.getProperty("field_status"),
                             sequence       : c.getProperty("sequence"),
                             is_prerequisite: !!oPrereqSet[sFid]
-                        };
+                        }, c.getObject(), c.getProperty("field/length"), c.getProperty("field/search_help_search_help_id"));
                     }.bind(this));
 
                     // Sort client-side: main group → sub group → sequence
@@ -389,6 +396,21 @@ sap.ui.define([
                         return (a.sequence || 0) - (b.sequence || 0);
                     });
 
+                    // Still in Edit mode (e.g. reloaded after the field dialog): keep the
+                    // layout changes not saved yet
+                    if (this._oViewModel.getProperty("/editMode")) {
+                        var mDirty = {};
+                        (this.getView().getModel("assigned").getProperty("/items") || []).forEach(function (o) {
+                            if (o._dirty) { mDirty[o.field_id] = o; }
+                        });
+                        aItems.forEach(function (o) {
+                            var d = mDirty[o.field_id];
+                            if (!d) { return; }
+                            LAYOUT_COLS.forEach(function (k) { o[k] = d[k]; });
+                            o._dirty = true;
+                        });
+                    }
+
                     this.getView().getModel("assigned").setProperty("/items", aItems);
                     this._oViewModel.setProperty("/fieldCount", String(aItems.length));
 
@@ -397,6 +419,90 @@ sap.ui.define([
                 }.bind(this));
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Could not load assigned fields: " + e.message);
+            });
+        },
+
+        // ── Field Assignment tab — screen layout ─────────────────────
+        // Line Number, Position, Line Label, Max Length and Description Position of each
+        // field are edited in the table (Edit mode) and saved with the role (onSave).
+
+        // adds the layout values of the stored row oStored to an "assigned" item
+        _withLayout: function (oItem, oStored, iLength, sSearchHelp) {
+            LAYOUT_COLS.forEach(function (k) {
+                var v = oStored[k];
+                if (v !== undefined) { oItem[k] = v === null ? "" : v; }
+                else if (oItem[k] === undefined) { oItem[k] = ""; }
+            });
+            if (!oItem.desc_display) { oItem.desc_display = "NONE"; }
+            oItem.field_length    = iLength || null;
+            oItem.has_search_help = !!sSearchHelp;
+            oItem._dirty          = false;
+            return oItem;
+        },
+
+        // field_id → { length, search_help_search_help_id } of the given fields
+        _fieldInfo: function (aIds) {
+            if (!aIds.length) { return Promise.resolve({}); }
+            return this.getOwnerComponent().getModel().bindList("/FieldMasters", null, null, [
+                new Filter({ filters: aIds.map(function (s) { return new Filter("field_id", FilterOperator.EQ, s); }), and: false })
+            ], { $select: "field_id,length,search_help_search_help_id" }).requestContexts(0, Infinity).then(function (aCtx) {
+                var m = {};
+                aCtx.forEach(function (c) { m[c.getProperty("field_id")] = c.getObject(); });
+                return m;
+            }).catch(function () { return {}; });
+        },
+
+        // the layout of an item as BPRoleField values
+        _layoutValues: function (o) {
+            var iLine = toInt(o.line_number);
+            return {
+                line_number  : iLine,
+                line_position: iLine ? toInt(o.line_position) : null,
+                line_label   : String(o.line_label || "").trim() || null,
+                max_length   : toInt(o.max_length),
+                desc_display : o.desc_display === "BESIDE" ? "BESIDE" : "NONE"
+            };
+        },
+
+        onLayoutChange: function (oEvent) {
+            var oCtx = oEvent.getSource().getBindingContext("assigned");
+            if (oCtx) { oCtx.getModel().setProperty(oCtx.getPath() + "/_dirty", true); }
+            this._oViewModel.setProperty("/isDirty", true);
+        },
+
+        // Saves the changed layout rows of an existing role (SaveRoleFieldLayout: the same
+        // checks as the upload). Resolves true when saved (or nothing to save); false
+        // when the server found errors, which are shown.
+        _saveFieldLayout: function () {
+            var aItems = this.getView().getModel("assigned").getProperty("/items") || [];
+            var aDirty = aItems.filter(function (o) { return o._dirty; });
+            if (!aDirty.length) { return Promise.resolve(true); }
+            var aBad = [];
+            aDirty.forEach(function (o) {
+                ["line_number", "line_position", "max_length"].forEach(function (k) {
+                    var s = String(o[k] === null || o[k] === undefined ? "" : o[k]).trim();
+                    if (s && !toInt(s)) { aBad.push((o.technical_name || o.field_id) + ": " + s + " is not a whole number greater than 0."); }
+                });
+            });
+            if (aBad.length) {
+                MessageBox.error("Correct the field layout:\n\n" + aBad.join("\n"));
+                return Promise.resolve(false);
+            }
+            var oOp = this.getOwnerComponent().getModel().bindContext("/SaveRoleFieldLayout(...)");
+            oOp.setParameter("role_id", this._roleId());
+            oOp.setParameter("rows", aDirty.map(function (o) {
+                var L = this._layoutValues(o);
+                var str = function (v) { return v === null || v === undefined ? "" : String(v); };
+                return { field_id: o.field_id, field_status: o.field_status || "",
+                         line_number: str(L.line_number), line_position: str(L.line_position), line_label: L.line_label || "",
+                         max_length: str(L.max_length), desc_display: L.desc_display };
+            }.bind(this)));
+            return oOp.execute("$direct").then(function () {
+                var oRes = oOp.getBoundContext().getObject();
+                if (oRes.success) { return true; }
+                var a = (oRes.errors || []).slice(0, 25).map(function (e) { return e.message; });
+                MessageBox.error(oRes.message, { title: "Field layout not saved", details: a.join("<br>") });
+                return false;
             });
         },
 
@@ -433,6 +539,14 @@ sap.ui.define([
 
                 this._aPendingFields = (this._aPendingFields || []).concat(aMapped);
                 this._refreshAssignedFromPending();
+                // the fields' Max Length and search help, for the layout columns
+                this._fieldInfo(aMapped.map(function (o) { return o.field_id; })).then(function (mInfo) {
+                    aMapped.forEach(function (o) {
+                        var f = mInfo[o.field_id] || {};
+                        this._withLayout(o, {}, f.length, f.search_help_search_help_id);
+                    }.bind(this));
+                    this.getView().getModel("assigned").refresh(true);
+                }.bind(this));
                 this._oViewModel.setProperty("/isDirty", true);
                 MessageToast.show(aNewRows.length + " field(s) added — they'll be saved with the role.");
             }.bind(this));
@@ -468,15 +582,17 @@ sap.ui.define([
                 $$updateGroupId: "bpRoleFieldsCreate"
             });
             aPending.forEach(function (oRow) {
-                oListBinding.create({
+                var oLayout = this._layoutValues(oRow);
+                oListBinding.create(Object.assign({
                     role_role_id  : sRoleId,
                     field_field_id: oRow.field_id,
                     field_status  : oRow.field_status,
-                    sequence      : oRow.sequence,
+                    // a field on a line is ordered by its line: Line Number × 100 + Position
+                    sequence      : oLayout.line_number ? oLayout.line_number * 100 + (oLayout.line_position || 1) : oRow.sequence,
                     default_value : oRow.default_value || null,
                     read_only     : !!oRow.read_only
-                });
-            });
+                }, oLayout));
+            }.bind(this));
             return oModel.submitBatch("bpRoleFieldsCreate");
         },
 
@@ -929,7 +1045,20 @@ sap.ui.define([
             }.bind(this));
         },
 
+        // An existing role saves the changed field layout first (checked on the server);
+        // with an error there nothing else is saved and the page stays in Edit mode.
         _submitRole: function (bIsNew, sTechName, sMDT, sSeq) {
+            if (bIsNew) { this._submitRoleData(bIsNew, sTechName, sMDT, sSeq); return; }
+            this._saveFieldLayout().then(function (bOk) {
+                if (!bOk) { this._oViewModel.setProperty("/busy", false); return; }
+                this._submitRoleData(bIsNew, sTechName, sMDT, sSeq);
+            }.bind(this)).catch(function (oErr) {
+                this._oViewModel.setProperty("/busy", false);
+                MessageBox.error("Save failed: " + ((oErr && oErr.message) || "Unknown error"));
+            }.bind(this));
+        },
+
+        _submitRoleData: function (bIsNew, sTechName, sMDT, sSeq) {
             var oCtx = this.getView().getBindingContext();
 
             if (oCtx) {
@@ -1000,6 +1129,7 @@ sap.ui.define([
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
                         this._oViewModel.setProperty("/editMode", false);
+                        this._loadAssignedFields();   // the saved layout, in its new order
                         oCtx.requestObject().then(function (oData) {
                             if (oData) { this._refreshHeader(oData); }
                         }.bind(this));
@@ -1022,6 +1152,7 @@ sap.ui.define([
                 // existing record: discard the changes and go back to the read-only view
                 var oArgs = this._oRouteArgs;
                 this._onRouteMatched({ getParameter: function () { return oArgs; } });
+                this._loadAssignedFields();   // drop layout edits in the Field Assignment table
             }.bind(this);
             if (this._oViewModel.getProperty("/isDirty")) {
                 MessageBox.confirm("Discard unsaved changes?", {
