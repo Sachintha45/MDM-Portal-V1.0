@@ -57,6 +57,8 @@ type MasterDataObjectClass  : String(20) @assert.range enum { BP; MATERIAL; };
 type DisplayType            : String(20) @assert.range enum { INPUT; DROPDOWN; SEARCH_HELP; CHECKBOX; DATEPICKER; };
 type DataType               : String(20) @assert.range enum { STRING; INTEGER; DECIMAL; DATE; BOOLEAN; };
 type FieldStatus            : String(10) @assert.range enum { REQUIRED; OPTIONAL; SUPPRESS; };
+// search help fields on the BP screens: the value description shown beside the input or not
+type DescDisplay            : String(10) @assert.range enum { NONE; BESIDE; };
 type ActiveStatus           : String(10) @assert.range enum { ACTIVE; INACTIVE; };
 type TriggerOn              : String(10) @assert.range enum { FIELD; SAVE; };
 type ValidationMode         : String(10) @assert.range enum { RULE; SAP; };
@@ -93,12 +95,12 @@ entity MasterDataType : managed {
 }
 
 // IDs of FieldGroup, ValueTable, SearchHelp, FieldMaster, BPRole and AccountGroup are generated on create
-// (prefix + running number, e.g. BPG001). technical_name holds the S/4HANA
+// (prefix + running number, e.g. BS0001). technical_name holds the S/4HANA
 // reference. It is @mandatory rather than NOT NULL so the column can be added
 // to HANA tables that already contain rows.
 @assert.unique.technicalName: [technical_name]
 entity FieldGroup : managed {
-    key group_id            : String(100);           // e.g. BPG001
+    key group_id            : String(100);           // e.g. BS0001 (Business Partner), MG0001 (Material)
         technical_name      : String(100) @mandatory;
         parent_group_id     : Association to FieldGroup;
         master_data_type    : Association to MasterDataType not null;
@@ -113,7 +115,7 @@ entity FieldGroup : managed {
 // with the SAP technical name of each field. A Search Help says how a screen
 // field uses a value table: description of each field, which screen fields are
 // imported as filters and which are exported back to the screen.
-// IDs are generated: VH001... for value tables, SH001... for search helps.
+// IDs are generated: RD0001... for value tables, SH0001... for search helps.
 entity ValueTable : managed {
     key value_table_id    : String(30);              // e.g. VH001
         description       : String(100) not null;
@@ -150,7 +152,7 @@ entity ValueTableEntry : managed {
 }
 
 entity SearchHelp : managed {
-    key search_help_id : String(30);                 // e.g. SH001
+    key search_help_id : String(30);                 // e.g. SH0001
         description    : String(100) not null;
         value_table    : Association to ValueTable not null;
         max_results    : Integer not null default 500;
@@ -186,7 +188,8 @@ entity FieldMaster : managed {
     key field_id        : String(40);             // e.g. BPF001 – referenced by all other modules
         technical_name  : String(40) @mandatory;  // S/4HANA field name, e.g. TITLE_MEDI
         master_data_type : Association to MasterDataType;  // chosen when the field is created, not changeable
-        description     : String(100)  not null;
+        description     : String(100)  not null;  // shown as "Label" on the screens
+        long_description : String(255);           // shown as "Description": what the field is for
         data_type       : DataType     not null;
         length          : Integer;                // Max Length (required on the screen)
         min_length      : Integer;                // Min Length (optional, <= length)
@@ -311,9 +314,46 @@ entity BPRole : managed {
         initial_bp_required : Boolean     not null default false;
         sequence            : Integer     not null;
         active              : Boolean     not null default true;
+        // set by the BP role field assignment upload; use to be defined
+        bp_type             : String(40);
+        bp_number_required  : Boolean     default false;
         fields              : Composition of many BPRoleField on fields.role = $self;
         prereq_fields       : Composition of many BPRolePrereqField on prereq_fields.role = $self;
         dependencies        : Composition of many BPRoleDependency on dependencies.role = $self;
+        sections            : Composition of many BPRoleSection on sections.role = $self;
+}
+
+// Order of the sections (groups) on the role's Create BP screen, set by dragging the
+// group headers in the Field Assignment tab. section_id = FieldGroup the fields are
+// assigned to (the sub group, or the main group itself for fields without one).
+// No rows = the order follows FieldGroup.sequence.
+entity BPRoleSection : managed {
+    key role        : Association to BPRole not null;
+    key section_id  : String(100) not null;
+        sequence    : Integer     not null;
+}
+
+// S/4HANA API field mapping (Screen Setup > API Mappings): which API property a
+// portal field is sent to. The list has one row per API property: segment
+// (= api_entity) + api_property, checked by the upload. mapping_id is only the
+// internal key, generated by the server (AM0001, AM0002 …: highest number + 1).
+// field_name is a screen field's technical name in Maintain Fields, or "<source table>.<name>" where the same name means
+// something different per table (KNVV.WAERS); one mapping per field name.
+// Empty = the API property is not mapped to a field yet (picked on the detail page).
+// segment names the API part (header, address, sales …); api_property the
+// property in it (for segment name: 1-4, kna1Tax: the tax number digit 0-5,
+// partnerLink: empty). api_entity is the API_BUSINESS_PARTNER entity of the
+// segment (A_CustomerSalesArea …), set by the server from the segment.
+// Maintained by upload; the field name also on the detail page.
+@assert.unique.fieldName: [field_name]
+entity APIFieldMapping : managed {
+    key mapping_id   : String(10);
+        field_name   : String(80);            // null = not mapped yet
+        api_entity   : String(80);
+        segment      : String(80)  not null;         // name of the S/4 entity (srv/bp-api-segments.js)
+        api_property : String(80);
+        value_type   : String(10);            // empty = text, date, flag; set by the server (api-mapping.js)
+        active       : Boolean     not null default true;   // not maintained on the screen or in the file
 }
 
 entity BPRoleField : managed {
@@ -324,6 +364,13 @@ entity BPRoleField : managed {
         sequence        : Integer     not null;
         default_value   : String(200);
         read_only       : Boolean     not null default false;
+        // Screen layout of the field on this role's BP screen, within its section
+        // (role field assignment upload / Field Assignment tab). Fields with the
+        // same line number share one row; empty = a row of its own, by sequence.
+        line_number     : Integer;
+        line_position   : Integer;               // order on the line: 1, 2 …
+        line_label      : String(100);           // one per line: label of the whole line; different ones: each in front of its field; none: the field labels joined with " / "
+        desc_display    : DescDisplay default 'NONE';   // fields with a search help: description beside the input
 }
 
 entity BPRolePrereqField : managed {
@@ -343,6 +390,7 @@ entity BPRoleDependency : managed {
 entity AccountGroup : managed {
     key account_group_id    : String(10);            // e.g. ACG001
         technical_name      : String(10) @mandatory; // S/4HANA BP grouping, e.g. 0001
+        bp_account_group    : String(10);            // BP account group, shown for information (not sent to S/4HANA)
         description         : String(100)    not null;
         type                : AccountType    not null;
         number_range_id     : String(10)     not null;

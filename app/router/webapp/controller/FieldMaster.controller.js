@@ -9,11 +9,13 @@ sap.ui.define([
     "sap/m/Button",
     "sap/m/MessageBox",
     "mdm/portal/util/ColumnSettings",
-    "mdm/portal/util/ListPaging"
+    "mdm/portal/util/ListPaging",
+    "mdm/portal/util/ValueTableIO",
+    "mdm/portal/util/FieldMasterIO"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
     JSONModel, MessageToast, ActionSheet, Button, MessageBox,
-    ColumnSettings, ListPaging
+    ColumnSettings, ListPaging, ValueTableIO, FieldMasterIO
 ) {
     "use strict";
 
@@ -46,7 +48,7 @@ sap.ui.define([
                 storageKey: "mdmportal.fieldMaster.columnVisibility.v5",
                 columns: [
                     { id: "colFieldCode",   label: "Field ID" },
-                    { id: "colDescription", label: "Description" },
+                    { id: "colDescription", label: "Label" },
                     { id: "colFieldName",   label: "Technical Name" },
                     { id: "colDataType",    label: "Data Type" },
                     { id: "colLength",      label: "Length", defaultHidden: true },
@@ -439,6 +441,47 @@ _applyFilters: function () {
 
         onAdd: function () {
             this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: "NEW" });
+        },
+
+        // ── Download / Upload (Excel) ────────────────────────────────────
+        // Download: Template (empty upload file) or Data (selected fields, all if none)
+        onDownload: function () {
+            ValueTableIO.askDownloadType("Download Fields",
+                "The selected fields (all if none is selected), in the upload layout. Change it and upload it again.",
+                function (bTemplate) {
+                    var oModel = this.getOwnerComponent().getModel();
+                    var aIds = this.byId("fieldTable").getSelectedContexts().map(function (c) { return c.getProperty("field_id"); });
+                    this.getView().setBusy(true);
+                    (bTemplate ? FieldMasterIO.downloadTemplate(oModel) : FieldMasterIO.downloadData(oModel, aIds))
+                        .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
+                        .then(function () { this.getView().setBusy(false); }.bind(this));
+                }.bind(this));
+        },
+
+        // Upload: Master Data Type + Delta / Full first, then the file
+        onUploadPress: function () {
+            var aMdt = this.getView().getModel("filters").getProperty("/masterDataTypes") || [];
+            var sFilterMdt = this.byId("filterMasterDataType").getSelectedKey();
+            FieldMasterIO.askUpload(aMdt, sFilterMdt, function (sMdt, bFull) {
+                FieldMasterIO.pickFile(function (oFile) { this._uploadFile(oFile, sMdt, bFull); }.bind(this));
+            }.bind(this));
+        },
+
+        _uploadFile: function (oFile, sMdt, bFull) {
+            var aMdt = this.getView().getModel("filters").getProperty("/masterDataTypes") || [];
+            var oMdt = aMdt.filter(function (m) { return m.key === sMdt; })[0];
+            FieldMasterIO.parseFile(oFile).then(function (aRows) {
+                FieldMasterIO.confirmUpload(aRows, oMdt ? oMdt.text : sMdt, bFull, function () {
+                    this.getView().setBusy(true);
+                    FieldMasterIO.upload(this.getOwnerComponent().getModel(), aRows, sMdt, bFull)
+                        .then(function (oRes) {
+                            FieldMasterIO.showResult(oRes);
+                            if (oRes.success) { this._clearSelection(true); }
+                        }.bind(this))
+                        .catch(function (e) { MessageBox.error("Upload failed: " + (e.message || "Unknown error")); })
+                        .then(function () { this.getView().setBusy(false); }.bind(this));
+                }.bind(this));
+            }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); });
         },
 
         // FIX: validateField used oModel.callFunction() which is OData v2 only.

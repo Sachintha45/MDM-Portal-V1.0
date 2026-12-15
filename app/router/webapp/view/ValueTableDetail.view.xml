@@ -208,10 +208,10 @@
                         </VBox>
                     </IconTabFilter>
 
-                    <!-- TAB 3 - Used by Search Helps -->
-                    <IconTabFilter id="tabUsage" text="Used by Search Helps" key="usage"
+                    <!-- TAB 3 - Assigned Search Helps -->
+                    <IconTabFilter id="tabUsage" text="Assigned Search Helps" key="usage"
                                    count="{view>/usageCount}">
-<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Used by Search Helps" level="H4"/></Toolbar></headerToolbar><content>
+<Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Assigned Search Helps" level="H4"/></Toolbar></headerToolbar><content>
                         <Table id="usageTable" class="sapMDMFormalTable" noDataText="Not used by any search help yet."
                                fixedLayout="true" alternateRowColors="true" items="{usage>/items}">
                             <columns>

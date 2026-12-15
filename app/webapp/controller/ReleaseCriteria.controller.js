@@ -6,10 +6,11 @@ sap.ui.define([
     "sap/ui/model/Sorter",
     "sap/m/MessageToast",
     "sap/m/MessageBox",
-    "mdm/portal/util/ListPaging"
+    "mdm/portal/util/ListPaging",
+    "mdm/portal/util/ListFilterReset"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, ListPaging) {
+    MessageToast, MessageBox, ListPaging, ListFilterReset) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.ReleaseCriteria", {
@@ -46,12 +47,16 @@ sap.ui.define([
         },
 
         _onRouteMatched: function () {
+            // opened from another menu item: start without the header filters of the last visit
+            var bReset = ListFilterReset.enteredFromElsewhere("releaseCriteria");
+            if (bReset) { this._clearFilterControls(); }
             var oTable = this.byId("criteriaTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");
             if (oBinding) {
                 oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
-                oBinding.refresh();
+                // dropping the filters reads afresh from the server; otherwise refresh
+                if (bReset && oBinding.getFilters("Application").length) { oBinding.filter([]); } else { oBinding.refresh(); }
             } else {
                 this.getView().attachEventOnce("afterRendering", function () {
                     var oB = this.byId("criteriaTable").getBinding("items");
@@ -67,7 +72,7 @@ sap.ui.define([
             if (oHeaderCtx) {
                 oHeaderCtx.requestProperty("$count").then(function (iTotal) {
                     var oTitle = this.byId("tableTitle");
-                    if (oTitle) { oTitle.setText("Release Criteria (" + (iTotal || 0) + ")"); }
+                    if (oTitle) { oTitle.setText("Approval Conditions (" + (iTotal || 0) + ")"); }
                 }.bind(this));
             }
         },
@@ -109,10 +114,14 @@ sap.ui.define([
             oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
         },
 
-        onClearFilters: function () {
+        _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterAppliesTo").setSelectedKey("");
             this.byId("filterStatus").setSelectedKey("");
+        },
+
+        onClearFilters: function () {
+            this._clearFilterControls();
             var oBinding = this.byId("criteriaTable").getBinding("items");
             if (oBinding) {
                 oBinding.filter([]);
@@ -142,7 +151,7 @@ sap.ui.define([
             var that = this;
             var aSelected = this.byId("criteriaTable").getSelectedItems();
             if (!aSelected.length) { return; }
-            MessageBox.confirm("Delete " + aSelected.length + " release criteria? This cannot be undone.", {
+            MessageBox.confirm("Delete " + aSelected.length + " approval condition(s)? This cannot be undone.", {
                 title  : "Confirm Deletion",
                 onClose: function (sAction) {
                     if (sAction === MessageBox.Action.OK) {
@@ -192,7 +201,7 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Criteria ID" : oCtx.getProperty("characteristic_id"),
+                        "Condition ID" : oCtx.getProperty("characteristic_id"),
                         "Description" : oCtx.getProperty("description"),
                         "Applies To"  : oCtx.getProperty("master_data_type_master_data_type_id"),
                         "Source Field": oCtx.getProperty("field_field_id"),
@@ -200,7 +209,7 @@ sap.ui.define([
                         "Active"      : oCtx.getProperty("active")
                     };
                 });
-                this._downloadCSV(aData, "release-criteria.csv");
+                this._downloadCSV(aData, "approval-conditions.csv");
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Export failed: " + e.message);
             });

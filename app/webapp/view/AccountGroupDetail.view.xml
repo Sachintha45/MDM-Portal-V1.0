@@ -55,13 +55,22 @@
                                                maxLength="10" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
                                     <VBox>
+                                        <Label text="BP Account Group" labelFor="inBpAccountGroup"/>
+                                        <!-- Search help: KTOKD (Customer) / KTOKK (Vendor) values of the Reference Data Tables -->
+                                        <Input id="inBpAccountGroup" value="{bp_account_group}"
+                                               maxLength="10" liveChange=".onBpAccountGroupLiveChange"
+                                               change=".onBpAccountGroupChange"
+                                               showValueHelp="{view>/editMode}" valueHelpRequest=".onBpAccountGroupHelp"
+                                               editable="{view>/editMode}"/>
+                                    </VBox>
+                                    <VBox>
                                         <Label text="Description" required="true" labelFor="inDescription"/>
                                         <Input id="inDescription" value="{description}"
                                                placeholder="e.g. Sold-to Party"
                                                maxLength="100" liveChange=".onFieldChange" editable="{view>/editMode}"/>
                                     </VBox>
                                     <VBox>
-                                        <Label text="Type" required="true" labelFor="typeGroup"/>
+                                        <Label text="BP Type" required="true" labelFor="typeGroup"/>
                                         <RadioButtonGroup id="typeGroup" columns="2" select=".onTypeChange" editable="{view>/editMode}">
                                             <RadioButton id="rbCustomer" text="Customer"/>
                                             <RadioButton id="rbVendor"   text="Vendor"/>
@@ -69,19 +78,15 @@
                                       
                                     </VBox>
                                     <VBox>
-                                        <Label text="Number Range" labelFor="selNumberRange"/>
-                                        <Select id="selNumberRange" width="100%" change=".onFieldChange" enabled="{view>/editMode}">
-                                            <core:Item key="INTERNAL" text="Internal — 1–999999"/>
-                                            <core:Item key="EXTERNAL" text="External — A–Z"/>
-                                        </Select>
+                                        <!-- Internal / External number assignment flag (stored in assignment_mode) -->
+                                        <Label text="Number Assignment" labelFor="rbgNumberAssignment"/>
+                                        <RadioButtonGroup id="rbgNumberAssignment" columns="2" select=".onFieldChange" editable="{view>/editMode}">
+                                            <RadioButton id="rbInternal" text="Internal"/>
+                                            <RadioButton id="rbExternal" text="External"/>
+                                        </RadioButtonGroup>
                                         
                                     </VBox>
-                                </l:content>
-                            </l:Grid>
-
-                            <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
-                                <l:content>
-                                    <VBox>
+                                     <VBox>
                                         <Label text="Active" labelFor="swActive"/>
                                         <Switch id="swActive" state="{active}"
                                                 customTextOn="Yes" customTextOff="No"
@@ -89,6 +94,7 @@
                                     </VBox>
                                 </l:content>
                             </l:Grid>
+
 
                            
                         </content></Panel>
@@ -177,8 +183,6 @@
             <OverflowToolbar>
                 <ToolbarSpacer/>
                 <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
-                <Button id="btnCopy" text="Copy" icon="sap-icon://copy"
-                        type="Transparent" press=".onCopy" visible="{view>/editMode}"/>
                 <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
                 <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>

@@ -69,7 +69,12 @@ sap.ui.define([
         },
 
         // "field1_tech_name" -> "Field1 Tech Name"; "search_help_search_help_id" -> "Search Help"
-        _label: function (k) {
+        // per screen: a field's description is called "Label"
+        _ENTITY_LABELS: { FieldMaster: { description: "Label" } },
+
+        _label: function (k, sEntity) {
+            var oEnt = this._ENTITY_LABELS[sEntity];
+            if (oEnt && oEnt[k]) { return oEnt[k]; }
             if (this._LABELS[k]) { return this._LABELS[k]; }
             if (/[A-Z ]/.test(k)) { return k; }               // already readable (written that way by the server)
             var w = k.replace(/_id$/, "").split("_");
@@ -108,7 +113,7 @@ sap.ui.define([
                     var vb = that._val(b[k]), va = that._val(a[k]);
                     if (vb === va) { return; }
                     if (va === sKey && vb === "—") { return; }      // the record's own key
-                    aRows.push({ param: that._label(k), oldv: vb, newv: va });
+                    aRows.push({ param: that._label(k, oLog.entity_name), oldv: vb, newv: va });
                 });
             }
             return aRows.map(function (r, i) {

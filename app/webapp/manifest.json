@@ -125,6 +125,16 @@
                     "target": "fieldGroupDetail"
                 },
                 {
+                    "name": "apiMappings",
+                    "pattern": "apimappings",
+                    "target": "apiMappings"
+                },
+                {
+                    "name": "apiMappingDetail",
+                    "pattern": "apimappings/{mappingId}",
+                    "target": "apiMappingDetail"
+                },
+                {
                     "name": "valueTables",
                     "pattern": "referencedata",
                     "target": "valueTables"
@@ -180,6 +190,16 @@
                     "target": "createBP"
                 },
                 {
+                    "name": "changeBP",
+                    "pattern": "changebp",
+                    "target": "createBP"
+                },
+                {
+                    "name": "extendBP",
+                    "pattern": "extendbp",
+                    "target": "createBP"
+                },
+                {
                     "name": "createBPEdit",
                     "pattern": "createbp/{crId}",
                     "target": "createBP"
@@ -205,32 +225,32 @@
                     "target": "approvalDetail"
                 },
                 {
-                    "pattern": "releasecriteria",
+                    "pattern": "approvalconditions",
                     "name": "releaseCriteria",
                     "target": "releaseCriteria"
                 },
                 {
-                    "pattern": "releasecriteria/{criteriaId}/{appliesTo}",
+                    "pattern": "approvalconditions/{criteriaId}/{appliesTo}",
                     "name": "releaseCriteriaDetail",
                     "target": "releaseCriteriaDetail"
                 },
                 {
-                    "pattern": "releasecodes",
+                    "pattern": "approvallevels",
                     "name": "releaseCodes",
                     "target": "releaseCodes"
                 },
                 {
-                    "pattern": "releasestrategies",
+                    "pattern": "approvalflows",
                     "name": "releaseStrategies",
                     "target": "releaseStrategies"
                 },
                 {
-                    "pattern": "releasestrategies/{strategyId}/{appliesTo}",
+                    "pattern": "approvalflows/{strategyId}/{appliesTo}",
                     "name": "releaseStrategyDetail",
                     "target": "releaseStrategyDetail"
                 },
                 {
-                    "pattern": "releasecodes/{codeId}",
+                    "pattern": "approvallevels/{codeId}",
                     "name": "releaseCodeDetail",
                     "target": "releaseCodeDetail"
                 },
@@ -264,6 +284,14 @@
                 },
                 "fieldGroupDetail": {
                     "viewName": "FieldGroupDetail",
+                    "viewLevel": 2
+                },
+                "apiMappings": {
+                    "viewName": "APIMappings",
+                    "viewLevel": 1
+                },
+                "apiMappingDetail": {
+                    "viewName": "APIMappingDetail",
                     "viewLevel": 2
                 },
                 "bpRoles": {

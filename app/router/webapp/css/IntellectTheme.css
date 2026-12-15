@@ -1146,6 +1146,9 @@ html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner { paddi
 /* Value table entries: the pager bar always sits at the bottom of the page, with or without records */
 .mdmEntriesPanel, .mdmPagedPanel { min-height: calc(100vh - 250px); overflow: visible !important; }
 .mdmEntriesPanel > .sapMPanelContent, .mdmPagedPanel > .sapMPanelContent { overflow: visible !important; display: flex; flex-direction: column; min-height: calc(100vh - 310px); }
+/* collapsed (UI5 hides the content with an inline display:none): no full-page card */
+.mdmEntriesPanel:has(> .sapMPanelContent[style*="display: none"]),
+.mdmPagedPanel:has(> .sapMPanelContent[style*="display: none"]) { min-height: 0 !important; }
 .mdmEntriesPanel .mdmPagerBar, .mdmPagedPanel .mdmPagerBar { margin-top: auto; position: sticky; bottom: 0; z-index: 2; background: #fff; }
 
 /* Clear (filters) button: outlined like the other secondary buttons, same height as Create */

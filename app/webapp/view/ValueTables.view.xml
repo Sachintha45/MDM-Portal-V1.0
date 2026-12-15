@@ -7,7 +7,8 @@
     xmlns:l="sap.ui.layout"
     xmlns:u="sap.ui.unified"
     controllerName="mdm.portal.controller.ValueTables"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <f:DynamicPage
         id="valueTablesPage"
@@ -19,10 +20,18 @@
         <f:title>
             <f:DynamicPageTitle>
                 <f:heading>
-                    <Title text="Reference Data - Maintain Reference Data" level="H2" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Reference Data - Maintain Reference Data" level="H2" wrapping="false"/>
+                    </HBox>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="Reference Data" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Reference Data" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
@@ -30,15 +39,34 @@
                                 type="Emphasized" press=".onAdd">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
-                        <Button id="downloadBtn" text="Download Reference Data" icon="sap-icon://download"
-                                tooltip="Download the upload template, or the data of the selected reference data tables with their entries (all if none is selected)"
-                                press=".onDownload">
+                        <MenuButton id="downloadBtn" text="Download Reference Data" icon="sap-icon://download"
+                                    tooltip="Download the reference data, or the empty upload template">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Download Data" icon="sap-icon://excel-attachment"
+                                              tooltip="The checked reference data tables with their values (all if none is checked), in the upload layout"
+                                              press=".onDownloadData"/>
+                                    <MenuItem text="Download Template (Reference Data)" icon="sap-icon://document"
+                                              tooltip="Empty upload file with the columns the Reference Data upload reads"
+                                              press=".onDownloadTemplate"/>
+                                </Menu>
+                            </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
-                        </Button>
-                        <Button id="listUploader" class="mdmUploadBtn" text="Upload Reference Data" icon="sap-icon://upload"
-                                tooltip="Choose Delta or Full Upload, then select the file" press=".onUploadPress">
+                        </MenuButton>
+                        <MenuButton id="listUploader" class="mdmUploadBtn" text="Upload Reference Data" icon="sap-icon://upload"
+                                    tooltip="Choose Delta or Full Upload, then select the file">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Delta Upload" icon="sap-icon://add-document"
+                                              tooltip="Updates existing records (they keep their ID) and adds new ones. Nothing is deleted; empty cells keep the saved value."
+                                              press=".onUploadDelta"/>
+                                    <MenuItem text="Full Upload" icon="sap-icon://upload-to-cloud"
+                                              tooltip="Tables and values are rewritten with the file and keep their ID; tables and values that are not in the file are deleted (unless a search help uses the table)."
+                                              press=".onUploadFull"/>
+                                </Menu>
+                            </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
-                        </Button>
+                        </MenuButton>
                     </OverflowToolbar>
                 </f:actions>
             </f:DynamicPageTitle>
@@ -64,16 +92,6 @@
                                    width="100%" liveChange=".onFilterLiveChange"/>
                         </VBox>
                     </l:content>
-                    <l:content>
-                        <VBox>
-                            <Label text="Status" labelFor="filterActive" design="Bold"/>
-                            <Select id="filterActive" width="100%" change=".onFilterChange" forceSelection="false">
-                                <core:Item key="" text="All"/>
-                                <core:Item key="true" text="Active"/>
-                                <core:Item key="false" text="Inactive"/>
-                            </Select>
-                        </VBox>
-                    </l:content>
                 </l:Grid>
                 </VBox>
             </f:DynamicPageHeader>
@@ -94,22 +112,12 @@
                     noDataText="No reference data found"
                     mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"
-                    selectionChange=".onSelectionChange"
                     class="sapMDMFormalTable mdmCompactRows">
 
                     <headerToolbar>
                         <OverflowToolbar id="tableToolbar" style="Clear">
                             <Title id="tableTitle" text="Reference Data" level="H3"/>
                             <ToolbarSpacer/>
-                            <Button id="bulkActivateBtn" text="Activate" icon="sap-icon://accept"
-                                    type="Success" visible="false" press=".onBulkActive">
-                                <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
-                            </Button>
-                            <Button id="bulkDeactivateBtn" text="Deactivate" icon="sap-icon://decline"
-                                    visible="false" press=".onBulkInactive">
-                                <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
-                            </Button>
-                            <ToolbarSeparator id="bulkSeparator" visible="false"/>
                             <Button icon="sap-icon://action-settings"
                                     type="Transparent" tooltip="Column settings"
                                     press=".onColumnSettings">
@@ -131,8 +139,6 @@
                             <Label text="Search Helps" design="Bold"/></Column>
                         <Column id="colLoaded"      width="10rem" vAlign="Middle" importance="Medium">
                             <Label text="Last Updated" design="Bold"/></Column>
-                        <Column id="colActive"      width="5rem"  vAlign="Middle" importance="High">
-                            <Label text="Status" design="Bold"/></Column>
                     </columns>
 
                     <items>
@@ -144,9 +150,6 @@
                                 <Text text="{source}" wrapping="false"/>
                                 <Text text="{search_help_count}" wrapping="false"/>
                                 <Text text="{path: 'last_loaded_at', formatter: '.fmtUpload'}" wrapping="false"/>
-                                <ObjectStatus
-                                    text="{= ${path:'is_active',targetType:'any'} ? 'Active' : 'Inactive'}"
-                                    state="{= ${path:'is_active',targetType:'any'} ? 'Success' : 'Error'}"/>
                             </cells>
                         </ColumnListItem>
                     </items>

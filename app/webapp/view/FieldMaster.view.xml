@@ -7,7 +7,8 @@
           xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.FieldMaster"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <!--
         sapUiSizeCondensed on DynamicPage: propagates to ALL children
@@ -26,11 +27,19 @@
             <f:DynamicPageTitle>
 
                 <f:heading>
-                    <Title text="Fields - Maintain Fields" level="H2" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Fields - Maintain Fields" level="H2" wrapping="false"/>
+                    </HBox>
                 </f:heading>
 
                 <f:snappedHeading>
-                    <Title text="Fields - Maintain Fields" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Fields - Maintain Fields" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
 
                 <!--
@@ -53,6 +62,42 @@
                                 <OverflowToolbarLayoutData priority="NeverOverflow"/>
                             </layoutData>
                         </Button>
+                        <MenuButton id="downloadFieldsBtn" text="Download Fields" icon="sap-icon://download"
+                                    tooltip="Download the fields, or the empty upload template">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Download Data" icon="sap-icon://excel-attachment"
+                                              tooltip="The checked fields (all if none is checked), in the upload layout. Change it and upload it again."
+                                              press=".onDownloadData"/>
+                                    <MenuItem text="Download Template (Fields)" icon="sap-icon://document"
+                                              tooltip="Empty upload file with the columns the Fields upload reads"
+                                              press=".onDownloadTemplate"/>
+                                </Menu>
+                            </menu>
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </MenuButton>
+                        <MenuButton id="uploadFieldsBtn" class="mdmUploadBtn" text="Upload Fields" icon="sap-icon://upload"
+                                    tooltip="Choose Delta or Full Upload and the Master Data Type, then select the file">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Delta Upload" icon="sap-icon://add-document"
+                                              tooltip="Updates existing records (they keep their ID) and adds new ones. Nothing is deleted; empty cells keep the saved value."
+                                              items="{path: 'filters>/masterDataTypes', templateShareable: false}">
+                                        <items>
+                                            <MenuItem text="{filters>text}" visible="{= !!${filters>key} }" press=".onUploadDelta"/>
+                                        </items>
+                                    </MenuItem>
+                                    <MenuItem text="Full Upload" icon="sap-icon://upload-to-cloud"
+                                              tooltip="Fields are rewritten with the file and keep their ID; the fields of this Master Data Type that are not in the file are deleted (unless a BP role or search help uses them)."
+                                              items="{path: 'filters>/masterDataTypes', templateShareable: false}">
+                                        <items>
+                                            <MenuItem text="{filters>text}" visible="{= !!${filters>key} }" press=".onUploadFull"/>
+                                        </items>
+                                    </MenuItem>
+                                </Menu>
+                            </menu>
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </MenuButton>
                     </OverflowToolbar>
                 </f:actions>
 
@@ -74,7 +119,7 @@
                     <l:content>
                         <VBox>
                             <Label text="Field" labelFor="filterSearch" design="Bold"/>
-                            <Input id="filterSearch" placeholder="Field ID, Technical Name or Description"
+                            <Input id="filterSearch" placeholder="Field ID, Technical Name or Label"
                                    showClearIcon="true" width="100%"
                                    liveChange=".onFilterLiveChange"/>
                         </VBox>
@@ -203,7 +248,7 @@
                         </Column>
                         <Column id="colDescription"
                                 width="auto" vAlign="Middle" importance="High">
-                            <Label text="Description" design="Bold"/>
+                            <Label text="Label" design="Bold"/>
                         </Column>
                         <Column id="colFieldName"
                                 width="11rem" vAlign="Middle" importance="High">

@@ -4,6 +4,7 @@
     xmlns="sap.m"
     xmlns:core="sap.ui.core"
     xmlns:l="sap.ui.layout"
+    xmlns:dnd="sap.ui.core.dnd"
     controllerName="mdm.portal.controller.BpRoleDetail"
     displayBlock="true">
 
@@ -61,7 +62,7 @@
                             <l:Grid defaultSpan="L12 M12 S12" hSpacing="2" class="sapUiSmallMarginTop">
                                 <l:content>
                                     <VBox>
-                                        <Label text="Master Data Type" required="true" labelFor="selMDT"/>
+                                        <Label text="BP Type" required="true" labelFor="selMDT"/>
                                         <RadioButtonGroup id="selMDT" columns="3" width="100%"
                                                           select=".onFieldChange" editable="{view>/editMode}">
                                             <RadioButton text="Customer"/>
@@ -111,9 +112,10 @@
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Field Assignment" level="H4"/>
-                                <Text text="{view>/fieldCount} fields · grouped by Main / Sub Group"
-                                      class="sapUiSmallMarginBegin mdmSubtitleText"/>
                                 <ToolbarSpacer/>
+                                <ToggleButton text="Groups Only" icon="sap-icon://collapse-all" pressed="{view>/groupsOnly}"
+                                        tooltip="Show all groups without their fields, to drag them into order"
+                                        press=".onGroupsOnly" visible="{= ${view>/editMode} &amp;&amp; ${view>/fieldCount} !== '0' }"/>
                                 <Button text="Assign Fields" icon="sap-icon://add" type="Emphasized"
                                         press=".onAssignFields" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
@@ -122,32 +124,81 @@
                                    fixedLayout="true"
                                    alternateRowColors="false"
                                    showSeparators="Inner"
-                                   groupHeaderFactory=".createFieldGroupHeader"
                                    items="{
                                        path: 'assigned>/items',
+                                       groupHeaderFactory: '.createFieldGroupHeader',
                                        sorter: [
                                            { path: 'group_key', group: true, descending: false },
                                            { path: 'sequence',  descending: false }
                                        ]
                                    }">
+                                <dragDropConfig>
+                                    <dnd:DragDropInfo sourceAggregation="items" targetAggregation="items"
+                                                      dropPosition="Between" enabled="{view>/editMode}"
+                                                      dragStart=".onSectionDragStart" drop=".onSectionDrop"/>
+                                </dragDropConfig>
                                 <columns>
-                                    <!-- Main ▸ Sub Group is shown once in each group header row, not on every field row -->
-                                    <Column width="20%"><Label text="Technical Name" design="Bold"/></Column>
-                                    <Column width="57%"><Label text="Description"  design="Bold"/></Column>
-                                    <Column width="15%" hAlign="Center"><Label text="Field Status"  design="Bold"/></Column>
-                                    <Column visible="{view>/editMode}" width="8%" hAlign="End"/>
+                                    <!-- Main ▸ Sub Group is shown once in each group header row, not on every field row.
+                                         Line … Description: the field's place on this role's BP screen, within its section -->
+                                    <Column width="9rem"><Label text="Technical Name" design="Bold"/></Column>
+                                    <Column minScreenWidth="Tablet" demandPopin="true"><Label text="Description"  design="Bold"/></Column>
+                                    <Column width="5rem" hAlign="Center"><Label text="Line" design="Bold" tooltip="Line Number: fields with the same line number share one row of their section"/></Column>
+                                    <Column width="5rem" hAlign="Center"><Label text="Position" design="Bold" tooltip="Order of the field on its line (empty: the next free one)"/></Column>
+                                    <Column width="11rem" minScreenWidth="Tablet" demandPopin="true"><Label text="Line Label" design="Bold" tooltip="One label on a line: label of the whole line. Different labels on its fields: each is shown in front of its own field. Empty: the field labels joined with ' / '"/></Column>
+                                    <Column width="6rem" hAlign="Center"><Label text="Max Length" design="Bold" tooltip="Max Length of the field (Screen Setup > Fields). Change it there."/></Column>
+                                    <Column width="7.5rem" hAlign="Center"><Label text="Description Position" design="Bold" wrapping="true" tooltip="Show the description of the value beside the input"/></Column>
+                                    <Column width="8rem" hAlign="Center"><Label text="Field Status"  design="Bold"/></Column>
+                                    <Column visible="{view>/editMode}" width="5rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem type="Active" press=".onFieldRowPress">
+                                    <ColumnListItem>
                                         <cells>
                                             <Text text="{= ${assigned>technical_name} || ${assigned>field_id} }" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{assigned>description}" wrapping="false"/>
-                                            <ObjectStatus
-                                                text="{path: 'assigned>field_status', formatter: '.formatStatusText'}"
-                                                state="{path: 'assigned>field_status', formatter: '.formatStatusState'}"/>
-                                            <Button icon="sap-icon://decline" type="Transparent"
-                                                    tooltip="Remove from this role"
-                                                    press=".onRemoveAssignedField" visible="{view>/editMode}"/>
+                                            <HBox justifyContent="Center">
+                                                <Text text="{assigned>line_number}" visible="{= !${view>/editMode} }"/>
+                                                <Input value="{assigned>line_number}" type="Number" width="4rem" textAlign="Center"
+                                                       visible="{view>/editMode}" liveChange=".onLayoutChange"/>
+                                            </HBox>
+                                            <HBox justifyContent="Center">
+                                                <Text text="{assigned>line_position}" visible="{= !${view>/editMode} }"/>
+                                                <Input value="{assigned>line_position}" type="Number" width="4rem" textAlign="Center"
+                                                       visible="{view>/editMode}" liveChange=".onLayoutChange"/>
+                                            </HBox>
+                                            <HBox>
+                                                <Text text="{assigned>line_label}" wrapping="false" visible="{= !${view>/editMode} }"/>
+                                                <Input value="{assigned>line_label}" maxLength="100" width="100%"
+                                                       visible="{view>/editMode}" liveChange=".onLayoutChange"/>
+                                            </HBox>
+                                            <Text text="{assigned>field_length}"/>
+                                            <HBox justifyContent="Center">
+                                                <Text text="{= ${assigned>desc_display} === 'BESIDE' ? 'Beside' : 'None' }"
+                                                      visible="{= !${view>/editMode} }"/>
+                                                <Select selectedKey="{assigned>desc_display}" width="6.5rem" change=".onLayoutChange"
+                                                        visible="{view>/editMode}">
+                                                    <core:Item key="NONE" text="None"/>
+                                                    <core:Item key="BESIDE" text="Beside"/>
+                                                </Select>
+                                            </HBox>
+                                            <HBox justifyContent="Center">
+                                                <ObjectStatus visible="{= !${view>/editMode} }"
+                                                    text="{path: 'assigned>field_status', formatter: '.formatStatusText'}"
+                                                    state="{path: 'assigned>field_status', formatter: '.formatStatusState'}"/>
+                                                <Select selectedKey="{assigned>field_status}" width="7.5rem" change=".onLayoutChange"
+                                                        visible="{view>/editMode}">
+                                                    <core:Item key="REQUIRED" text="Required"/>
+                                                    <core:Item key="OPTIONAL" text="Optional"/>
+                                                    <core:Item key="SUPPRESS" text="Suppress"/>
+                                                </Select>
+                                            </HBox>
+                                            <HBox justifyContent="End">
+                                                <Button icon="sap-icon://edit" type="Transparent"
+                                                        tooltip="Default value and read-only setting of this field"
+                                                        press=".onFieldRowPress" visible="{view>/editMode}"/>
+                                                <Button icon="sap-icon://decline" type="Transparent"
+                                                        tooltip="Remove from this role"
+                                                        press=".onRemoveAssignedField" visible="{view>/editMode}"/>
+                                            </HBox>
                                         </cells>
                                     </ColumnListItem>
                                 </items>
@@ -306,8 +357,6 @@
             <OverflowToolbar>
                 <ToolbarSpacer/>
                 <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
-                <Button id="btnCopy" text="Copy Role" icon="sap-icon://copy"
-                        type="Transparent" press=".onCopy" visible="{view>/editMode}"/>
                 <Button id="btnCancel" text="Cancel" type="Default" press=".onCancel" visible="{view>/editMode}"/>
                 <Button id="btnSave" text="Save" type="Emphasized" press=".onSave" visible="{view>/editMode}"/>
             </OverflowToolbar>

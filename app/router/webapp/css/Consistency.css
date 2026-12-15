@@ -28,8 +28,8 @@ html body .mdmPagedPanel .mdmPagerBar {
 }
 /* the card the bar belongs to is a column, so margin-top:auto can push the bar down */
 html body .sapMDMFieldMasterPage .mdmListScroll > .sapMScrollContScroll { display: flex !important; flex-direction: column; min-height: 100%; }
-html body .mdmPagedPanel > .sapMPanelContent,
-html body .mdmEntriesPanel > .sapMPanelContent { display: flex !important; flex-direction: column; }
+html body .mdmPagedPanel > .sapMPanelContent:not([style*="display: none"]),
+html body .mdmEntriesPanel > .sapMPanelContent:not([style*="display: none"]) { display: flex !important; flex-direction: column; }
 
 /* ---------- 3. Pager text ---------- */
 html body .mdmPagerBar .sapMText,

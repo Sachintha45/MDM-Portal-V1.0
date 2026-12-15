@@ -77,16 +77,6 @@
                                                editable="false"/>
                                     </VBox>
 
-                                    <!-- Technical Name -->
-                                    <VBox>
-                                        <Label text="Technical Name" required="true" labelFor="inTechnicalName"/>
-                                        <Input id="inTechnicalName"
-                                               value="{technical_name}"
-                                               placeholder="e.g. GRP_COCD"
-                                               maxLength="100"
-                                               liveChange=".onFieldChange" editable="{view>/editMode}"/>
-                                    </VBox>
-
                                     <!-- Description -->
                                     <VBox>
                                         <Label text="{i18n>lbl.description}" required="true" labelFor="inDescription"/>
@@ -148,9 +138,6 @@
                                     <Column width="8rem">
                                         <Label text="Field Group ID" design="Bold"/>
                                     </Column>
-                                    <Column width="14rem">
-                                        <Label text="Technical Name" design="Bold"/>
-                                    </Column>
                                     <Column>
                                         <Label text="{i18n>lbl.description}" design="Bold"/>
                                     </Column>
@@ -165,7 +152,6 @@
                                     <ColumnListItem>
                                         <cells>
                                             <Text text="{subGroups>group_id}" wrapping="false" class="mdmBoldText"/>
-                                            <Text text="{subGroups>technical_name}" wrapping="false"/>
                                             <Text text="{subGroups>description}" wrapping="false"/>
                                             <Text text="{subGroups>sequence}" wrapping="false"/>
                                             <ObjectStatus

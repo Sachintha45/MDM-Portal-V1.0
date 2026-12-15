@@ -34,22 +34,31 @@ sap.ui.define([], function () {
 
     // Groups steps (already filtered to one CR) by step_number and returns
     // the lowest step_number group that is not yet fully APPROVED.
+    // Stages exactly as the backend's _computeApprovalStages builds them: a
+    // Sequential step starts a new stage, a Parallel step (parallel = true)
+    // joins the stage of the step before it. Parallel steps have their OWN
+    // step numbers (e.g. MDS = 1, SMG = 2 parallel), so grouping by
+    // step_number alone (as this did before) put every parallel step in a
+    // stage of its own and made them wait for each other.
+    // The steps must carry "parallel" (include it in the $select).
     function _currentStageSteps(aStepsForOneCr) {
-        var mByStep = {};
-        var aStepNumbers = [];
-        aStepsForOneCr.forEach(function (s) {
-            if (!mByStep[s.step_number]) {
-                mByStep[s.step_number] = [];
-                aStepNumbers.push(s.step_number);
-            }
-            mByStep[s.step_number].push(s);
+        var aOrdered = aStepsForOneCr.slice().sort(function (a, b) {
+            return (a.step_number - b.step_number) || ((a.sequence_within_step || 0) - (b.sequence_within_step || 0));
         });
-        aStepNumbers.sort(function (a, b) { return a - b; });
+        var aStages = [];
+        aOrdered.forEach(function (s) {
+            // several rows with the same step_number always belong together
+            var aLast = aStages[aStages.length - 1];
+            if (aLast && (s.parallel === true || aLast[aLast.length - 1].step_number === s.step_number)) {
+                aLast.push(s);
+            } else {
+                aStages.push([s]);
+            }
+        });
 
-        for (var i = 0; i < aStepNumbers.length; i++) {
-            var aGroup = mByStep[aStepNumbers[i]];
-            var bFullyApproved = aGroup.every(function (s) { return s.status === "APPROVED"; });
-            if (!bFullyApproved) { return aGroup; }
+        for (var i = 0; i < aStages.length; i++) {
+            var bFullyApproved = aStages[i].every(function (s) { return s.status === "APPROVED"; });
+            if (!bFullyApproved) { return aStages[i]; }
         }
         return [];
     }
@@ -57,9 +66,10 @@ sap.ui.define([], function () {
     return {
 
         /**
-         * Groups steps (already filtered to ONE cr_id) by step_number and
-         * returns the lowest step_number group that isn't yet fully
-         * APPROVED — i.e. the currently actionable stage. Returns [] if
+         * Groups steps (already filtered to ONE cr_id) into stages
+         * (Parallel steps join the stage before them) and returns the first
+         * stage that isn't yet fully APPROVED — i.e. the currently
+         * actionable stage, with ALL its parallel steps. Returns [] if
          * every step is already APPROVED (CR fully released).
          */
         currentStageSteps: _currentStageSteps,
@@ -123,7 +133,7 @@ sap.ui.define([], function () {
                 var aStepPromises = aChunks.map(function (aChunk) {
                     return _fetchJson(
                         sBase + "/CRReleaseSteps?$filter=(" + aChunk.join(" or ") + ")" +
-                        "&$select=cr_cr_cr_id,step_number,sequence_within_step," +
+                        "&$select=cr_cr_cr_id,step_number,sequence_within_step,parallel," +
                         "release_code_release_code_id,assigned_to,status,due_at&$top=5000"
                     );
                 });

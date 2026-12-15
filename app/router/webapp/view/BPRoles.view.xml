@@ -29,9 +29,27 @@
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
-                        <Button id="exportBtn" text="Export" icon="sap-icon://download"
-                                type="Transparent" press=".onExport">
-                            <layoutData><OverflowToolbarLayoutData priority="Low" overflowText="Export"/></layoutData>
+                        <MenuButton id="exportBtn" text="Download" icon="sap-icon://download"
+                                    tooltip="Download the roles, their field assignment, or the empty upload template">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Download Data" icon="sap-icon://excel-attachment"
+                                              tooltip="The roles in the list, one row per role"
+                                              press=".onExport"/>
+                                    <MenuItem text="Download Data with Field Assignments" icon="sap-icon://excel-attachment"
+                                              tooltip="The checked roles (all roles in the list if none is checked) with their fields, one row per field and role, in the upload layout"
+                                              press=".onDownloadAssignments"/>
+                                    <MenuItem text="Download Template (Role Field Assignment)" icon="sap-icon://document"
+                                              tooltip="Empty upload file: Master Data Type, Parent Section, Sub Section, Field Name, Role — with a list of the roles and sections"
+                                              press=".onDownloadTemplate"/>
+                                </Menu>
+                            </menu>
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </MenuButton>
+                        <Button id="uploadAssignBtn" class="mdmUploadBtn" text="Upload Field Assignment" icon="sap-icon://upload"
+                                tooltip="Add fields to BP roles from an Excel file (Master Data Type, Parent Section, Sub Section, Field Name, Role)"
+                                press=".onUploadPress">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
                         <Button id="addBtn" text="New Role" icon="sap-icon://add"
                                 type="Emphasized" press=".onAdd">

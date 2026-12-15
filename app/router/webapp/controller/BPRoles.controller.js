@@ -8,10 +8,11 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/ActionSheet",
     "sap/m/Button",
-    "mdm/portal/util/ListPaging"
+    "mdm/portal/util/ListPaging",
+    "mdm/portal/util/RoleFieldIO"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
-    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging) {
+    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging, RoleFieldIO) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.BPRoles", {
@@ -309,6 +310,58 @@ sap.ui.define([
                 }.bind(this));
                 this._downloadCSV(aData, "bp-roles.csv");
             }.bind(this)).catch(function (e) { MessageBox.error("Export failed: " + e.message); });
+        },
+
+        // ── Field assignment: download / template / upload ──────────────
+        // roles to download: the checked ones, else all roles in the list (filters applied)
+        onDownloadAssignments: function () {
+            var oTable = this.byId("roleTable");
+            var aSel = oTable.getSelectedItems().map(function (o) { return o.getBindingContext().getProperty("role_id"); });
+            var oBinding = oTable.getBinding("items");
+            var pIds = aSel.length || !oBinding ? Promise.resolve(aSel)
+                : oBinding.requestContexts(0, Infinity).then(function (aCtx) {
+                    return aCtx.map(function (c) { return c.getProperty("role_id"); });
+                });
+            this._runDownload(pIds.then(function (aIds) {
+                return RoleFieldIO.downloadData(this.getOwnerComponent().getModel(), aIds);
+            }.bind(this)));
+        },
+
+        onDownloadTemplate: function () {
+            this._runDownload(RoleFieldIO.downloadTemplate(this.getOwnerComponent().getModel()));
+        },
+
+        _runDownload: function (pDownload) {
+            this.getView().setBusy(true);
+            pDownload
+                .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
+                .then(function () { this.getView().setBusy(false); }.bind(this));
+        },
+
+        onUploadPress: function () {
+            RoleFieldIO.pickFile(function (oFile) {
+                RoleFieldIO.parseFile(oFile).then(function (aRows) {
+                    RoleFieldIO.confirmUpload(aRows, function () {
+                        this.getView().setBusy(true);
+                        RoleFieldIO.upload(this.getOwnerComponent().getModel(), aRows)
+                            .then(function (oRes) {
+                                this.getView().setBusy(false);
+                                RoleFieldIO.showResult(oRes);
+                                if (oRes.success) {
+                                    this._loadCounts();
+                                    var oB = this.byId("roleTable").getBinding("items");
+                                    if (oB) { oB.refresh(); }
+                                }
+                            }.bind(this))
+                            .catch(function (e) {
+                                this.getView().setBusy(false);
+                                MessageBox.error("Upload failed: " + (e.message || "Unknown error"));
+                            }.bind(this));
+                    }.bind(this));
+                }.bind(this)).catch(function (e) {
+                    MessageBox.error(e.message || "The file could not be read.", { title: "Upload Field Assignment" });
+                });
+            }.bind(this));
         },
 
         _downloadCSV: function (aData, sFilename) {

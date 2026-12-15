@@ -573,9 +573,9 @@ sap.ui.define([
                     MessageBox.error("The file contains rows of other value tables (" + aOther[0].value_table + "...). Upload them from the Value Tables list, or remove those rows.");
                     return;
                 }
-                ValueTableIO.confirmUpload(aRows, function (sMode) {
+                ValueTableIO.confirmUpload(aRows, function (bFull) {
                     this._oViewModel.setProperty("/busy", true);
-                    ValueTableIO.upload(this.getOwnerComponent().getModel(), aRows, sMode).then(function (oRes) {
+                    ValueTableIO.upload(this.getOwnerComponent().getModel(), aRows, bFull).then(function (oRes) {
                         ValueTableIO.showResult(oRes);
                         this._refreshEntries();
                         var oCtx = this.getView().getBindingContext();
@@ -602,7 +602,7 @@ sap.ui.define([
                 if (!n) { throw new Error("Define the fields on the General tab, or name them in the file header, for example Field1 (VKORG)."); }
                 var a = this._stagedItems().slice(); var aErr = [];
                 aRows.forEach(function (r) {
-                    var e = { field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5, text: r.text, is_active: r.is_active };
+                    var e = { field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5, text: r.text, is_active: r.is_active !== false };
                     var m = this._checkRow(merged, e);
                     if (m) { aErr.push("Row " + r._sheetRow + ": " + m); return; }
                     var k = this._rowKey(merged, e); var j = -1;
@@ -624,18 +624,10 @@ sap.ui.define([
                 .then(function () { if (oUploader && oUploader.clear) { oUploader.clear(); } });
         },
 
-        // Download: first Template or Data is chosen
-        onDownloadValues: function () {
-            ValueTableIO.askDownloadType("Download Values",
-                "The values of this reference data table, in the upload layout.",
-                function (bFormat) {
-                    if (bFormat) {
-                        var oInfo = this._oViewModel.getProperty("/isNew") ? { id: "NEW", names: this._aNames || [] } : this._vtInfo();
-                        ValueTableIO.downloadValuesFormat(oInfo).catch(function (e) { MessageBox.error(e.message || "Download failed."); });
-                        return;
-                    }
-                    this._downloadValueData();
-                }.bind(this));
+        // Download menu: Data (._downloadValueData) or Template (empty upload file)
+        onDownloadValuesTemplate: function () {
+            var oInfo = this._oViewModel.getProperty("/isNew") ? { id: "NEW", names: this._aNames || [] } : this._vtInfo();
+            ValueTableIO.downloadValuesFormat(oInfo).catch(function (e) { MessageBox.error(e.message || "Download failed."); });
         },
 
         _downloadValueData: function () {
@@ -688,7 +680,7 @@ sap.ui.define([
                     return { value_table: sId, field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5, text: r.text, is_active: r.is_active, _sheetRow: i + 1 };
                 });
                 aRows.fieldNames = [];
-                return ValueTableIO.upload(oModel, aRows, "UPDATE");
+                return ValueTableIO.upload(oModel, aRows);
             }.bind(this)).then(function (oRes) {
                 if (oRes && !oRes.success) { ValueTableIO.showResult(oRes); }
                 this._oViewModel.setProperty("/busy", false);

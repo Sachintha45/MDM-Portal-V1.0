@@ -9,11 +9,10 @@ sap.ui.define([
     "sap/m/MessageBox",
     "sap/m/GroupHeaderListItem",
     "sap/ui/core/format/DateFormat",
-    "mdm/portal/util/TechnicalName",
     "mdm/portal/util/ChangeHistory"
 ], function (
     Controller, Fragment, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, GroupHeaderListItem, DateFormat, TechnicalName, ChangeHistory
+    MessageToast, MessageBox, GroupHeaderListItem, DateFormat, ChangeHistory
 ) {
     "use strict";
 
@@ -228,8 +227,8 @@ sap.ui.define([
             // the record never carries an empty NOT NULL field before the user picks.
             var aMDT = this.getView().getModel("lookups").getProperty("/masterDataTypes") || [];
             var sDefaultMDT = aMDT.length ? aMDT[0].key : "";
+            // technical_name is not entered: the server sets it to the Section ID
             var oContext = oListBinding.create({
-                technical_name                  : "",
                 description                     : "",
                 icon                            : "sap-icon://group",
                 sequence                        : 1,
@@ -401,8 +400,7 @@ sap.ui.define([
 
             var fnOpen = function () {
                 // Reset fields every time the dialog opens
-                Fragment.byId(this.getView().getId(), "subDlgTechnicalName").setValue("").setValueState("None");
-                Fragment.byId(this.getView().getId(), "subDlgDescription").setValue("");
+                Fragment.byId(this.getView().getId(), "subDlgDescription").setValue("").setValueState("None");
                 Fragment.byId(this.getView().getId(), "subDlgSequence").setValue("10");
                 Fragment.byId(this.getView().getId(), "subDlgIcon").setValue("sap-icon://group");
                 Fragment.byId(this.getView().getId(), "subDlgParentLabel").setText(sLabel);
@@ -426,13 +424,13 @@ sap.ui.define([
             }.bind(this));
         },
 
-        // Enable Save button only when Technical Name is non-empty
+        // Enable Save button only when the Description is non-empty
         onSubGroupNameLiveChange: function (oEvent) {
             var sVal = (oEvent.getParameter("value") || "").trim();
             Fragment.byId(this.getView().getId(), "subDlgSaveBtn").setEnabled(!!sVal);
             var oInput = oEvent.getSource();
             oInput.setValueState(sVal ? "None" : "Error");
-            oInput.setValueStateText(sVal ? "" : "Technical Name is required.");
+            oInput.setValueStateText(sVal ? "" : "Description is required.");
         },
 
         onSubGroupDialogCancel: function () {
@@ -445,27 +443,23 @@ sap.ui.define([
             var sParentId = sParentCtx.getProperty("group_id");
             var sParentMDT = sParentCtx.getProperty("master_data_type_master_data_type_id");
 
-            var sTechName = (Fragment.byId(this.getView().getId(), "subDlgTechnicalName").getValue() || "").trim().toUpperCase();
             var sDescVal  = (Fragment.byId(this.getView().getId(), "subDlgDescription").getValue() || "").trim();
             var iSeq      = parseInt(Fragment.byId(this.getView().getId(), "subDlgSequence").getValue(), 10) || 10;
             var sIcon     = (Fragment.byId(this.getView().getId(), "subDlgIcon").getValue() || "").trim() || "sap-icon://group";
 
-            if (!sTechName) {
-                Fragment.byId(this.getView().getId(), "subDlgTechnicalName").setValueState("Error");
+            if (!sDescVal) {
+                Fragment.byId(this.getView().getId(), "subDlgDescription").setValueState("Error");
                 return;
             }
 
-            // Create sub-group via OData POST; the server generates its ID
+            // Create sub-group via OData POST; the server generates its ID (and
+            // uses it as the technical name)
             var oModel = this.getOwnerComponent().getModel();
-            TechnicalName.exists(oModel, "FieldGroups", sTechName).then(function (bExists) {
-                if (bExists) {
-                    throw new Error("Technical Name \"" + sTechName + "\" already exists.");
-                }
+            Promise.resolve().then(function () {
                 var oListBinding = oModel.bindList("/FieldGroups", null, [], [], {
                     $$updateGroupId: "subGroupCreate"
                 });
                 var oNewCtx = oListBinding.create({
-                    technical_name                    : sTechName,
                     description                       : sDescVal,
                     icon                              : sIcon,
                     sequence                          : iSeq,
@@ -475,7 +469,7 @@ sap.ui.define([
                 });
                 return oModel.submitBatch("subGroupCreate").then(function () { return oNewCtx; });
             }).then(function (oNewCtx) {
-                MessageToast.show("Sub-group " + (oNewCtx.getProperty("group_id") || sTechName) + " created.");
+                MessageToast.show("Sub-group " + (oNewCtx.getProperty("group_id") || sDescVal) + " created.");
                 if (this._oSubGroupDialog) { this._oSubGroupDialog.close(); }
                 // Refresh the sub-groups table to show the newly added row
                 this._loadSubGroups();
@@ -620,13 +614,25 @@ sap.ui.define([
             var oModel   = this.getOwnerComponent().getModel();
             var oPickerModel = this.getView().getModel("assignFgPicker");
 
-            // Build the exclusion filter — skip fields already pointing at this group
+            // Build the exclusion filter — skip fields already pointing at this group.
+            // The null branch is essential: `<> 'G1'` never matches NULL in SQL, so
+            // without it every field that has no group yet (all newly created or
+            // uploaded fields) would be invisible in the very dialog that assigns
+            // them to a group.
             var sExcludeField = bIsMain ? "main_group_group_id" : "sub_group_group_id";
-            var oFilter = new Filter(sExcludeField, FilterOperator.NE, sGroupId);
+            var oFilter = new Filter({
+                filters: [
+                    new Filter(sExcludeField, FilterOperator.NE, sGroupId),
+                    new Filter(sExcludeField, FilterOperator.EQ, null)
+                ],
+                and: false
+            });
 
+            // No fixed cap: FieldMaster grows with every upload, and a 500-row
+            // limit silently hid the tail of the list (BF507 onwards).
             oModel.bindList("/FieldMasters", null, [new Sorter("field_id")], [oFilter], {
                 $select: "field_id,technical_name,description,data_type,display_type,active"
-            }).requestContexts(0, 500).then(function (aCtx) {
+            }).requestContexts(0, Infinity).then(function (aCtx) {
                 var aItems = aCtx
                     .filter(function (c) { return c.getProperty("active"); })
                     .map(function (c) {
@@ -817,20 +823,12 @@ sap.ui.define([
 
         // ── Save ─────────────────────────────────────────────────────
         onSave: function () {
-            var sTechName = this.byId("inTechnicalName").getValue().trim().toUpperCase();
             var sDesc    = this.byId("inDescription").getValue().trim();
             var sMDT     = this.byId("selMasterDataType").getSelectedKey();
 
-            // Basic validation
+            // Basic validation (the technical name is not entered: the server sets
+            // it to the Section ID on create)
             var bIsNew = this._oViewModel.getProperty("/isNew");
-            if (!sTechName) {
-                MessageBox.error("Technical Name is required.");
-                return;
-            }
-            if (!/^[A-Z0-9_]+$/.test(sTechName)) {
-                MessageBox.error("Technical Name must be uppercase letters, numbers, and underscores only.");
-                return;
-            }
             if (!sDesc) {
                 MessageBox.error("Description is required.");
                 return;
@@ -841,32 +839,23 @@ sap.ui.define([
             }
 
             this._oViewModel.setProperty("/busy", true);
-            var oCtx = this.getView().getBindingContext();
-            TechnicalName.exists(this.getOwnerComponent().getModel(), "FieldGroups", sTechName,
-                "group_id", oCtx && oCtx.getProperty("group_id")
-            ).then(function (bExists) {
-                if (bExists) {
-                    throw new Error("Technical Name \"" + sTechName + "\" already exists.");
-                }
-                this._submitGroup(bIsNew, sTechName, sMDT);
-            }.bind(this)).catch(function (oErr) {
+            try {
+                this._submitGroup(bIsNew, sMDT);
+            } catch (oErr) {
                 this._oViewModel.setProperty("/busy", false);
                 MessageBox.error("Save failed: " + ((oErr && oErr.message) || "Unknown error"));
-            }.bind(this));
+            }
         },
 
-        _submitGroup: function (bIsNew, sTechName, sMDT) {
+        _submitGroup: function (bIsNew, sMDT) {
             var oCtx = this.getView().getBindingContext();
             if (oCtx) {
                 // description, sequence, icon are TWO-WAY bound in the
                 // view, so their edits are already pending — do NOT set them here.
                 // Only the two Select controls are unbound and must be written back.
                 //
-                // group_id is the KEY and is generated by the server on create.
-                // technical_name is written back only to store it upper-cased.
-                if (oCtx.getProperty("technical_name") !== sTechName) {
-                    oCtx.setProperty("technical_name", sTechName);
-                }
+                // group_id is the KEY and is generated by the server on create
+                // (the technical name too).
                 // master_data_type is NOT NULL — only write a non-empty value so we
                 // never accidentally clear it on an existing record.
                 if (sMDT) {

@@ -7,40 +7,36 @@ sap.ui.define([
     "sap/m/MessageBox",
     "mdm/portal/util/ColumnSettings",
     "mdm/portal/util/ListPaging",
-    "mdm/portal/util/ValueTableIO"
-], function (Controller, Filter, FilterOperator, JSONModel, MessageToast, MessageBox, ColumnSettings, ListPaging, ValueTableIO) {
+    "mdm/portal/util/ValueTableIO",
+    "mdm/portal/util/ListFilterReset"
+], function (Controller, Filter, FilterOperator, JSONModel, MessageToast, MessageBox, ColumnSettings, ListPaging, ValueTableIO, ListFilterReset) {
     "use strict";
 
     // Search Helps list (Screen Setup > Search Helps)
     return Controller.extend("mdm.portal.controller.SearchHelps", {
 
-        // Download: first Template or Data is chosen
-        onDownload: function () {
-            ValueTableIO.askDownloadType("Download Search Helps",
-                "The selected search helps with their fields (all if none is selected), in the upload layout.",
-                function (bFormat) {
-                    var aIds = this.byId("searchHelpTable").getSelectedContexts().map(function (c) { return c.getProperty("search_help_id"); });
-                    this.getView().setBusy(true);
-                    (bFormat ? ValueTableIO.downloadSearchHelpFormat() : ValueTableIO.downloadSearchHelps(this.getOwnerComponent().getModel(), aIds))
-                        .catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
-                        .then(function () { this.getView().setBusy(false); }.bind(this));
-                }.bind(this));
+        // Download menu: Data (selected search helps, all if none) or Template (empty upload file)
+        onDownloadData: function () {
+            var aIds = this.byId("searchHelpTable").getSelectedContexts().map(function (c) { return c.getProperty("search_help_id"); });
+            this._runDownload(ValueTableIO.downloadSearchHelps(this.getOwnerComponent().getModel(), aIds));
+        },
+        onDownloadTemplate: function () {
+            this._runDownload(ValueTableIO.downloadSearchHelpFormat());
+        },
+        _runDownload: function (oPromise) {
+            this.getView().setBusy(true);
+            oPromise.catch(function (e) { MessageBox.error("Download failed: " + (e.message || "Unknown error")); })
+                .then(function () { this.getView().setBusy(false); }.bind(this));
         },
 
         // ── Upload Search Helps (header and fields in one file) ──
-        // Upload: first Delta or Full is chosen, then the file dialog opens
-        onUploadPress: function () {
-            ValueTableIO.askUploadType("Upload Search Helps",
-                "Delta: Adds new search helps and updates existing ones. Nothing is deleted.",
-                "Full: Search helps of the reference data tables in the file that are not in the file are deleted (unless a screen field uses them).",
-                function (bFullChoice) {
-                    ValueTableIO.pickFile(function (oFile) { this._uploadFile(oFile, bFullChoice); }.bind(this));
-                }.bind(this));
-        },
-        _uploadFile: function (oFile, bFullChoice) {
+        // Upload menu: Delta Upload or Full Upload, then the file dialog opens
+        onUploadDelta: function () { ValueTableIO.pickFile(this._uploadFile.bind(this), false); },
+        onUploadFull: function () { ValueTableIO.pickFile(this._uploadFile.bind(this), true); },
+        _uploadFile: function (oFile) {
             var oUploader = { clear: function () {} };
             ValueTableIO.parseSearchHelpFile(oFile).then(function (aRows) {
-                ValueTableIO.confirmSearchHelpUpload(aRows, bFullChoice, function (bFull) {
+                ValueTableIO.confirmSearchHelpUpload(aRows, function (bFull) {
                     this.getView().setBusy(true);
                     ValueTableIO.uploadSearchHelps(this.getOwnerComponent().getModel(), aRows, bFull)
                         .then(function (oRes) {
@@ -66,6 +62,7 @@ sap.ui.define([
                 columns: [
                     { id: "colDescription", label: "Description" },
                     { id: "colValueTable",  label: "Reference Data Table" },
+                    { id: "colBackendTable", label: "SAP Backend Table" },
                     { id: "colMax",         label: "Max Results", defaultHidden: true },
                     { id: "colActive",      label: "Status" }
                 ]
@@ -76,10 +73,14 @@ sap.ui.define([
         onColumnSettings: function () { this._oColumnSettings.open(); },
 
         _onRouteMatched: function () {
+            // opened from another menu item: start without the header filters of the last visit
+            var bReset = ListFilterReset.enteredFromElsewhere("searchHelps");
+            if (bReset) { this._clearFilterControls(); }
             var oB = this.byId("searchHelpTable") && this.byId("searchHelpTable").getBinding("items");
             if (oB) {
                 oB.attachEventOnce("dataReceived", this._onDataReceived, this);
-                oB.refresh();
+                // dropping the filters reads afresh from the server; otherwise refresh
+                if (bReset && oB.getFilters("Application").length) { oB.filter([]); } else { oB.refresh(); }
             } else {
                 this.getView().attachEventOnce("afterRendering", function () {
                     var o = this.byId("searchHelpTable").getBinding("items");
@@ -112,7 +113,8 @@ sap.ui.define([
                 a.push(new Filter({
                     filters: [
                         new Filter({ path: "search_help_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
-                        new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
+                        new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "backend_table", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ], and: false
                 }));
             }
@@ -124,10 +126,14 @@ sap.ui.define([
             oB.attachEventOnce("dataReceived", this._onDataReceived, this);
         },
 
-        onClearFilters: function () {
+        _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterVt").setSelectedKey("").setValue("");
             this.byId("filterActive").setSelectedKey("");
+        },
+
+        onClearFilters: function () {
+            this._clearFilterControls();
             var oB = this.byId("searchHelpTable").getBinding("items");
             if (oB) { oB.filter([]); oB.attachEventOnce("dataReceived", this._onDataReceived, this); }
         },
