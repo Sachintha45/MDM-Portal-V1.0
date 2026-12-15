@@ -642,7 +642,7 @@ sap.ui.define([
                     content     : [
                         new VBox({ items: [
                             new HBox({ alignItems: "End", items: [
-                                new VBox({ width: "50%", class: "sapUiSmallMarginEnd", items: [
+                                new VBox({ width: "50%", items: [
                                     new Label({ text: "Search (BP number / name)" }),
                                     // valueLiveUpdate: push each keystroke into the model,
                                     // otherwise the debounced search reads a stale (empty) /query.
@@ -650,17 +650,17 @@ sap.ui.define([
                                         valueLiveUpdate: true,
                                         liveChange: this._refreshBpSearch.bind(this),
                                         submit    : this._refreshBpSearch.bind(this) })
-                                ]}),
-                                new VBox({ width: "25%", class: "sapUiSmallMarginEnd", items: [
+                                ]}).addStyleClass("sapUiSmallMarginEnd"),
+                                new VBox({ width: "25%", items: [
                                     new Label({ text: "Country" }),
                                     new Input({ value: "{bpSearch>/country}", width: "100%",
                                         valueLiveUpdate: true,
                                         liveChange: this._refreshBpSearch.bind(this),
                                         submit    : this._refreshBpSearch.bind(this) })
-                                ]}),
+                                ]}).addStyleClass("sapUiSmallMarginEnd"),
                                 new Button({ text: "Search", type: "Emphasized",
                                     press: this._refreshBpSearch.bind(this) })
-                            ]}),
+                            ]}).addStyleClass("sapUiSmallMarginBottom"),
                             new Table({
                                 id         : "bpSearchTable",
                                 noDataText : "{bpSearch>/noDataText}",
@@ -692,6 +692,7 @@ sap.ui.define([
                         press: function () { this._oBpSearchDialog.close(); }.bind(this)
                     })
                 });
+                this._oBpSearchDialog.addStyleClass("sapUiSizeCompact");
                 this._oBpSearchDialog.setModel(this._oBpSearchModel, "bpSearch");
                 oView.addDependent(this._oBpSearchDialog);
             }
@@ -2216,6 +2217,7 @@ sap.ui.define([
                     press: function () { this._oRoleInstDialog.close(); }.bind(this)
                 })
             });
+            this._oRoleInstDialog.addStyleClass("sapUiSizeCompact");
             oView.addDependent(this._oRoleInstDialog);
             this._oRoleInstDialog.open();
         },
@@ -3176,6 +3178,7 @@ sap.ui.define([
                 }),
                 afterClose: function () { oDialog.destroy(); delete this._oGridRowDialogs[f.field_id]; }.bind(this)
             });
+            oDialog.addStyleClass("sapUiSizeCompact");
             oDialog._aCtrls = aCtrls;
             this.getView().addDependent(oDialog);
             this._oGridRowDialogs[f.field_id] = oDialog;

@@ -528,3 +528,21 @@ html body .sapFDynamicPageTitleMainHeading .sapMHBox > .sapMFlexItem,
 html body .sapFDynamicPageTitleSnappedHeading .sapMHBox > .sapMFlexItem {
     display: flex !important; align-items: center !important; align-self: stretch !important;
 }
+
+/* ---------- Every popup: the same font sizes as the list screens ----------
+   labels as the filter labels (12px, semibold), typed values and placeholders as the
+   filter fields and grid cells (12px), buttons inside the popup as its footer buttons */
+html body .sapMDialog .sapMDialogSection .sapMLabel,
+html body .sapMDialog .sapMDialogSection .sapMLabel .sapMLabelTextWrapper {
+    font-size: 0.75rem !important; font-weight: 600 !important;
+}
+html body .sapMDialog .sapMDialogSection .sapMInputBaseInner,
+html body .sapMDialog .sapMDialogSection .sapMInputBaseInner::placeholder,
+html body .sapMDialog .sapMDialogSection .sapMSltLabel,
+html body .sapMDialog .sapMDialogSection .sapMSFI,
+html body .sapMDialog .sapMDialogSection .sapMSF input,
+html body .sapMDialog .sapMDialogSection .sapMSF input::placeholder,
+html body .sapMDialog .sapMDialogSection .sapMTokenText { font-size: 0.75rem !important; }
+html body .sapMDialog .sapMDialogSection .sapMBtn .sapMBtnText,
+html body .sapMDialog .sapMDialogSection .sapMBtn .sapMBtnContent,
+html body .sapMDialog .sapMDialogSection .sapMBtn bdi { font-size: 0.8125rem !important; }
