@@ -30,14 +30,15 @@ sap.ui.define([
         },
 
         // ── Upload Search Helps (header and fields in one file) ──
-        // existing ones are updated, new ones are added, nothing is deleted
-        onUploadPress: function () { ValueTableIO.pickFile(this._uploadFile.bind(this)); },
+        // Upload menu: Delta Upload or Full Upload, then the file dialog opens
+        onUploadDelta: function () { ValueTableIO.pickFile(this._uploadFile.bind(this), false); },
+        onUploadFull: function () { ValueTableIO.pickFile(this._uploadFile.bind(this), true); },
         _uploadFile: function (oFile) {
             var oUploader = { clear: function () {} };
             ValueTableIO.parseSearchHelpFile(oFile).then(function (aRows) {
-                ValueTableIO.confirmSearchHelpUpload(aRows, function () {
+                ValueTableIO.confirmSearchHelpUpload(aRows, function (bFull) {
                     this.getView().setBusy(true);
-                    ValueTableIO.uploadSearchHelps(this.getOwnerComponent().getModel(), aRows)
+                    ValueTableIO.uploadSearchHelps(this.getOwnerComponent().getModel(), aRows, bFull)
                         .then(function (oRes) {
                             ValueTableIO.showSearchHelpResult(oRes);
                             var oB = this.byId("searchHelpTable").getBinding("items");

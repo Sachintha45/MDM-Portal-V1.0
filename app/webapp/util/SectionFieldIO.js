@@ -218,7 +218,7 @@ sap.ui.define([
         },
 
         // ── Upload ────────────────────────────────────────────────────
-        pickFile: function (fnFile) { ValueTableIO.pickFile(fnFile); },
+        pickFile: function (fnFile, bFull) { ValueTableIO.pickFile(fnFile, bFull); },
 
         // Reads the sheet that has a "Field Name" column.
         parseFile: function (oFile) {
@@ -327,18 +327,17 @@ sap.ui.define([
         },
 
         confirmSectionsUpload: function (aRows, fnGo) {
-            MessageBox.confirm(aRows.length + " row(s) found in the file.\n\n" +
-                "Rows with an existing Section ID, or the Label of an existing section at the same place, update that section; the others create new sections (their Section ID is generated). Sections that are not in the file stay as they are. " +
+            ValueTableIO.confirmRows("Upload Sections", aRows.length + " row(s) found in the file. " +
+                "Rows with an existing Section ID, or the Label of an existing section at the same place, update that section; the others create new sections (their Section ID is generated). " +
                 "A Field ID puts that field into the row's section. " +
-                "The file is checked first: if any row has an error, nothing is saved. Continue?", {
-                title: "Upload Sections", emphasizedAction: MessageBox.Action.OK,
-                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
-            });
+                "The file is checked first: if any row has an error, nothing is saved.", fnGo,
+                "The sections of the Master Data Types in the file that are not in the file are deleted, and an empty Parent Section makes a section a parent section. " +
+                "A section that still has fields in it is kept.");
         },
 
-        uploadSections: function (oModel, aRows) {
+        uploadSections: function (oModel, aRows, bFull) {
             var oOp = oModel.bindContext("/UploadSections(...)");
+            oOp.setParameter("mode", bFull ? "FULL" : "DELTA");
             oOp.setParameter("rows", aRows.map(function (r) {
                 return { section_id: r.section_id, master_data_type: r.master_data_type, label: r.label,
                          parent_section: r.parent_section, field: r.field };
@@ -352,23 +351,22 @@ sap.ui.define([
         },
 
         showSectionsResult: function (oRes) {
-            if (oRes.success) { MessageBox.success(oRes.message, { title: "Upload Sections" }); return; }
+            if (oRes.success) { ValueTableIO.showSuccess(oRes, "Upload Sections"); return; }
             SectionFieldIO.showResult(oRes);
         },
 
         confirmUpload: function (aRows, fnGo) {
             var iFields = aRows.filter(function (r) { return r.field; }).length;
-            MessageBox.confirm(iFields + " field assignment row(s) found in the file.\n\n" +
+            ValueTableIO.confirmRows("Upload Field Assignment", iFields + " field assignment row(s) found in the file. " +
                 "Each field is put into the Parent Section of its row and, when given, its Sub Section (an empty Sub Section clears the field's sub section). " +
-                "The file is checked first: if any row has an error, nothing is saved. Continue?", {
-                title: "Upload Field Assignment", emphasizedAction: MessageBox.Action.OK,
-                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
-            });
+                "The file is checked first: if any row has an error, nothing is saved.", fnGo,
+                "The fields of the Master Data Types in the file that sit in a section but are not in the file are taken out of their section " +
+                "(a further copy of a field of the file is deleted). A field that a BP role uses is kept.");
         },
 
-        upload: function (oModel, aRows) {
+        upload: function (oModel, aRows, bFull) {
             var oOp = oModel.bindContext("/UploadSectionFields(...)");
+            oOp.setParameter("mode", bFull ? "FULL" : "DELTA");
             oOp.setParameter("rows", aRows.map(function (r) {
                 return { master_data_type: r.master_data_type, parent_section: r.parent_section, sub_section: r.sub_section, field: r.field };
             }));
@@ -381,7 +379,7 @@ sap.ui.define([
         },
 
         showResult: function (oRes) {
-            if (oRes.success) { MessageBox.success(oRes.message, { title: "Upload Field Assignment" }); return; }
+            if (oRes.success) { ValueTableIO.showSuccess(oRes, "Upload Field Assignment"); return; }
             var a = (oRes.errors || []).slice(0, 25).map(function (e) { return "Row " + e.sheetRow + ": " + e.message; });
             var iMore = (oRes.errors || []).length - a.length;
             MessageBox.error(oRes.message, {

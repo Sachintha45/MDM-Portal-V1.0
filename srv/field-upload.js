@@ -21,13 +21,18 @@
  *  - A field is matched by its Technical name (upper case, as on the Create screen).
  *    Unknown name → a new field; the Field ID is generated (BF0001… / MF0001…)
  *    by the normal create logic. Known name → its label, types and lengths are updated.
- *  - Create + update, nothing else changes: fields that are not in the file stay as they
- *    are, and an empty optional cell (Min length …) keeps the saved value.
+ *  - Delta (default): create + update, nothing else changes: fields that are not in the
+ *    file stay as they are, and an empty optional cell (Min length …) keeps the saved value.
+ *  - Full: the fields are rewritten with the file (an empty Min length, Description or
+ *    Backend table ID cell clears the value; a column that is not in the file is left
+ *    alone), and the fields of the chosen Master Data Type that are not in the file are
+ *    deleted. A field that a BP role or a search help uses is kept and reported.
  *  - The whole file is checked first; when any row has an error nothing is saved.
  *    Creates and updates go through the service, so ID generation, the Technical
  *    Name check and the Change History work exactly as for a field saved on screen.
  */
 const cds = require('@sap/cds');
+const { deleteByKey } = require('./field-sections');
 
 const FM = 'mdm.portal.FieldMaster';
 const norm = (s) => String(s === null || s === undefined ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -37,6 +42,9 @@ module.exports = (srv) => {
     srv.on('UploadFieldMasters', async (req) => {
         const rows = req.data.rows || [];
         const sMdt = text(req.data.master_data_type);
+        const bFull = text(req.data.mode).toUpperCase() === 'FULL';
+        // a cell of a column that is in the file (null / undefined = no such column)
+        const hasCol = (v) => v !== null && v !== undefined;
         if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
 
         const oMdt = sMdt && await SELECT.one.from('mdm.portal.MasterDataType').where({ master_data_type_id: sMdt });
@@ -201,9 +209,10 @@ module.exports = (srv) => {
                 // "Search Help" ticked (the download lists it as INPUT), so it stays one
                 oVals.display_type = 'SEARCH_HELP';
             }
-            if (oCur && iMin === null) { delete oVals.min_length; }      // empty cell: keep
-            if (sLong) { oVals.long_description = sLong; }
-            if (sTable) { oVals.source_table = sTable; }
+            // empty cell: Delta keeps the saved value, Full clears it
+            if (oCur && iMin === null && !(bFull && hasCol(r.min_length))) { delete oVals.min_length; }
+            if (sLong) { oVals.long_description = sLong; } else if (bFull && oCur && hasCol(r.long_description)) { oVals.long_description = null; }
+            if (sTable) { oVals.source_table = sTable; } else if (bFull && oCur && hasCol(r.source_table)) { oVals.source_table = ''; }
             if (!oCur) {
                 plan.push({ row: iRow, tech: sTech, op: 'create', data: Object.assign({
                     technical_name: sTech,
@@ -224,7 +233,7 @@ module.exports = (srv) => {
         if (errors.length) {
             const iRows = new Set(errors.map(e => e.row)).size;
             return {
-                success: false, created: 0, updated: 0, unchanged: 0, errors,
+                success: false, created: 0, updated: 0, unchanged: 0, deleted: 0, kept: [], errors,
                 message: `Nothing was saved: ${iRows} row(s) of the file have errors. Correct them and upload the file again.`
             };
         }
@@ -248,8 +257,40 @@ module.exports = (srv) => {
             }
         }
 
-        const sMsg = `${created} field(s) created, ${updated} updated, ${unchanged} unchanged.`;
+        // ── 3. Full: the fields of this Master Data Type that are not in the file ──
+        let deleted = 0; const kept = [];
+        if (bFull) {
+            const oInFile = new Set(plan.filter(p => p.id).map(p => p.id));
+            const aGone = aExisting.filter(f => f.master_data_type_master_data_type_id === oMdt.master_data_type_id && !oInFile.has(f.field_id));
+            const aIds = aGone.map(f => f.field_id);
+            // same rules as deleting a field on screen: not while a BP role or a search help uses it
+            const mUsed = new Map();
+            const use = (id, s) => mUsed.set(id, [...new Set((mUsed.get(id) || []).concat(s))]);
+            for (let i = 0; i < aIds.length; i += 500) {
+                const aPart = aIds.slice(i, i + 500);
+                (await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id', 'field_field_id').where({ field_field_id: { in: aPart } }))
+                    .forEach(x => use(x.field_field_id, `BP role ${x.role_role_id}`));
+                (await SELECT.from('mdm.portal.BPRolePrereqField').columns('role_role_id', 'field_field_id').where({ field_field_id: { in: aPart } }))
+                    .forEach(x => use(x.field_field_id, `BP role ${x.role_role_id} (prerequisite)`));
+                (await SELECT.from('mdm.portal.SearchHelpField').columns('search_help_search_help_id', 'ref_field_field_id').where({ ref_field_field_id: { in: aPart } }))
+                    .forEach(x => use(x.ref_field_field_id, `search help ${x.search_help_search_help_id}`));
+            }
+            for (const f of aGone) {
+                if (mUsed.has(f.field_id)) { kept.push(`${f.field_id} (${f.technical_name}): used by ${mUsed.get(f.field_id).join(', ')}`); continue; }
+                try {
+                    await DELETE.from('mdm.portal.GridColumnOption').where({ field_field_id: f.field_id });
+                    await DELETE.from('mdm.portal.GridColumn').where({ field_field_id: f.field_id });
+                    await deleteByKey(srv, FieldMasters, { field_id: f.field_id });     // the delete checks of the field screen run
+                    deleted++;
+                } catch (e) {
+                    return req.reject(e.status || e.code || 400, `Field ${f.field_id} (not in the file) could not be deleted: ${e.message} Nothing was saved.`);
+                }
+            }
+        }
+
+        const sMsg = `${created} field(s) created, ${updated} updated, ${unchanged} unchanged` +
+            (bFull ? `, ${deleted} deleted (not in the file)${kept.length ? `, ${kept.length} not in the file kept because they are in use` : ''}.` : '.');
         console.log(`[UploadFieldMasters] ${oMdt.master_data_type_id}: ${sMsg}`);
-        return { success: true, message: sMsg, created, updated, unchanged, errors: [] };
+        return { success: true, message: sMsg, created, updated, unchanged, deleted, kept, errors: [] };
     });
 };

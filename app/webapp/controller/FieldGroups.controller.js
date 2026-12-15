@@ -460,12 +460,17 @@ sap.ui.define([
         },
 
         // Upload Sections: create / update the sections of the file (and put their fields in)
-        onUploadSectionsPress: function () {
+        // Upload menu: Upload Sections / Upload Field Assignment > Delta or Full Upload, then the file dialog opens
+        onUploadSectionsDelta: function (oEvent) { this.onUploadSectionsPress(oEvent, false); },
+        onUploadSectionsFull: function (oEvent) { this.onUploadSectionsPress(oEvent, true); },
+        onUploadDelta: function (oEvent) { this.onUploadPress(oEvent, false); },
+        onUploadFull: function (oEvent) { this.onUploadPress(oEvent, true); },
+        onUploadSectionsPress: function (oEvent, bFull) {
             SectionFieldIO.pickFile(function (oFile) {
                 SectionFieldIO.parseSectionsFile(oFile).then(function (aRows) {
-                    SectionFieldIO.confirmSectionsUpload(aRows, function () {
+                    SectionFieldIO.confirmSectionsUpload(aRows, function (bFull) {
                         this.getView().setBusy(true);
-                        SectionFieldIO.uploadSections(this.getOwnerComponent().getModel(), aRows)
+                        SectionFieldIO.uploadSections(this.getOwnerComponent().getModel(), aRows, bFull)
                             .then(function (oRes) {
                                 SectionFieldIO.showSectionsResult(oRes);
                                 if (oRes.success) { this._reload(); }
@@ -474,16 +479,16 @@ sap.ui.define([
                             .then(function () { this.getView().setBusy(false); }.bind(this));
                     }.bind(this));
                 }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); });
-            }.bind(this));
+            }.bind(this), bFull);
         },
 
         // Upload: put the fields of the file into their sections
-        onUploadPress: function () {
+        onUploadPress: function (oEvent, bFull) {
             SectionFieldIO.pickFile(function (oFile) {
                 SectionFieldIO.parseFile(oFile).then(function (aRows) {
-                    SectionFieldIO.confirmUpload(aRows, function () {
+                    SectionFieldIO.confirmUpload(aRows, function (bFull) {
                         this.getView().setBusy(true);
-                        SectionFieldIO.upload(this.getOwnerComponent().getModel(), aRows)
+                        SectionFieldIO.upload(this.getOwnerComponent().getModel(), aRows, bFull)
                             .then(function (oRes) {
                                 SectionFieldIO.showResult(oRes);
                                 if (oRes.success) { this._reload(); }
@@ -492,7 +497,7 @@ sap.ui.define([
                             .then(function () { this.getView().setBusy(false); }.bind(this));
                     }.bind(this));
                 }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); });
-            }.bind(this));
+            }.bind(this), bFull);
         }
     });
 });

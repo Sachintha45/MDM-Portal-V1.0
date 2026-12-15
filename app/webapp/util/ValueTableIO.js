@@ -212,14 +212,48 @@ sap.ui.define([
 
         // Every Excel upload: existing records are updated and keep their ID, new ones are added,
         // nothing that is missing in the file is changed or deleted.
-        UPLOAD_RULE: "Existing records are updated where the file has another value, new ones are added. " +
+        // Every Excel upload: the type is chosen in the Upload menu before the file dialog opens
+        // (pickFile), and confirmed here once the file is read:
+        //  - Delta: existing records are updated where the file has another value, new ones are
+        //    added; empty cells and records that are not in the file stay as they are.
+        //  - Full: existing records are rewritten with the file and keep their ID, new ones are
+        //    added, and what is not in the file is deleted (sFull says what exactly).
+        // fnGo(bFull) gets true for Full Upload.
+        DELTA_RULE: "Existing records are updated where the file has another value and keep their ID, new ones are added. " +
             "Empty cells and records that are not in the file stay as they are.",
-        confirmRows: function (sTitle, sFound, fnGo) {
-            MessageBox.confirm(sFound + "\n\n" + ValueTableIO.UPLOAD_RULE + " Continue?", {
-                title: sTitle, emphasizedAction: MessageBox.Action.OK,
+        FULL_RULE: "Existing records are rewritten with the file and keep their ID, new ones are added. ",
+        confirmRows: function (sTitle, sFound, fnGo, sFull) {
+            var bFull = !!ValueTableIO._bFull;
+            ValueTableIO._bFull = false;
+            if (!bFull) {
+                MessageBox.confirm(sFound + "\n\nDelta Upload: " + ValueTableIO.DELTA_RULE + "\n\nContinue?", {
+                    title: sTitle + " - Delta Upload", emphasizedAction: MessageBox.Action.OK,
+                    actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+                    onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(false); } }
+                });
+                return;
+            }
+            MessageBox.warning(sFound + "\n\nFull Upload: " + ValueTableIO.FULL_RULE + (sFull || "Records that are not in the file are deleted.") +
+                "\n\nRecords that are still in use are not deleted; they are listed in the result. If the file has errors, nothing is deleted." +
+                "\n\nContinue?", {
+                title: sTitle + " - Full Upload", emphasizedAction: MessageBox.Action.CANCEL,
                 actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
+                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(true); } }
             });
+        },
+
+        // Full Upload result: the records that were not deleted because they are in use
+        keptDetails: function (oRes) {
+            var a = (oRes && oRes.kept) || [];
+            if (!a.length) { return ""; }
+            var esc = function (s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); };
+            var aShow = a.slice(0, 40).map(esc);
+            return "Not in the file, but not deleted because they are in use:<br>" + aShow.join("<br>") +
+                (a.length > aShow.length ? "<br>… and " + (a.length - aShow.length) + " more" : "");
+        },
+        showSuccess: function (oRes, sTitle) {
+            var s = ValueTableIO.keptDetails(oRes);
+            MessageBox.success(oRes.message, s ? { title: sTitle, details: s, styleClass: "sapUiSizeCompact" } : { title: sTitle });
         },
 
         confirmCombinedUpload: function (aRows, fnGo) {
@@ -228,13 +262,17 @@ sap.ui.define([
                 m[(r.backend_table + "|" + r.description).toLowerCase()] = true;
                 if (r.field1 || r.field2 || r.field3 || r.field4 || r.field5 || r.text) { iVals++; }
             });
-            ValueTableIO.confirmRows("Upload Reference Data", Object.keys(m).length + " reference data table(s) and " + iVals + " value row(s) found in the file.", fnGo);
+            ValueTableIO.confirmRows("Upload Reference Data", Object.keys(m).length + " reference data table(s) and " + iVals + " value row(s) found in the file.", fnGo,
+                "Reference data tables that are not in the file are deleted with their values, and the values of the tables in the file " +
+                "that are not in the file are deleted. An empty Text cell clears the text. A table that a search help uses is kept.");
         },
 
         confirmSearchHelpUpload: function (aRows, fnGo) {
             var m = {};
             aRows.forEach(function (r) { m[(r.value_table + "|" + r.description).toLowerCase()] = true; });
-            ValueTableIO.confirmRows("Upload Search Helps", Object.keys(m).length + " search help(s) and " + aRows.length + " field row(s) found in the file.", fnGo);
+            ValueTableIO.confirmRows("Upload Search Helps", Object.keys(m).length + " search help(s) and " + aRows.length + " field row(s) found in the file.", fnGo,
+                "Search helps that are not in the file are deleted; a search help that a field uses is kept. " +
+                "Empty Import / Export cells are No, an empty field description is the description of the reference data field.");
         },
 
         // Every Download that has an Upload next to it first asks what to download:
@@ -300,8 +338,11 @@ sap.ui.define([
             return this._writeFormat(head, [16, 18, 18, 18, 18, 18, 38, 8], "Values", sId + "Values_Upload_Template.xlsx");
         },
 
-        // Opens the browser's file dialog and hands the chosen File to fnFile
-        pickFile: function (fnFile) {
+        // Opens the browser's file dialog and hands the chosen File to fnFile.
+        // bFull: the upload type chosen in the Upload menu (Delta Upload / Full Upload);
+        // confirmRows confirms that type once the file is read.
+        pickFile: function (fnFile, bFull) {
+            ValueTableIO._bFull = !!bFull;
             var o = document.createElement("input");
             o.type = "file"; o.accept = ".xlsx,.xls,.csv"; o.style.display = "none";
             o.addEventListener("change", function () {
@@ -315,7 +356,9 @@ sap.ui.define([
 
         // Large files are sent in chunks (a request has a size limit). Entries are merged,
         // so a value table that continues in the next chunk is simply updated again.
-        uploadCombined: function (oModel, aRows, fnProgress) {
+        // bFull: Full Upload - after all parts were saved without errors, the tables and values
+        // that are not in the file are deleted (RemoveReferenceDataNotInFile)
+        uploadCombined: function (oModel, aRows, fnProgress, bFull) {
             var CHUNK = 1500;
             var tab = function (r) { return (String(r.backend_table || "").trim() + "|" + String(r.description || "").trim()).toLowerCase(); };
             var mAll = {}; var aTables = [];
@@ -330,6 +373,7 @@ sap.ui.define([
                 if (fnProgress) { fnProgress(Math.min(iFrom + CHUNK, aRows.length), aRows.length); }
                 var oOp = oModel.bindContext("/UploadValueTableCombined(...)");
                 oOp.setParameter("fileTables", aTables);
+                oOp.setParameter("mode", bFull ? "FULL" : "DELTA");
                 oOp.setParameter("rows", aPart.map(function (r) {
                     return { backend_table: r.backend_table, description: r.description,
                              name1: r.name1, name2: r.name2, name3: r.name3, name4: r.name4, name5: r.name5,
@@ -362,14 +406,29 @@ sap.ui.define([
                     (oTot.tablesSkipped ? ", " + oTot.tablesSkipped + " skipped because of errors" : "") + "; " +
                     oTot.entriesCreated + " value(s) created, " + oTot.entriesUpdated + " updated, " +
                     oTot.entriesUnchanged + " unchanged.";
-                return oTot;
+                if (!bFull) { return oTot; }
+                if (oTot.errors.length) {
+                    oTot.message += " Full Upload: nothing was deleted because the file has errors.";
+                    return oTot;
+                }
+                var oDel = oModel.bindContext("/RemoveReferenceDataNotInFile(...)");
+                oDel.setParameter("rows", aRows.map(function (r) {
+                    return { backend_table: r.backend_table, description: r.description,
+                             field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5 };
+                }));
+                return oDel.execute("$direct").then(function () {
+                    var o = oDel.getBoundContext().getObject();
+                    oTot.message += " " + o.message;
+                    oTot.kept = o.kept || [];
+                    return oTot;
+                });
             });
         },
 
         showCombinedResult: function (oRes) {
             var a = (oRes.errors || []).slice(0, 20).map(function (e) { return "Row " + e.sheetRow + ": " + e.message; });
             var iMore = (oRes.errors || []).length - a.length;
-            if (oRes.success) { MessageBox.success(oRes.message); return; }
+            if (oRes.success) { ValueTableIO.showSuccess(oRes, "Upload Reference Data"); return; }
             var bSaved = (oRes.tablesCreated + oRes.tablesUpdated) > 0;
             (bSaved ? MessageBox.warning : MessageBox.error).call(MessageBox, oRes.message, {
                 title: bSaved ? "Upload finished with errors" : "Upload rejected",
@@ -481,8 +540,9 @@ sap.ui.define([
             });
         },
 
-        uploadSearchHelps: function (oModel, aRows) {
+        uploadSearchHelps: function (oModel, aRows, bFull) {
             var oOp = oModel.bindContext("/UploadSearchHelps(...)");
+            oOp.setParameter("mode", bFull ? "FULL" : "DELTA");
             oOp.setParameter("rows", aRows.map(function (r) {
                 var o = { value_table: r.value_table, description: r.description, position: r.position, technical_name: r.technical_name,
                           field_description: r.field_description };
@@ -502,7 +562,7 @@ sap.ui.define([
         showSearchHelpResult: function (oRes) {
             var a = (oRes.errors || []).slice(0, 20).map(function (e) { return "Row " + e.sheetRow + ": " + e.message; });
             var iMore = (oRes.errors || []).length - a.length;
-            if (oRes.success) { MessageBox.success(oRes.message); return; }
+            if (oRes.success) { ValueTableIO.showSuccess(oRes, "Upload Search Helps"); return; }
             var bSaved = (oRes.helpsCreated + oRes.helpsUpdated) > 0;
             (bSaved ? MessageBox.warning : MessageBox.error).call(MessageBox, oRes.message, {
                 title: bSaved ? "Upload finished with errors" : "Upload rejected",
@@ -639,8 +699,9 @@ sap.ui.define([
         },
 
         // Sends the rows to the service. Returns the action result {success,message,created,updated,unchanged,errors}.
-        upload: function (oModel, aRows) {
+        upload: function (oModel, aRows, bFull) {
             var oOp = oModel.bindContext("/UploadValueTableEntries(...)");
+            oOp.setParameter("mode", bFull ? "FULL" : "DELTA");
             oOp.setParameter("field_names", aRows.fieldNames || []);
             oOp.setParameter("rows", aRows.map(function (r) {
                 var o = { value_table: r.value_table, field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5, text: r.text };
@@ -655,9 +716,11 @@ sap.ui.define([
             });
         },
 
-        // UPLOAD_RULE, then fnGo()
+        // Delta / Full, then fnGo(bFull)
         confirmUpload: function (aRows, fnGo) {
-            ValueTableIO.confirmRows("Upload values", aRows.length + " value row(s) found in the file.", fnGo);
+            ValueTableIO.confirmRows("Upload values", aRows.length + " value row(s) found in the file.", fnGo,
+                "Values of this reference data table that are not in the file are deleted. An empty Text cell clears the text, " +
+                "an empty Active cell makes the value active.");
         },
 
         showResult: function (oRes) {

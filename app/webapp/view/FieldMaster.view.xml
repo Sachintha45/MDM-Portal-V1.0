@@ -77,12 +77,23 @@
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </MenuButton>
                         <MenuButton id="uploadFieldsBtn" class="mdmUploadBtn" text="Upload Fields" icon="sap-icon://upload"
-                                    tooltip="Choose the Master Data Type, then select the file. Existing fields are updated, new ones are added. Nothing is deactivated or deleted.">
+                                    tooltip="Choose Delta or Full Upload and the Master Data Type, then select the file">
                             <menu>
-                                <Menu items="{path: 'filters>/masterDataTypes', templateShareable: false}">
-                                    <items>
-                                        <MenuItem text="{filters>text}" visible="{= !!${filters>key} }" press=".onUploadPress"/>
-                                    </items>
+                                <Menu>
+                                    <MenuItem text="Delta Upload" icon="sap-icon://add-document"
+                                              tooltip="Updates existing records (they keep their ID) and adds new ones. Nothing is deleted; empty cells keep the saved value."
+                                              items="{path: 'filters>/masterDataTypes', templateShareable: false}">
+                                        <items>
+                                            <MenuItem text="{filters>text}" visible="{= !!${filters>key} }" press=".onUploadDelta"/>
+                                        </items>
+                                    </MenuItem>
+                                    <MenuItem text="Full Upload" icon="sap-icon://upload-to-cloud"
+                                              tooltip="Fields are rewritten with the file and keep their ID; the fields of this Master Data Type that are not in the file are deleted (unless a BP role or search help uses them)."
+                                              items="{path: 'filters>/masterDataTypes', templateShareable: false}">
+                                        <items>
+                                            <MenuItem text="{filters>text}" visible="{= !!${filters>key} }" press=".onUploadFull"/>
+                                        </items>
+                                    </MenuItem>
                                 </Menu>
                             </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>

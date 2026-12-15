@@ -88,21 +88,24 @@ sap.ui.define([
                 .then(function () { this.getView().setBusy(false); }.bind(this));
         },
 
-        onUploadPress: function () {
+        // Upload menu: Delta Upload or Full Upload, then the file dialog opens
+        onUploadDelta: function (oEvent) { this.onUploadPress(oEvent, false); },
+        onUploadFull: function (oEvent) { this.onUploadPress(oEvent, true); },
+        onUploadPress: function (oEvent, bFull) {
             APIMappingIO.pickFile(function (oFile) {
                 APIMappingIO.parseFile(oFile).then(function (aRows) {
-                    APIMappingIO.confirmUpload(aRows, function () {
+                    APIMappingIO.confirmUpload(aRows, function (bFull) {
                         this.getView().setBusy(true);
-                        APIMappingIO.upload(this.getOwnerComponent().getModel(), aRows)
+                        APIMappingIO.upload(this.getOwnerComponent().getModel(), aRows, bFull)
                             .then(function (oRes) {
                                 APIMappingIO.showResult(oRes);
-                                if (oRes.success || oRes.created || oRes.updated) { this._onRouteMatched(); }
+                                if (oRes.success || oRes.created || oRes.updated || oRes.deleted) { this._onRouteMatched(); }
                             }.bind(this))
                             .catch(function (e) { MessageBox.error("Upload failed: " + (e.message || "Unknown error")); })
                             .then(function () { this.getView().setBusy(false); }.bind(this));
                     }.bind(this));
                 }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); });
-            }.bind(this));
+            }.bind(this), bFull);
         }
     });
 });

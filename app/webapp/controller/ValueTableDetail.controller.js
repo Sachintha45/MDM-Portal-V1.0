@@ -573,9 +573,9 @@ sap.ui.define([
                     MessageBox.error("The file contains rows of other value tables (" + aOther[0].value_table + "...). Upload them from the Value Tables list, or remove those rows.");
                     return;
                 }
-                ValueTableIO.confirmUpload(aRows, function () {
+                ValueTableIO.confirmUpload(aRows, function (bFull) {
                     this._oViewModel.setProperty("/busy", true);
-                    ValueTableIO.upload(this.getOwnerComponent().getModel(), aRows).then(function (oRes) {
+                    ValueTableIO.upload(this.getOwnerComponent().getModel(), aRows, bFull).then(function (oRes) {
                         ValueTableIO.showResult(oRes);
                         this._refreshEntries();
                         var oCtx = this.getView().getBindingContext();

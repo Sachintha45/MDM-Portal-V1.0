@@ -99,7 +99,7 @@ sap.ui.define([
             }
             aoa.push([]);
             aoa.push(["Either the code or the name can be used in the upload file."]);
-            aoa.push(["Description and Backend table ID (the SAP table of the field, e.g. BUT000) are optional; an empty cell keeps the saved value."]);
+            aoa.push(["Description and Backend table ID (the SAP table of the field, e.g. BUT000) are optional; in a Delta Upload an empty cell keeps the saved value, in a Full Upload it clears it."]);
             aoa.push(["Search helps are not part of this file: they are set on the field's screen and an upload keeps them."]);
             var ws = X.utils.aoa_to_sheet(aoa);
             ws["!cols"] = [{ wch: 16 }, { wch: 18 }, { wch: 3 }, { wch: 12 }, { wch: 22 }];
@@ -107,7 +107,7 @@ sap.ui.define([
         },
 
         // ── Upload ────────────────────────────────────────────────────
-        pickFile: function (fnFile) { ValueTableIO.pickFile(fnFile); },
+        pickFile: function (fnFile, bFull) { ValueTableIO.pickFile(fnFile, bFull); },
 
         // Reads the sheet that has a "Technical Name" column. Returns [{technical_name, description,
         // display_type, data_type, length, min_length, long_description, source_table, _sheetRow}].
@@ -165,8 +165,9 @@ sap.ui.define([
                 var o = {
                     field_id: cell(r, col.id), technical_name: cell(r, col.tech), description: cell(r, col.desc),
                     display_type: cell(r, col.disp), data_type: cell(r, col.type),
-                    length: cell(r, col.max), min_length: cell(r, col.min),
-                    long_description: cell(r, col.long), source_table: cell(r, col.table),
+                    // null = no such column in the file: a Full Upload leaves the saved value alone
+                    length: cell(r, col.max), min_length: col.min < 0 ? null : cell(r, col.min),
+                    long_description: col.long < 0 ? null : cell(r, col.long), source_table: col.table < 0 ? null : cell(r, col.table),
                     // null = no Search Help column in the file (an older template): search helps stay as they are
                     search_help: col.sh < 0 ? null : cell(r, col.sh),
                     search_help_desc: col.shd < 0 ? null : cell(r, col.shd), _sheetRow: idx + 2
@@ -180,12 +181,15 @@ sap.ui.define([
         },
 
         confirmUpload: function (aRows, sMdtText, fnGo) {
-            ValueTableIO.confirmRows("Upload Fields", aRows.length + " field row(s) found in the file. New fields are created for " + sMdtText + ".", fnGo);
+            ValueTableIO.confirmRows("Upload Fields", aRows.length + " field row(s) found in the file. New fields are created for " + sMdtText + ".", fnGo,
+                "The fields of " + sMdtText + " that are not in the file are deleted. Empty Min Length, Description and Backend table ID cells clear the value. " +
+                "A field that a BP role or a search help uses is kept.");
         },
 
-        upload: function (oModel, aRows, sMdt) {
+        upload: function (oModel, aRows, sMdt, bFull) {
             var oOp = oModel.bindContext("/UploadFieldMasters(...)");
             oOp.setParameter("master_data_type", sMdt);
+            oOp.setParameter("mode", bFull ? "FULL" : "DELTA");
             oOp.setParameter("rows", aRows.map(function (r) {
                 return { field_id: r.field_id, technical_name: r.technical_name, description: r.description, display_type: r.display_type,
                          data_type: r.data_type, length: r.length, min_length: r.min_length, search_help: r.search_help,
@@ -201,7 +205,7 @@ sap.ui.define([
         },
 
         showResult: function (oRes) {
-            if (oRes.success) { MessageBox.success(oRes.message, { title: "Upload Fields" }); return; }
+            if (oRes.success) { ValueTableIO.showSuccess(oRes, "Upload Fields"); return; }
             var a = (oRes.errors || []).slice(0, 25).map(function (e) { return "Row " + e.sheetRow + ": " + e.message; });
             var iMore = (oRes.errors || []).length - a.length;
             MessageBox.error(oRes.message, {

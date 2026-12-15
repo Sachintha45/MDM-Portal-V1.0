@@ -347,12 +347,15 @@ sap.ui.define([
                 .then(function () { this.getView().setBusy(false); }.bind(this));
         },
 
-        onUploadPress: function () {
+        // Upload menu: Delta Upload or Full Upload, then the file dialog opens
+        onUploadDelta: function (oEvent) { this.onUploadPress(oEvent, false); },
+        onUploadFull: function (oEvent) { this.onUploadPress(oEvent, true); },
+        onUploadPress: function (oEvent, bFull) {
             RoleFieldIO.pickFile(function (oFile) {
                 RoleFieldIO.parseFile(oFile).then(function (aRows) {
-                    RoleFieldIO.confirmUpload(aRows, function () {
+                    RoleFieldIO.confirmUpload(aRows, function (bFull) {
                         this.getView().setBusy(true);
-                        RoleFieldIO.upload(this.getOwnerComponent().getModel(), aRows)
+                        RoleFieldIO.upload(this.getOwnerComponent().getModel(), aRows, bFull)
                             .then(function (oRes) {
                                 this.getView().setBusy(false);
                                 RoleFieldIO.showResult(oRes);
@@ -370,7 +373,7 @@ sap.ui.define([
                 }.bind(this)).catch(function (e) {
                     MessageBox.error(e.message || "The file could not be read.", { title: "Upload Field Assignment" });
                 });
-            }.bind(this));
+            }.bind(this), bFull);
         },
 
         _downloadCSV: function (aData, sFilename) {

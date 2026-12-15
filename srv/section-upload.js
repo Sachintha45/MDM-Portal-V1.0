@@ -15,12 +15,16 @@
  *
  * UploadRoleFields (BP Roles page) — see uploadRoleFields below.
  *
+ * Full (mode FULL): the fields of the file's Master Data Types that sit in a section but
+ * are not in the file are taken out of their section (a further copy of a field in the
+ * file is deleted instead). A field that a BP role uses is kept and reported.
+ *
  * Rows without a field name are skipped (a data download lists empty
  * sections that way). The whole file is checked first; with any error nothing is
  * saved. Changes go through the service, so the checks and the field's Change
  * History work as for a change made on screen.
  */
-const { copyField, moveField, placeOf } = require('./field-sections');
+const { copyField, moveField, placeOf, deleteByKey } = require('./field-sections');
 const norm = (s) => String(s === null || s === undefined ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, '');
 const text = (s) => String(s === null || s === undefined ? '' : s).trim();
 // Customer / Vendor sections and fields are Business Partner ones
@@ -100,7 +104,12 @@ const loadContext = async () => {
         return err.count() > iBefore ? null : { main: oParent.group_id, sub: oSub ? oSub.group_id : null };
     };
 
-    return { placement, fields: (sField) => mByTech.get(sField) || [] };
+    return {
+        placement, fields: (sField) => mByTech.get(sField) || [],
+        // Master Data Type (Business Partner for Customer …) of a row / of a section
+        rowFamily: (r) => { const m = mMdt[norm(text(r.master_data_type))]; return m ? m.master_data_type_id : null; },
+        groupFamily: (sId) => { const g = mGroup.get(sId); return g ? family(g.master_data_type_master_data_type_id) : null; }
+    };
 };
 
 // error collector for one row
@@ -171,10 +180,16 @@ const savePlaces = async (srv, aSame, aMove, oFrom, aPlaces) => {
  * New sections are added active, at the end of their level. All rows are checked first
  * and everything is saved in one transaction: with any error nothing is saved. Sections
  * are created through the service, so the checks of the Sections screen apply.
+ * Full (mode FULL): an empty Parent Section makes an existing section a parent section,
+ * and the sections of the Master Data Types in the file that are not in the file are
+ * deleted - kept when fields are still in them, or a sub section of them is kept.
  */
+const isFull = (req) => text(req.data.mode).toUpperCase() === 'FULL';
+
 const uploadSections = async (srv, req) => {
     const rows = req.data.rows || [];
     if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
+    const bFull = isFull(req);
 
     const aMdt = await SELECT.from('mdm.portal.MasterDataType').columns('master_data_type_id', 'description');
     const mMdt = {};
@@ -249,7 +264,8 @@ const uploadSections = async (srv, req) => {
         s.parentSec = null; s.parentId = null;
         if (!s.parentIn) {
             // empty cell: a new section is a parent section; an existing one keeps its parent
-            if (s.existing) { s.parentId = s.existing.parent_group_id_group_id || null; }
+            // (Full: becomes a parent section)
+            if (s.existing && !bFull) { s.parentId = s.existing.parent_group_id_group_id || null; }
             return;
         }
         const sIn = s.parentIn.toUpperCase();
@@ -315,7 +331,7 @@ const uploadSections = async (srv, req) => {
         const aPl = mFieldPlan.get(oF.field_id).places;
         if (!aPl.some(p => p.sec === s)) { aPl.push({ sec: s, row: f.row }); }
     }));
-    if (errors.length) { return rejected(errors, { created: 0, updated: 0, unchanged: 0, assigned: 0 }); }
+    if (errors.length) { return rejected(errors, { created: 0, updated: 0, unchanged: 0, assigned: 0, deleted: 0, kept: [] }); }
 
     // ── 5. save: parents before children, all in this transaction ───────
     const { FieldGroups } = srv.entities;
@@ -377,11 +393,46 @@ const uploadSections = async (srv, req) => {
         }
     } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
 
+    // ── 6. Full: sections of the file's Master Data Types that are not in the file ──
+    let deleted = 0; const kept = [];
+    if (bFull) {
+        const oInFile = new Set(aSec.map(s => s.groupId));
+        const oFam = new Set(aSec.map(s => s.mdt).filter(Boolean));
+        const aNow = await SELECT.from('mdm.portal.FieldGroup').columns('group_id', 'description', 'parent_group_id_group_id', 'master_data_type_master_data_type_id');
+        const aFm = await SELECT.from('mdm.portal.FieldMaster').columns('field_id', 'main_group_group_id', 'sub_group_group_id');
+        const mFields = new Map();
+        aFm.forEach(f => [f.main_group_group_id, f.sub_group_group_id].filter(Boolean)
+            .forEach(g => mFields.set(g, (mFields.get(g) || new Set()).add(f.field_id))));
+        let aLeft = aNow.filter(g => oFam.has(family(g.master_data_type_master_data_type_id)) && !oInFile.has(g.group_id));
+        const oGone = new Set();
+        // children first: a section goes when no field is in it and none of its sub sections stays
+        for (let bAgain = true; bAgain;) {
+            bAgain = false;
+            for (const g of aLeft) {
+                if (mFields.has(g.group_id)) { continue; }
+                if (aNow.some(c => c.parent_group_id_group_id === g.group_id && !oGone.has(c.group_id))) { continue; }
+                try {
+                    await DELETE.from('mdm.portal.BPRoleSection').where({ section_id: g.group_id });
+                    await deleteByKey(srv, FieldGroups, { group_id: g.group_id });     // the Sections screen's delete checks run
+                } catch (e) { return req.reject(e.status || 400, `Section ${g.group_id} (not in the file) could not be deleted: ${e.message} Nothing was saved.`); }
+                oGone.add(g.group_id); deleted++; bAgain = true;
+            }
+            aLeft = aLeft.filter(g => !oGone.has(g.group_id));
+        }
+        aLeft.forEach(g => {
+            const oF = mFields.get(g.group_id);
+            kept.push(`${g.group_id} (${g.description}): ` + (oF
+                ? `fields ${[...oF].slice(0, 10).join(', ')}${oF.size > 10 ? ', …' : ''} are in it`
+                : 'a sub section of it is kept'));
+        });
+    }
+
     const sMsg = `${created} section(s) created, ${updated} updated, ${unchanged} unchanged` +
+        (bFull ? `, ${deleted} deleted (not in the file)${kept.length ? `, ${kept.length} not in the file kept because they are in use` : ''}` : '') +
         (mFieldPlan.size ? `; ${assigned} field(s) assigned to their section` : '') +
         (copied ? `, ${copied} also added to a further section (copy)` : '') + '.';
     console.log(`[UploadSections] ${sMsg}`);
-    return { success: true, message: sMsg, created, updated, unchanged, assigned, errors: [] };
+    return { success: true, message: sMsg, created, updated, unchanged, assigned, deleted, kept, errors: [] };
 };
 
 /*
@@ -405,6 +456,9 @@ const uploadSections = async (srv, req) => {
  *    the old Field Sequence Number column when given, else the end of the role.
  * All rows are checked first; everything is saved in one transaction, through the
  * service (so the role screen's checks and the change history apply).
+ * Full (mode FULL): an assignment of the file is rewritten (empty layout cells clear the
+ * layout, an empty Required makes the field Optional), and the field assignments that are
+ * not in the file are deleted, for every BP role. The roles themselves stay.
  */
 const RL = require('./role-layout');
 const { yesNo, posInt } = RL;
@@ -412,6 +466,7 @@ const { yesNo, posInt } = RL;
 const uploadRoleFields = async (srv, req) => {
     const rows = req.data.rows || [];
     if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
+    const bFull = isFull(req);
 
     const aRoles = await SELECT.from('mdm.portal.BPRole').columns('role_id', 'technical_name', 'description',
         'sequence', 'bp_type', 'bp_number_required');
@@ -508,13 +563,13 @@ const uploadRoleFields = async (srv, req) => {
         const sRoleId = s.existing ? s.existing.role_id : null;
         const aItems = [];
         const oInFile = new Set(s.fields.map(f => f.fieldId));
-        if (sRoleId) {
+        if (sRoleId && !bFull) {        // Full: the assignments that are not in the file go
             aLinks.filter(l => l.role_role_id === sRoleId && !oInFile.has(l.field_field_id))
                 .forEach(l => aItems.push({ fieldId: l.field_field_id, layout: RL.layoutOf(l), row: null }));
         }
         s.fields.forEach(f => {
             const l = sRoleId && mLink.get(sRoleId + '|' + f.fieldId);
-            const B = l ? RL.layoutOf(l) : { line: null, pos: null, label: null, desc: 'NONE' };
+            const B = l && !bFull ? RL.layoutOf(l) : { line: null, pos: null, label: null, desc: 'NONE' };
             const F = f.layout;
             // a new line without a Position: the next free position on it (checkRoleLayout)
             const bNewLine = F.line && F.line !== B.line;
@@ -524,11 +579,11 @@ const uploadRoleFields = async (srv, req) => {
         });
         RL.checkRoleLayout(aItems, mField, (iRow, m) => errors.push({ row: iRow, message: m }));
     });
-    if (errors.length) { return rejected(errors, { rolesCreated: 0, rolesUpdated: 0, assigned: 0, fieldsUpdated: 0, unchanged: 0 }); }
+    if (errors.length) { return rejected(errors, { rolesCreated: 0, rolesUpdated: 0, assigned: 0, fieldsUpdated: 0, unchanged: 0, deleted: 0, kept: [] }); }
 
     // ── 3. save (one transaction: all or nothing) ───────────────────────
     const { BPRoles, BPRoleFields } = srv.entities;
-    let rolesCreated = 0, rolesUpdated = 0, assigned = 0, fieldsUpdated = 0, unchanged = 0;
+    let rolesCreated = 0, rolesUpdated = 0, assigned = 0, fieldsUpdated = 0, unchanged = 0, deleted = 0;
     let iMaxRoleSeq = aRoles.reduce((n, x) => Math.max(n, x.sequence || 0), 0);
     const mMaxSeq = {};
     aLinks.forEach(l => { mMaxSeq[l.role_role_id] = Math.max(mMaxSeq[l.role_role_id] || 0, l.sequence || 0); });
@@ -570,7 +625,7 @@ const uploadRoleFields = async (srv, req) => {
                     if (oLink) {
                         if (iSeq) { set.sequence = iSeq; }
                         if (f.req === true) { set.field_status = 'REQUIRED'; }
-                        else if (f.req === false && oLink.field_status === 'REQUIRED') { set.field_status = 'OPTIONAL'; }
+                        else if ((f.req === false || (bFull && f.req === null)) && oLink.field_status === 'REQUIRED') { set.field_status = 'OPTIONAL'; }
                         const bSame = Object.keys(set).every(k => (oLink[k] === undefined ? null : oLink[k]) === set[k] ||
                             (k === 'desc_display' && !oLink[k] && set[k] === 'NONE'));
                         if (bSame) { unchanged++; continue; }
@@ -588,12 +643,22 @@ const uploadRoleFields = async (srv, req) => {
                 } catch (e) { e.message = `Row ${f.row} (field ${f.fieldId}, BP role ${s.roleId}): ${e.message}`; throw e; }
             }
         }
+        // Full: every field assignment that is not in the file
+        if (bFull) {
+            const oKeep = new Set();
+            aRoleSec.forEach(s => s.fields.forEach(f => oKeep.add(s.roleId + '|' + f.fieldId)));
+            for (const l of aLinks.filter(x => !oKeep.has(x.role_role_id + '|' + x.field_field_id))) {
+                try { await deleteByKey(srv, BPRoleFields, { role_role_id: l.role_role_id, field_field_id: l.field_field_id }); }
+                catch (e) { e.message = `Field ${l.field_field_id} of BP role ${l.role_role_id} (not in the file) could not be removed: ${e.message}`; throw e; }
+                deleted++;
+            }
+        }
     } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
 
     const sMsg = `BP roles: ${rolesCreated} created, ${rolesUpdated} updated. Fields: ${assigned} assigned, ` +
-        `${fieldsUpdated} updated, ${unchanged} unchanged.`;
+        `${fieldsUpdated} updated, ${unchanged} unchanged` + (bFull ? `, ${deleted} removed (not in the file).` : '.');
     console.log(`[UploadRoleFields] ${sMsg}`);
-    return { success: true, message: sMsg, rolesCreated, rolesUpdated, assigned, fieldsUpdated, unchanged, errors: [] };
+    return { success: true, message: sMsg, rolesCreated, rolesUpdated, assigned, fieldsUpdated, unchanged, deleted, kept: [], errors: [] };
 };
 
 module.exports = (srv) => {
@@ -634,7 +699,7 @@ module.exports = (srv) => {
             }
             mMove.set(sField, aOpen.length ? aFree : []);
         });
-        if (errors.length) { return rejected(errors, { updated: 0, unchanged: 0, skipped }); }
+        if (errors.length) { return rejected(errors, { updated: 0, unchanged: 0, skipped, deleted: 0, kept: [] }); }
 
         // ── 2. save (one transaction: all or nothing) ───────────────────
         const res = { updated: 0, unchanged: 0, copied: 0 };
@@ -645,11 +710,61 @@ module.exports = (srv) => {
                 res.updated += r.moved; res.unchanged += r.unchanged; res.copied += r.copied;
             }
         } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
+
+        // ── 3. Full: assignments of the file's Master Data Types that are not in the file ──
+        let removed = 0, copiesDeleted = 0; const kept = [];
+        if (isFull(req)) {
+            const oFam = new Set(rows.map(ctx.rowFamily).filter(Boolean));
+            const oAt = new Set();
+            mPlan.forEach((aPl, sField) => ctx.fields(sField).forEach(f => { if (aPl.some(p => isAt(f, p))) { oAt.add(f.field_id); } }));
+            const aNow = await SELECT.from('mdm.portal.FieldMaster').columns('field_id', 'technical_name', 'main_group_group_id', 'sub_group_group_id');
+            const aOut = aNow.filter(f => placeOf(f) && !oAt.has(f.field_id) &&
+                oFam.has(ctx.groupFamily(f.sub_group_group_id || f.main_group_group_id)));
+            const aIds = aOut.map(f => f.field_id);
+            const mUsed = new Map();
+            const use = (id, s) => mUsed.set(id, [...new Set((mUsed.get(id) || []).concat(s))]);
+            for (let i = 0; i < aIds.length; i += 500) {
+                const aPart = aIds.slice(i, i + 500);
+                (await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id', 'field_field_id').where({ field_field_id: { in: aPart } }))
+                    .forEach(x => use(x.field_field_id, `BP role ${x.role_role_id}`));
+                (await SELECT.from('mdm.portal.BPRolePrereqField').columns('role_role_id', 'field_field_id').where({ field_field_id: { in: aPart } }))
+                    .forEach(x => use(x.field_field_id, `BP role ${x.role_role_id} (prerequisite)`));
+            }
+            // a technical name may be without a section once: a further field of that name is a copy, and goes
+            const oFree = new Set(aNow.filter(f => !placeOf(f)).map(f => text(f.technical_name).toUpperCase()));
+            const aShRef = await SELECT.from('mdm.portal.SearchHelpField').columns('search_help_search_help_id', 'ref_field_field_id')
+                .where({ ref_field_field_id: { '!=': null } });
+            const mShRef = new Map(aShRef.map(x => [x.ref_field_field_id, x.search_help_search_help_id]));
+            const aSorted = aOut.slice().sort((a, b) => (oAt.has(a.field_id) ? 1 : 0) - (oAt.has(b.field_id) ? 1 : 0) || a.field_id.localeCompare(b.field_id));
+            try {
+                for (const f of aSorted) {
+                    const sTech = text(f.technical_name).toUpperCase();
+                    const sWhere = placeOf(f);
+                    if (mUsed.has(f.field_id)) { kept.push(`${f.field_id} (${f.technical_name}) in ${sWhere}: used by ${mUsed.get(f.field_id).join(', ')}`); continue; }
+                    // another field of that name is in the file, or already without a section: this one is a copy
+                    const bCopy = oFree.has(sTech) || ctx.fields(sTech).some(x => oAt.has(x.field_id));
+                    if (!bCopy) {
+                        await moveField(srv, f.field_id, { main: null, sub: null });
+                        oFree.add(sTech); removed++;
+                        continue;
+                    }
+                    if (mShRef.has(f.field_id)) { kept.push(`${f.field_id} (${f.technical_name}) in ${sWhere}: reference field of search help ${mShRef.get(f.field_id)}`); continue; }
+                    await DELETE.from('mdm.portal.GridColumnOption').where({ field_field_id: f.field_id });
+                    await DELETE.from('mdm.portal.GridColumn').where({ field_field_id: f.field_id });
+                    await deleteByKey(srv, srv.entities.FieldMasters, { field_id: f.field_id });
+                    copiesDeleted++;
+                }
+            } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
+        }
         const sMsg = `${res.updated} field(s) assigned to their section, ${res.unchanged} already there` +
             (res.copied ? `, ${res.copied} added to a further section (copy with its own Field ID)` : '') +
+            (isFull(req) ? `; not in the file: ${removed} field(s) taken out of their section` +
+                (copiesDeleted ? `, ${copiesDeleted} further copies deleted` : '') +
+                (kept.length ? `, ${kept.length} kept because they are in use` : '') : '') +
             (skipped ? `; ${skipped} row(s) without a field name skipped` : '') + '.';
         console.log(`[UploadSectionFields] ${sMsg}`);
-        return { success: true, message: sMsg, updated: res.updated + res.copied, unchanged: res.unchanged, skipped, errors: [] };
+        return { success: true, message: sMsg, updated: res.updated + res.copied, unchanged: res.unchanged, skipped,
+            deleted: removed + copiesDeleted, kept, errors: [] };
     });
 
     srv.on('UploadRoleFields', (req) => uploadRoleFields(srv, req));

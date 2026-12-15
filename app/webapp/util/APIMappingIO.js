@@ -66,7 +66,7 @@ sap.ui.define([
         },
 
         // ── Upload ────────────────────────────────────────────────────
-        pickFile: function (fnFile) { ValueTableIO.pickFile(fnFile); },
+        pickFile: function (fnFile, bFull) { ValueTableIO.pickFile(fnFile, bFull); },
 
         // Reads the sheet that has a "Technical Field Name" and an "API Segment" column.
         // Files downloaded before the columns were renamed (API Entity, Segment) still work.
@@ -120,18 +120,15 @@ sap.ui.define([
 
         confirmUpload: function (aRows, fnGo) {
             var iMapped = aRows.filter(function (r) { return r.field_name; }).length;
-            MessageBox.confirm(aRows.length + " row(s) found in the file, " + iMapped + " with a Technical Field Name.\n" +
-                (iMapped < aRows.length ? "Rows without one are saved without a field; you can pick the field later on the screen.\n" : "") + "\n" +
-                ValueTableIO.UPLOAD_RULE + "\n\n" +
-                "Rows with an error are not saved and are listed afterwards; the other rows are saved. Continue?", {
-                title: TITLE, emphasizedAction: MessageBox.Action.OK,
-                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
-            });
+            ValueTableIO.confirmRows(TITLE, aRows.length + " row(s) found in the file, " + iMapped + " with a Technical Field Name. " +
+                (iMapped < aRows.length ? "Rows without one are saved without a field; you can pick the field later on the screen. " : "") +
+                "Rows with an error are not saved and are listed afterwards; the other rows are saved.", fnGo,
+                "The saved API mappings that are not in the file are deleted, and empty cells clear the saved value.");
         },
 
-        upload: function (oModel, aRows) {
+        upload: function (oModel, aRows, bFull) {
             var oOp = oModel.bindContext("/UploadAPIMappings(...)");
+            oOp.setParameter("mode", bFull ? "FULL" : "DELTA");
             oOp.setParameter("rows", aRows.map(function (r) {
                 return { api_entity: r.api_entity || "", field_name: r.field_name, segment: r.segment, api_property: r.api_property };
             }));
@@ -144,7 +141,7 @@ sap.ui.define([
         },
 
         showResult: function (oRes) {
-            if (oRes.success) { MessageBox.success(oRes.message, { title: TITLE }); return; }
+            if (oRes.success) { ValueTableIO.showSuccess(oRes, TITLE); return; }
             // saved rows and / or rows with errors: the summary, then every error with its Excel row
             var bSaved = (oRes.created + oRes.updated + oRes.unchanged) > 0;
             var oModel = new JSONModel({ items: oRes.errors || [] });

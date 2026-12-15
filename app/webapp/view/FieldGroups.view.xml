@@ -75,11 +75,23 @@
                             <menu>
                                 <Menu>
                                     <MenuItem text="Upload Sections" icon="sap-icon://upload"
-                                              tooltip="Create or update sections from an Excel file (Section ID, Master Data Type, Label, Parent Section, Field ID)"
-                                              press=".onUploadSectionsPress"/>
+                                              tooltip="Create or update sections from an Excel file (Section ID, Master Data Type, Label, Parent Section, Field ID)">
+                                        <items>
+                                            <MenuItem text="Delta Upload" icon="sap-icon://add-document" tooltip="Updates existing records (they keep their ID) and adds new ones. Nothing is deleted; empty cells keep the saved value." press=".onUploadSectionsDelta"/>
+                                            <MenuItem text="Full Upload" icon="sap-icon://upload-to-cloud"
+                                                      tooltip="Sections are rewritten with the file and keep their ID; the sections of the file's Master Data Types that are not in the file are deleted (unless fields are in them)."
+                                                      press=".onUploadSectionsFull"/>
+                                        </items>
+                                    </MenuItem>
                                     <MenuItem text="Upload Field Assignment to Sections" icon="sap-icon://upload"
-                                              tooltip="Put fields into sections from an Excel file (Master Data Type, Parent Section, Sub Section (optional), Field Name)"
-                                              press=".onUploadPress"/>
+                                              tooltip="Put fields into sections from an Excel file (Master Data Type, Parent Section, Sub Section (optional), Field Name)">
+                                        <items>
+                                            <MenuItem text="Delta Upload" icon="sap-icon://add-document" tooltip="Updates existing records (they keep their ID) and adds new ones. Nothing is deleted; empty cells keep the saved value." press=".onUploadDelta"/>
+                                            <MenuItem text="Full Upload" icon="sap-icon://upload-to-cloud"
+                                                      tooltip="Fields of the file's Master Data Types that are in a section but not in the file are taken out of it (unless a BP role uses them)."
+                                                      press=".onUploadFull"/>
+                                        </items>
+                                    </MenuItem>
                                 </Menu>
                             </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>

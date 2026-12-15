@@ -112,7 +112,7 @@ sap.ui.define([
         },
 
         // ── Upload ────────────────────────────────────────────────────
-        pickFile: function (fnFile) { ValueTableIO.pickFile(fnFile); },
+        pickFile: function (fnFile, bFull) { ValueTableIO.pickFile(fnFile, bFull); },
 
         // Reads the sheet that has a "BP Role ID" (or "SAP Role Name") and a "Field ID" column.
         parseFile: function (oFile) {
@@ -183,18 +183,17 @@ sap.ui.define([
 
         confirmUpload: function (aRows, fnGo) {
             var iRows = aRows.filter(function (r) { return r.field; }).length;
-            MessageBox.confirm(aRows.length + " row(s) found in the file (" + iRows + " with a field).\n\n" +
+            ValueTableIO.confirmRows("Upload Role Field Assignment", aRows.length + " row(s) found in the file (" + iRows + " with a field). " +
                 "Existing BP roles are updated with the filled cells, unknown ones are created. " +
-                "New fields are added to their role as Optional (Required Yes: Required); for fields already in the role the filled cells are updated (screen layout, Required). " +
-                "The file is checked first: if any row has an error, nothing is saved. Continue?", {
-                title: "Upload Role Field Assignment", emphasizedAction: MessageBox.Action.OK,
-                actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
-                onClose: function (sAct) { if (sAct === MessageBox.Action.OK) { fnGo(); } }
-            });
+                "New fields are added to their role as Optional (Required Yes: Required). " +
+                "The file is checked first: if any row has an error, nothing is saved.", fnGo,
+                "The field assignments that are not in the file are removed, for every BP role (also the roles that are not in the file); the roles themselves stay. " +
+                "For the fields in the file, empty screen layout cells clear the layout and an empty Required makes the field Optional.");
         },
 
-        upload: function (oModel, aRows) {
+        upload: function (oModel, aRows, bFull) {
             var oOp = oModel.bindContext("/UploadRoleFields(...)");
+            oOp.setParameter("mode", bFull ? "FULL" : "DELTA");
             oOp.setParameter("rows", aRows.map(function (r) {
                 return { role_id: r.role_id, sap_role_name: r.sap_role_name, description: r.description, bp_type: r.bp_type,
                          bp_number_required: r.bp_number_required, role_sequence: r.role_sequence,
@@ -211,7 +210,7 @@ sap.ui.define([
         },
 
         showResult: function (oRes) {
-            if (oRes.success) { MessageBox.success(oRes.message, { title: "Upload Role Field Assignment" }); return; }
+            if (oRes.success) { ValueTableIO.showSuccess(oRes, "Upload Role Field Assignment"); return; }
             SectionFieldIO.showResult(oRes);
         }
     };

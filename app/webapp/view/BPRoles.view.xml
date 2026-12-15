@@ -53,11 +53,20 @@
                             </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </MenuButton>
-                        <Button id="uploadAssignBtn" class="mdmUploadBtn" text="Upload Field Assignment" icon="sap-icon://upload"
-                                tooltip="Create / update BP roles and add their fields from an Excel file (BP Role ID, SAP Role Name, Description, BP Type, BP number required, Sequence no, Technical Field Name, Line Number, Line label, Position, Description field position, Required)"
-                                press=".onUploadPress">
+                        <MenuButton id="uploadAssignBtn" class="mdmUploadBtn" text="Upload Field Assignment" icon="sap-icon://upload"
+                                    tooltip="Create / update BP roles and their fields from an Excel file (BP Role ID, SAP Role Name, Description, BP Type, BP number required, Sequence no, Technical Field Name, Line Number, Line label, Position, Description field position, Required). Choose Delta or Full Upload, then select the file">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Delta Upload" icon="sap-icon://add-document"
+                                              tooltip="Updates existing records (they keep their ID) and adds new ones. Nothing is deleted; empty cells keep the saved value."
+                                              press=".onUploadDelta"/>
+                                    <MenuItem text="Full Upload" icon="sap-icon://upload-to-cloud"
+                                              tooltip="Field assignments are rewritten with the file; field assignments that are not in the file are removed, for every BP role. The roles themselves stay."
+                                              press=".onUploadFull"/>
+                                </Menu>
+                            </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
-                        </Button>
+                        </MenuButton>
                         <Button id="addBtn" text="New Role" icon="sap-icon://add"
                                 type="Emphasized" press=".onAdd">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>

@@ -175,7 +175,10 @@ service MDMPortalService {
         fileTables : array of {
             backend_table : String(100);
             description   : String(100);
-        }
+        },
+        // FULL: an empty Text cell clears the saved text. The values and tables that are not in the
+        // file are deleted afterwards by RemoveReferenceDataNotInFile.
+        mode : String(10)
     ) returns {
         success         : Boolean;
         message         : String;
@@ -190,9 +193,31 @@ service MDMPortalService {
         errors          : array of { row : Integer; message : String; };
     };
 
+    // Full upload of reference data, last step (after every part of the file was saved without
+    // errors): rows = the keys of the whole file. Reference data tables that are not in the file
+    // are deleted with their values (kept when a search help uses them); the values of the tables
+    // in the file that are not in the file are deleted.
+    action RemoveReferenceDataNotInFile(
+        rows : array of {
+            backend_table : String(100);
+            description   : String(100);
+            field1        : String(100);
+            field2        : String(100);
+            field3        : String(100);
+            field4        : String(100);
+            field5        : String(100);
+        }
+    ) returns {
+        success        : Boolean;
+        message        : String;
+        tablesDeleted  : Integer;
+        entriesDeleted : Integer;
+        kept           : array of String;
+    };
+
     // Excel / file upload of values. Rows carry `value_table` (the ID) plus Field1..4, Text, Active.
-    // A row with an existing key updates that entry, a new key creates one; entries that are not in the
-    // file stay as they are.
+    // A row with an existing key updates that entry, a new key creates one. Delta: entries that are not
+    // in the file stay as they are. Full: they are deleted.
     // Every row is checked first; if any row breaks the key or length rules nothing is saved and the
     // row-level errors are returned.
     action UploadValueTableEntries(
@@ -206,13 +231,18 @@ service MDMPortalService {
             field5      : String(100);
             text        : String(300);
             is_active   : Boolean;
-        }
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
     ) returns {
         success  : Boolean;
         message  : String;
         created  : Integer;
         updated  : Integer;
         unchanged : Integer;
+        deleted  : Integer;
         errors   : array of { row: Integer; message: String; };
     };
 
@@ -238,7 +268,8 @@ service MDMPortalService {
     // Field Technical name, Import, Export (optional, from older files: Field, Field description, Active).
     // Rows are grouped by Value table + Description; the group becomes (or updates) a search help. The only
     // search help of a value table is updated even when its description is a new one, and keeps its ID.
-    // Search helps and fields that are not in the file stay as they are.
+    // Delta: search helps and fields that are not in the file stay as they are. Full: search helps that are
+    // not in the file are deleted (kept when a screen field uses them).
     // A group with any error is skipped as a whole; the other groups are saved.
     action UploadSearchHelps(
         rows : array of {
@@ -251,7 +282,11 @@ service MDMPortalService {
             is_export         : Boolean;
             ref_field         : String(100);
             is_active         : Boolean;
-        }
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
     ) returns {
         success        : Boolean;
         message        : String;
@@ -259,6 +294,8 @@ service MDMPortalService {
         helpsUpdated   : Integer;
         helpsUnchanged : Integer;
         helpsSkipped   : Integer;
+        deleted       : Integer;              // FULL: records deleted because they are not in the file
+        kept          : array of String;      // FULL: records not in the file that could not be deleted (why)
         errors         : array of { row : Integer; message : String; };
     };
 
@@ -287,14 +324,20 @@ service MDMPortalService {
             long_description : String(500);
             source_table     : String(100);
         },
-        // used for the new fields of the file. Fields that are not in the file stay as they are.
-        master_data_type : String(40)
+        // used for the new fields of the file
+        master_data_type : String(40),
+        // DELTA (default): fields that are not in the file stay as they are.
+        // FULL: the fields of this Master Data Type that are not in the file are deleted
+        // (kept when a BP role or a search help uses them); with any error nothing is saved.
+        mode : String(10)
     ) returns {
         success     : Boolean;
         message     : String;
         created     : Integer;
         updated     : Integer;
         unchanged   : Integer;
+        deleted     : Integer;
+        kept        : array of String;
         errors      : array of { row : Integer; message : String; };
     };
 
@@ -320,13 +363,19 @@ service MDMPortalService {
             parent_section   : String(100);
             sub_section      : String(100);
             field            : String(100);
-        }
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
     ) returns {
         success   : Boolean;
         message   : String;
         updated   : Integer;
         unchanged : Integer;
         skipped   : Integer;
+        deleted       : Integer;              // FULL: records deleted because they are not in the file
+        kept          : array of String;      // FULL: records not in the file that could not be deleted (why)
         errors    : array of { row : Integer; message : String; };
     };
 
@@ -344,7 +393,11 @@ service MDMPortalService {
             label            : String(100);
             parent_section   : String(100);
             field            : String(100);
-        }
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
     ) returns {
         success   : Boolean;
         message   : String;
@@ -352,6 +405,8 @@ service MDMPortalService {
         updated   : Integer;
         unchanged : Integer;
         assigned  : Integer;
+        deleted       : Integer;              // FULL: records deleted because they are not in the file
+        kept          : array of String;      // FULL: records not in the file that could not be deleted (why)
         errors    : array of { row : Integer; message : String; };
     };
 
@@ -380,7 +435,11 @@ service MDMPortalService {
             line_position      : String(20);
             desc_display       : String(20);
             required           : String(20);
-        }
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
     ) returns {
         success       : Boolean;
         message       : String;
@@ -389,6 +448,8 @@ service MDMPortalService {
         assigned      : Integer;
         fieldsUpdated : Integer;
         unchanged     : Integer;
+        deleted       : Integer;              // FULL: records deleted because they are not in the file
+        kept          : array of String;      // FULL: records not in the file that could not be deleted (why)
         errors        : array of { row : Integer; message : String; };
     };
 
@@ -454,15 +515,20 @@ service MDMPortalService {
     // Rows without a Technical Field Name are saved with an empty field name
     // (not mapped yet). A field name that is filled must be a field of Maintain
     // Fields. Rows with an error are not saved and come back in errors, the others
-    // are saved. Saved mappings that are not in the file stay as they are, and an
-    // empty cell keeps the saved value.
+    // are saved. Delta: saved mappings that are not in the file stay as they are, and an
+    // empty cell keeps the saved value. Full: the file replaces the saved mappings (same
+    // mapping ID for the same key), only when the whole file is free of errors.
     action UploadAPIMappings(
         rows : array of {
             api_entity   : String(100);
             field_name   : String(100);
             segment      : String(100);
             api_property : String(100);
-        }
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
     ) returns {
         success   : Boolean;
         message   : String;
@@ -470,6 +536,8 @@ service MDMPortalService {
         updated   : Integer;
         unchanged : Integer;
         skipped   : Integer;
+        deleted       : Integer;              // FULL: records deleted because they are not in the file
+        kept          : array of String;      // FULL: records not in the file that could not be deleted (why)
         errors    : array of { row : Integer; message : String; };
     };
 

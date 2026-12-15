@@ -48,6 +48,13 @@ async function copyField(srv, sFieldId, oPlace) {
     return oCopy.field_id;
 }
 
+// Deletes one record through the service like a delete on screen: the request carries the
+// key in data and params, so the delete checks and the Change History of the entity run.
+const deleteByKey = (srv, oEntity, oKey) => srv.send({
+    event: 'DELETE', query: DELETE.from(oEntity, oKey),      // key in the path: req.subject is this one record
+    data: Object.assign({}, oKey), params: [Object.assign({}, oKey)]
+});
+
 const moveField = (srv, sFieldId, oPlace) => srv.run(UPDATE(srv.entities.FieldMasters, sFieldId)
     .with({ main_group_group_id: oPlace.main, sub_group_group_id: oPlace.sub }));
 
@@ -109,4 +116,4 @@ module.exports = (srv) => {
             created.length ? `${created.length} field(s) also added to ${sGroup}` : ''].filter(Boolean).join(', ') + '.', created };
     });
 };
-Object.assign(module.exports, { copyField, moveField, placeOf });
+Object.assign(module.exports, { copyField, moveField, placeOf, deleteByKey });

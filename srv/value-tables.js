@@ -325,17 +325,21 @@ module.exports = function registerValueTables(srv) {
     });
 
     // ── Excel uploads ──────────────────────────────────────────────────
-    // Rule of every upload: a record that exists is updated with the filled cells (an empty
-    // cell keeps the saved value) and keeps its ID, a new one is added, and a record that is
-    // not in the file stays as it is. Nothing is deleted or deactivated by an upload.
+    // Delta upload: a record that exists is updated with the filled cells (an empty cell keeps
+    // the saved value) and keeps its ID, a new one is added, and a record that is not in the
+    // file stays as it is.
+    // Full upload: the same, but the record is rewritten with the file (an empty cell clears
+    // the value), and the records that are not in the file are deleted - except those still
+    // in use, which are kept and reported. With any error in the file nothing is deleted.
+    const isFull = (req) => String(req.data.mode || '').toUpperCase() === 'FULL';
     const same = (a, b) => (a === undefined || a === '' ? null : a) === (b === undefined || b === '' ? null : b);
     // the values of o that differ from the saved record
     const changesOf = (cur, o) => Object.keys(o).reduce((m, k) => { if (!same(cur[k], o[k])) { m[k] = o[k]; } return m; }, {});
     // the filled cells of a value row as a change of the saved value
-    const entryChange = (cur, e) => {
+    const entryChange = (cur, e, bFull) => {
         const o = { };
         FIELDS.forEach(f => { o[f] = e[f]; });
-        if (e.text) { o.text = e.text; }
+        if (e.text || bFull) { o.text = e.text || null; }
         if (e.is_active !== undefined) { o.is_active = e.is_active; }
         const c = changesOf(cur, o);
         if ('is_active' in c && (cur.is_active !== false && cur.is_active !== 0) === c.is_active) { delete c.is_active; }
@@ -420,6 +424,7 @@ module.exports = function registerValueTables(srv) {
         const errors = [];
         const err = (i, m) => errors.push({ row: i + 1, message: m });
         const norm = lower;
+        const bFull = isFull(req);
 
         // group rows by backend table + description
         const groups = []; const byKey = {};
@@ -526,7 +531,7 @@ module.exports = function registerValueTables(srv) {
                 for (const e of entries) {
                     const c = mCur[keyOf(vt, e)];
                     if (c) {
-                        const set = entryChange(c, e);
+                        const set = entryChange(c, e, bFull);
                         if (Object.keys(set).length) { await tx.run(UPDATE(T.VE).set(set).where({ ID: c.ID })); eUpd++; } else { eSame++; }
                     } else { aNew.push(Object.assign({ ID: cds.utils.uuid(), value_table_value_table_id: id, is_active: true }, e)); eNew++; }
                 }
@@ -544,10 +549,74 @@ module.exports = function registerValueTables(srv) {
         };
     });
 
+    // ── Full upload of reference data, last step ───────────────────────
+    // rows: the keys of the whole file (sent once all parts were saved without errors).
+    // Tables that are not in the file are deleted with their values, unless a search help
+    // uses them; values of the tables in the file that are not in the file are deleted.
+    srv.on('RemoveReferenceDataNotInFile', async (req) => {
+        const rows = req.data.rows || [];
+        if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
+        const tx = cds.tx(req);
+        const all = await tx.run(SELECT.from(T.VT));
+        const tabKey = (bt, ds) => lower(clean(bt, 60)) + '\u0001' + lower(clean(ds, 100));
+        const mByKey = new Map();
+        all.forEach(v => { const k = tabKey(v.backend_table, v.description); mByKey.set(k, (mByKey.get(k) || []).concat(v)); });
+
+        // the saved table of every table of the file, with the value keys of the file
+        const mFile = new Map();        // value_table_id -> Set of value keys
+        for (const r of rows) {
+            const aHit = mByKey.get(tabKey(r.backend_table, r.description)) || [];
+            const label = `${r.backend_table || '-'} / ${r.description || '-'}`;
+            if (aHit.length !== 1) {
+                return req.reject(409, `${label}: ${aHit.length ? 'several reference data tables have this backend table and description' : 'this reference data table was not saved'}. Nothing was deleted.`);
+            }
+            const vt = aHit[0];
+            if (!mFile.has(vt.value_table_id)) { mFile.set(vt.value_table_id, new Set()); }
+            const e = { field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5 };
+            normEntry(e);
+            if (FIELDS.some(f => e[f])) { mFile.get(vt.value_table_id).add(keyOf(vt, e)); }
+        }
+
+        const aSh = await tx.run(SELECT.from(T.SH).columns('search_help_id', 'value_table_value_table_id'));
+        let tablesDeleted = 0, entriesDeleted = 0; const kept = [];
+        for (const vt of all) {
+            const id = vt.value_table_id;
+            const cur = await tx.run(SELECT.from(T.VE).columns('ID', 'field1', 'field2', 'field3', 'field4', 'field5', 'text').where({ value_table_value_table_id: id }));
+            if (!mFile.has(id)) {
+                const aUse = aSh.filter(s => s.value_table_value_table_id === id).map(s => s.search_help_id);
+                if (aUse.length) {
+                    kept.push(`${id} (${vt.backend_table || '-'} / ${vt.description || '-'}): used by search help ${aUse.join(', ')}`);
+                    continue;
+                }
+                await tx.run(DELETE.from(T.VE).where({ value_table_value_table_id: id }));
+                await tx.run(DELETE.from(T.VT).where({ value_table_id: id }));
+                await audit(tx, req, 'ValueTable', id, 'DELETE',
+                    { 'Backend Table': vt.backend_table, 'Description': vt.description, 'Values': cur.length, 'Reason': 'Full upload: not in the file' }, null);
+                tablesDeleted++; entriesDeleted += cur.length;
+                continue;
+            }
+            const oKeys = mFile.get(id);
+            const aGone = cur.filter(c => !oKeys.has(keyOf(vt, c)));
+            for (let i = 0; i < aGone.length; i += 200) {
+                await tx.run(DELETE.from(T.VE).where({ ID: { in: aGone.slice(i, i + 200).map(c => c.ID) } }));
+            }
+            if (aGone.length) {
+                await audit(tx, req, 'ValueTable', id, 'UPDATE', null, { 'Values deleted (Full upload, not in the file)': aGone.length });
+                entriesDeleted += aGone.length;
+            }
+        }
+        return {
+            success: true, tablesDeleted, entriesDeleted, kept,
+            message: `Not in the file: ${tablesDeleted} reference data table(s) and ${entriesDeleted} value(s) deleted` +
+                (kept.length ? `; ${kept.length} table(s) kept because a search help uses them.` : '.')
+        };
+    });
+
     srv.on('UploadValueTableEntries', async (req) => {
         const rows = req.data.rows || [];
         if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
         const tx = cds.tx(req);
+        const bFull = isFull(req);
         const errors = []; const byVt = {}; const vts = {};
         const err = (i, m) => errors.push({ row: i + 1, message: m });
 
@@ -583,13 +652,14 @@ module.exports = function registerValueTables(srv) {
             if (seen[k] !== undefined) { return err(i, `Duplicate key ${keyText(vt, e)} (same as row ${seen[k] + 1}).`); }
             seen[k] = i;
             if (r.is_active !== undefined && r.is_active !== null) { e.is_active = !!r.is_active; }
+            else if (bFull) { e.is_active = true; }        // Full: no status = active
             (byVt[id] = byVt[id] || []).push(e);
         });
         if (errors.length) {
-            return { success: false, message: `${errors.length} row(s) rejected - nothing was saved.`, created: 0, updated: 0, unchanged: 0, errors: errors.slice(0, 200) };
+            return { success: false, message: `${errors.length} row(s) rejected - nothing was saved.`, created: 0, updated: 0, unchanged: 0, deleted: 0, errors: errors.slice(0, 200) };
         }
 
-        let created = 0, updated = 0, unchanged = 0; const now = new Date().toISOString();
+        let created = 0, updated = 0, unchanged = 0, deleted = 0; const now = new Date().toISOString();
         if (newNames) {
             await tx.run(UPDATE(T.VT).set({ field1_tech_name: newNames[0], field2_tech_name: newNames[1], field3_tech_name: newNames[2], field4_tech_name: newNames[3], field5_tech_name: newNames[4] }).where({ value_table_id: ids[0] }));
         }
@@ -598,23 +668,33 @@ module.exports = function registerValueTables(srv) {
             const cur = await tx.run(SELECT.from(T.VE).where({ value_table_value_table_id: id }));
             const mCur = {}; cur.forEach(c => { mCur[keyOf(vt, c)] = c; });
             const aNew = [];
-            const n0 = { c: created, u: updated };
+            const n0 = { c: created, u: updated, d: deleted };
+            const oInFile = new Set();
             for (const e of byVt[id]) {
                 const c = mCur[keyOf(vt, e)];
                 if (c) {
-                    const set = entryChange(c, e);
+                    oInFile.add(c.ID);
+                    const set = entryChange(c, e, bFull);
                     if (Object.keys(set).length) { await tx.run(UPDATE(T.VE).set(set).where({ ID: c.ID })); updated++; } else { unchanged++; }
                 } else {
                     aNew.push(Object.assign({ ID: cds.utils.uuid(), value_table_value_table_id: id, is_active: true }, e)); created++;
                 }
             }
+            // Full: the values of this table that are not in the file go
+            const aGone = bFull ? cur.filter(c => !oInFile.has(c.ID)) : [];
+            for (let i = 0; i < aGone.length; i += 200) {
+                await tx.run(DELETE.from(T.VE).where({ ID: { in: aGone.slice(i, i + 200).map(c => c.ID) } }));
+            }
+            deleted += aGone.length;
             for (let i = 0; i < aNew.length; i += 200) { await tx.run(INSERT.into(T.VE).entries(aNew.slice(i, i + 200))); }
             await tx.run(UPDATE(T.VT).set({ last_loaded_at: now }).where({ value_table_id: id }));
             await audit(tx, req, 'ValueTable', id, 'UPDATE', null, {
-                'Values uploaded': `${created - n0.c} created, ${updated - n0.u} updated`
+                [bFull ? 'Values uploaded (Full)' : 'Values uploaded']: `${created - n0.c} created, ${updated - n0.u} updated` +
+                    (bFull ? `, ${deleted - n0.d} deleted (not in the file)` : '')
             });
         }
-        return { success: true, message: `${created} created, ${updated} updated, ${unchanged} unchanged.`, created, updated, unchanged, errors: [] };
+        return { success: true, message: `${created} created, ${updated} updated, ${unchanged} unchanged` + (bFull ? `, ${deleted} deleted (not in the file).` : '.'),
+            created, updated, unchanged, deleted, errors: [] };
     });
 
     // ── Search helps ───────────────────────────────────────────────────
@@ -704,6 +784,7 @@ module.exports = function registerValueTables(srv) {
         const tx = cds.tx(req);
         const errors = [];
         const norm = lower;
+        const bFull = isFull(req);
 
         const groups = []; const byKey = {};
         rows.forEach((r, i) => {
@@ -792,8 +873,9 @@ module.exports = function registerValueTables(srv) {
                         const o = given[k];
                         const dflt = clean(vt['field' + (k + 1) + '_desc'], 40) || names[k];
                         // saved field at this position: a field or cell that is not in the file keeps its value
+                        // (Full: it gets the default - description of the table field, Import / Export No)
                         const old = oldF.find(f => f.position === k + 1) || null;
-                        const oldSame = old && norm(old.technical_name) === norm(names[k]) ? old : null;
+                        const oldSame = old && norm(old.technical_name) === norm(names[k]) && !bFull ? old : null;
                         const flag = (c) => (o && o.r[c] !== undefined && o.r[c] !== null ? !!o.r[c] : !!(oldSame && oldSame[c]));
                         const row = { position: k + 1, technical_name: names[k],
                             description: (o && clean(o.r.field_description, 40)) || (oldSame && oldSame.description) || dflt,
@@ -843,11 +925,32 @@ module.exports = function registerValueTables(srv) {
             }
             mDone.set(id, g);
         }
+        // Full: the search helps that are not in the file are deleted (kept when a screen field
+        // or grid column uses them); with any error in the file nothing is deleted
+        let deleted = 0; const kept = [];
+        if (bFull && !errors.length) {
+            for (const h of helps.filter(x => !mDone.has(x.search_help_id))) {
+                const id = h.search_help_id;
+                const aF = await tx.run(SELECT.from(T.FM).columns('field_id').where({ search_help_search_help_id: id }));
+                const aG = await tx.run(SELECT.from(T.GC).columns('field_field_id', 'column_name').where({ search_help_search_help_id: id }));
+                if (aF.length || aG.length) {
+                    kept.push(`${id} (${h.description || '-'}): used by ${aF.map(f => f.field_id).concat(aG.map(g => g.field_field_id + '.' + g.column_name)).join(', ')}`);
+                    continue;
+                }
+                const shBefore = await shSnapshot(tx, id);
+                await tx.run(DELETE.from(T.SHF).where({ search_help_search_help_id: id }));
+                await tx.run(DELETE.from(T.SH).where({ search_help_id: id }));
+                await audit(tx, req, 'SearchHelp', id, 'DELETE', shBefore, null);
+                deleted++;
+            }
+        }
         errors.sort((a, b) => a.row - b.row);
         return {
             success: !errors.length,
-            message: `${created} search help(s) created, ${updated} updated, ${unchanged} unchanged${skipped ? `, ${skipped} skipped because of errors` : ''}.`,
-            helpsCreated: created, helpsUpdated: updated, helpsUnchanged: unchanged, helpsSkipped: skipped,
+            message: `${created} search help(s) created, ${updated} updated, ${unchanged} unchanged${skipped ? `, ${skipped} skipped because of errors` : ''}` +
+                (bFull ? (errors.length ? '. Full Upload: nothing was deleted because the file has errors.'
+                    : `, ${deleted} deleted (not in the file)${kept.length ? `, ${kept.length} not in the file kept because they are in use` : ''}.`) : '.'),
+            helpsCreated: created, helpsUpdated: updated, helpsUnchanged: unchanged, helpsSkipped: skipped, deleted, kept,
             errors: errors.slice(0, 300)
         };
     });

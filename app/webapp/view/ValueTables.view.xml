@@ -53,11 +53,20 @@
                             </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </MenuButton>
-                        <Button id="listUploader" class="mdmUploadBtn" text="Upload Reference Data" icon="sap-icon://upload"
-                                tooltip="Updates the existing tables and values of the file and adds new ones. Nothing is deleted."
-                                press=".onUploadPress">
+                        <MenuButton id="listUploader" class="mdmUploadBtn" text="Upload Reference Data" icon="sap-icon://upload"
+                                    tooltip="Choose Delta or Full Upload, then select the file">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Delta Upload" icon="sap-icon://add-document"
+                                              tooltip="Updates existing records (they keep their ID) and adds new ones. Nothing is deleted; empty cells keep the saved value."
+                                              press=".onUploadDelta"/>
+                                    <MenuItem text="Full Upload" icon="sap-icon://upload-to-cloud"
+                                              tooltip="Tables and values are rewritten with the file and keep their ID; tables and values that are not in the file are deleted (unless a search help uses the table)."
+                                              press=".onUploadFull"/>
+                                </Menu>
+                            </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
-                        </Button>
+                        </MenuButton>
                     </OverflowToolbar>
                 </f:actions>
             </f:DynamicPageTitle>
