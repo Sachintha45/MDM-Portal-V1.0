@@ -85,6 +85,8 @@
 
                         <tnt:NavigationListItem text="BP Maintenance" icon="sap-icon://request" expanded="false">
                             <tnt:NavigationListItem text="Create BP"    icon="sap-icon://add-contact" key="createBP"/>
+                            <tnt:NavigationListItem text="Change BP"    icon="sap-icon://user-edit"   key="changeBP"/>
+                            <tnt:NavigationListItem text="Extend BP"    icon="sap-icon://add-employee" key="extendBP"/>
                             <tnt:NavigationListItem text="My Requests"  icon="sap-icon://document-text" key="myRequests"/>
                             <tnt:NavigationListItem text="My Approvals" icon="sap-icon://inbox"          key="myApprovals"/>
                         </tnt:NavigationListItem>

@@ -51,6 +51,8 @@ sap.ui.define([
         users: "Access Management \u203a User Access",
         createBP      : "BP Maintenance \u203a Create BP",
         createBPEdit  : "BP Maintenance \u203a Edit Draft",
+        changeBP      : "BP Maintenance \u203a Change BP",
+        extendBP      : "BP Maintenance \u203a Extend BP",
         myRequests    : "BP Maintenance \u203a My Requests",
         myRequestDetail: "BP Maintenance \u203a My Requests",
         myApprovals   : "BP Maintenance \u203a My Approvals",

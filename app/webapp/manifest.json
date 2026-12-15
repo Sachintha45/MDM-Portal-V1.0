@@ -190,6 +190,16 @@
                     "target": "createBP"
                 },
                 {
+                    "name": "changeBP",
+                    "pattern": "changebp",
+                    "target": "createBP"
+                },
+                {
+                    "name": "extendBP",
+                    "pattern": "extendbp",
+                    "target": "createBP"
+                },
+                {
                     "name": "createBPEdit",
                     "pattern": "createbp/{crId}",
                     "target": "createBP"

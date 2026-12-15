@@ -121,6 +121,11 @@ sap.ui.define([
 
             this.getOwnerComponent().getRouter()
                 .getRoute("createBP").attachPatternMatched(this._onRouteMatched, this);
+            // Change BP and Extend BP: the same screen, started from the BP search
+            this.getOwnerComponent().getRouter()
+                .getRoute("changeBP").attachPatternMatched(this._onRouteMatched, this);
+            this.getOwnerComponent().getRouter()
+                .getRoute("extendBP").attachPatternMatched(this._onRouteMatched, this);
             this.getOwnerComponent().getRouter()
                 .getRoute("createBPEdit").attachPatternMatched(this._onRouteMatchedEdit, this);
         },
@@ -129,7 +134,7 @@ sap.ui.define([
         _onRouteMatchedEdit: function (oEvent) {
             var sCrId = decodeURIComponent(oEvent.getParameter("arguments").crId || "");
             // First reset the form (same as new), then load the existing CR data
-            this._onRouteMatched();
+            this._onRouteMatched("CREATE");
             if (sCrId) {
                 this._loadExistingCR(sCrId);
             }
@@ -202,6 +207,7 @@ sap.ui.define([
                 // in /mode — _requestType tells them apart on save)
                 var bExistingBp = oData.request_type === "EXTEND" || oData.request_type === "CHANGE";
                 oRt.setProperty("/mode",        bExistingBp ? "EXTEND" : "CREATE");
+                oRt.setProperty("/flow",        bExistingBp ? oData.request_type : "CREATE");
                 oRt.setProperty("/started",     true);
                 oRt.setProperty("/priority",    oData.priority || "NORMAL");
 
@@ -390,7 +396,10 @@ sap.ui.define([
 
         _freshState: function () {
             return {
-                mode             : "CREATE",   // "CREATE" | "EXTEND"
+                mode             : "CREATE",   // "CREATE" | "EXTEND" (any existing BP)
+                // the menu entry: "CREATE" (Create BP), "CHANGE" (Change BP: the BP's
+                // own roles only) or "EXTEND" (Extend BP: roles / combinations can be added)
+                flow             : "CREATE",
                 status           : "New",
                 subtitle         : "Select a BP role to generate the input form",
                 started          : false,
@@ -435,8 +444,16 @@ sap.ui.define([
             };
         },
 
-        _onRouteMatched: function () {
+        // oArg: the router event (the route decides the flow), a flow
+        // ("CREATE" | "CHANGE" | "EXTEND"), or nothing to keep the current flow
+        // (the form is cleared after saving a draft)
+        _onRouteMatched: function (oArg) {
+            var mRouteFlow = { createBP: "CREATE", changeBP: "CHANGE", extendBP: "EXTEND" };
+            var sFlow = typeof oArg === "string" ? oArg
+                : (oArg && oArg.getParameter) ? (mRouteFlow[oArg.getParameter("name")] || "CREATE")
+                : (this._oRt.getProperty("/flow") || "CREATE");
             this._oRt.setData(this._freshState());
+            this._oRt.setProperty("/flow", sFlow);
             this._aAllAssignments = [];
             this._mRolePrereqFields = {};
             this._mRoleInstances = {};
@@ -737,7 +754,15 @@ sap.ui.define([
             var sCat    = oCtx.getProperty("category");
             var sAg     = oCtx.getProperty("account_group");
             this._oBpSearchDialog.close();
-            this._activateExtendMode(sBpNum, sName, sCat, sAg);
+            // Another BP than the one on screen: start from an empty form so
+            // nothing of the previous BP is carried over
+            if (this._oRt.getProperty("/extendBpData")) {
+                this._onRouteMatched(this._oRt.getProperty("/flow"));
+            }
+            // after the lists (categories, roles, account groups) are loaded
+            this._pLookups.then(function () {
+                this._activateExtendMode(sBpNum, sName, sCat, sAg);
+            }.bind(this));
         },
 
         // Switch the form into existing-BP mode ("EXTEND" in /mode) for the
@@ -748,8 +773,9 @@ sap.ui.define([
             oRt.setProperty("/mode",      "EXTEND");
             oRt.setProperty("/started",   true);
             oRt.setProperty("/extendBp",  sBpNum + " \u2014 " + sName);
-            oRt.setProperty("/subtitle",  "Changing BP " + sBpNum + " \u00b7 " + sName);
-            oRt.setProperty("/status",    "Change");
+            var bChange = oRt.getProperty("/flow") === "CHANGE";
+            oRt.setProperty("/subtitle",  (bChange ? "Changing BP " : "Extending BP ") + sBpNum + " \u00b7 " + sName);
+            oRt.setProperty("/status",    bChange ? "Change" : "Extend");
 
             // The BP's own category and account group \u2014 both go on the
             // change request, and the account group is required to save.
@@ -816,6 +842,13 @@ sap.ui.define([
                             this._onRoleKeysChanged(aExisting);
                             return;
                         }
+                        // Change BP shows only the BP's own roles, so without
+                        // one that is set up in the portal there is nothing to change
+                        if (this._oRt.getProperty("/flow") === "CHANGE") {
+                            MessageBox.warning("BP " + sBpNum + " has none of the BP roles set up in the portal (" +
+                                ((oResult.existing_roles || []).join(", ") || "no roles in S/4HANA") +
+                                "), so there is nothing to change here. Use Extend BP to add a role.");
+                        }
                     }
                     // Roles already selected → fill them and re-render
                     this._prefillExtendValues();
@@ -872,13 +905,44 @@ sap.ui.define([
         _requestType: function () {
             var oRt = this._oRt;
             if (oRt.getProperty("/mode") !== "EXTEND") { return "CREATE"; }
+            var sFlow = oRt.getProperty("/flow");
+            if (sFlow === "CHANGE" || sFlow === "EXTEND") { return sFlow; }
+            return this._addsToBp() ? "EXTEND" : "CHANGE";
+        },
+
+        // true when the request adds something the BP does not have in S/4 yet:
+        // a role, or a new company code / sales area / purchasing org combination
+        _addsToBp: function () {
+            var oRt = this._oRt;
             var aExisting = oRt.getProperty("/extendBpData/existing_roles") || [];
             var bNewRole  = this._aAllAssignments.some(function (a) {
                 return aExisting.indexOf(a.role) < 0;
             });
             var mInst     = oRt.getProperty("/roleInstance") || {};
             var bNewCombo = Object.keys(mInst).some(function (k) { return mInst[k] === "new"; });
-            return (bNewRole || bNewCombo) ? "EXTEND" : "CHANGE";
+            return bNewRole || bNewCombo;
+        },
+
+        // The rule of the menu entry, checked before saving. Change BP must not
+        // add a combination (roles cannot be picked there); Extend BP must add
+        // something before it is submitted. Returns the problem, or "".
+        _flowProblem: function (bSubmit) {
+            var oRt = this._oRt;
+            if (oRt.getProperty("/mode") !== "EXTEND") { return ""; }
+            var sFlow = oRt.getProperty("/flow");
+            if (sFlow === "CHANGE") {
+                var mInst = oRt.getProperty("/roleInstance") || {};
+                var aNew  = Object.keys(mInst).filter(function (k) { return mInst[k] === "new"; });
+                if (aNew.length) {
+                    return "Role " + aNew.join(", ") + " has no company code / sales area / purchasing organization " +
+                        "on this BP yet, so it cannot be changed here. Adding one extends the BP: use Extend BP.";
+                }
+            }
+            if (sFlow === "EXTEND" && bSubmit && !this._addsToBp()) {
+                return "Nothing is added to the BP yet. Add a role, or a new company code / sales area / " +
+                    "purchasing organization under Prerequisites (New combination). To change the BP's data only, use Change BP.";
+            }
+            return "";
         },
 
         // ── BP Role Value Help ────────────────────────────────────────
@@ -1993,6 +2057,26 @@ sap.ui.define([
                     // If no instances → this is a new combination; default to "new"
                     if (!aInst.length) {
                         this._oRt.setProperty("/roleInstance/" + sRoleId, "new");
+                        if (this._oRt.getProperty("/flow") === "CHANGE") {
+                            oStripPanel.destroyContent();
+                            oStripPanel.addContent(new sap.m.MessageStrip({
+                                type: "Warning", showIcon: true,
+                                text: "BP " + oBpData.bp_number + " has no company code / sales area / purchasing organization " +
+                                    "for role " + sRoleId + " yet. Adding one extends the BP: use Extend BP."
+                            }).addStyleClass("sapUiSmallMargin"));
+                            oStripPanel.setVisible(true);
+                        }
+                        return;
+                    }
+                    // The BP's data is filled in completely: the first combination
+                    // it has opens for editing (another one can be chosen under
+                    // "Show extensions"). Not for a reloaded draft, whose own
+                    // values must stay.
+                    var vSel = this._oRt.getProperty("/roleInstance/" + sRoleId);
+                    if (vSel === undefined && !this._oRt.getProperty("/crId")) {
+                        this._bQuietPick = true;
+                        this._pickRoleInstance(sRoleId, aInst[0].instance_no, "edit", aInst, aPrereqFields, oPrereqForm, oStripPanel);
+                        this._bQuietPick = false;
                         return;
                     }
                     // Show the strip
@@ -2026,6 +2110,9 @@ sap.ui.define([
             } else {
                 sStatus = iCount + " existing combination(s) for this BP and role. Choose one to edit, copy, or create a new one.";
             }
+            if (oRt.getProperty("/flow") === "CHANGE" && typeof iSel === "number") {
+                sStatus += iCount > 1 ? " Choose another one under Show extensions." : "";
+            }
 
             oStripPanel.destroyContent();
             oStripPanel.addContent(new HBox({
@@ -2046,7 +2133,7 @@ sap.ui.define([
                             this._openRoleInstancesDialog(sRoleId, aInstances, aPrereqFields, oPrereqForm, oStripPanel);
                         }.bind(this)
                     }),
-                    (typeof iSel === "number" ? new Button({
+                    (typeof iSel === "number" && oRt.getProperty("/flow") !== "CHANGE" ? new Button({
                         text : "New combination",
                         type : "Transparent",
                         icon : "sap-icon://add",
@@ -2092,7 +2179,7 @@ sap.ui.define([
                                     this._oRoleInstDialog.close();
                                 }.bind(this)
                             }).addStyleClass("sapUiTinyMarginEnd"),
-                            new Button({
+                            oRt.getProperty("/flow") === "CHANGE" ? null : new Button({
                                 text  : bSelCopy ? "Copying \u2713" : "Copy as template",
                                 type  : bSelCopy ? "Emphasized" : "Default",
                                 press : function () {
@@ -2100,7 +2187,7 @@ sap.ui.define([
                                     this._oRoleInstDialog.close();
                                 }.bind(this)
                             })
-                        ]})
+                        ].filter(Boolean)})
                     ]
                 });
             }.bind(this));
@@ -2167,6 +2254,7 @@ sap.ui.define([
             // Rebuild the prereq form to honour the lock/unlock state
             this._refreshPrereqForm(sRoleId, aPrereqFields, oPrereqForm, oStripPanel, aInstances);
             setTimeout(this._checkAndGateTabs.bind(this), 0);
+            if (this._bQuietPick) { return; }
             MessageToast.show(sMode === "copy"
                 ? "Copied as template — change the key field(s) to save as a new combination."
                 : "Loaded existing combination for editing.");
@@ -3724,6 +3812,8 @@ sap.ui.define([
                 MessageBox.warning("Please select a BP Account Group before saving.");
                 return;
             }
+            var sFlowProblem = this._flowProblem(false);
+            if (sFlowProblem) { MessageBox.warning(sFlowProblem); return; }
             // A draft is allowed to be INCOMPLETE (required fields still
             // empty is fine — that's the point of a draft) but not WRONG —
             // a value that fails Length or doesn't resolve against its
@@ -3739,6 +3829,8 @@ sap.ui.define([
         },
 
         onSaveCreate: function () {
+            var sFlowProblem = this._flowProblem(true);
+            if (sFlowProblem) { MessageBox.warning(sFlowProblem); return; }
             var aMissing = this._validateRequired(true);
             if (aMissing.length) {
                 MessageBox.warning("Please fix the following before submitting:\n\n" + aMissing.join("\n"));
