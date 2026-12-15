@@ -194,7 +194,9 @@ html body [id$="--valueTablesPage"] .sapFDynamicPageTitleMain,
 html body [id$="--valueTablesPage"] .sapFDynamicPageTitleMainInner {
     align-items: center !important;
 }
-html body [id$="--valueTablesPage"] .sapFDynamicPageTitleMainHeading,
+/* the heading only centred vertically: as a flex box (column) it also centred the title
+   horizontally, so the title stood away from the left edge unlike every other page */
+html body [id$="--valueTablesPage"] .sapFDynamicPageTitleMainHeading { align-self: center !important; }
 html body [id$="--valueTablesPage"] .sapFDynamicPageTitleMainActions {
     align-self: center !important; display: flex !important; align-items: center !important;
 }
@@ -497,3 +499,32 @@ html body .sapMDMFormalTable.sapMList.sapMList.sapMList thead tr > th.sapMListTb
 
 /* ── My Approvals detail: header data of the request, five per line ── */
 html body .mdmHdrGrid .mdmHdrField { flex: 0 0 20%; min-width: 11rem; box-sizing: border-box; padding: 0 0.75rem 0.5rem 0; }
+
+/* ---------- Filters and the Column Settings popup: same font size as the grids ----------
+   Grid cells and column headers are 0.75rem (12px); the filter fields above the grids
+   (inputs, dropdowns, their placeholders and tokens) and the Column Settings dialog of
+   the grids use the same size. */
+html body .sapFDynamicPageHeader .sapMInputBaseInner,
+html body .sapFDynamicPageHeader .sapMInputBaseInner::placeholder,
+html body .sapFDynamicPageHeader .sapMSltLabel,
+html body .sapFDynamicPageHeader .sapMComboBoxBaseInputInner,
+html body .sapFDynamicPageHeader .sapMSearchFieldInput,
+html body .sapFDynamicPageHeader .sapMSF input,
+html body .sapFDynamicPageHeader .sapMSF input::placeholder,
+html body .sapFDynamicPageHeader .sapMTokenText { font-size: 0.75rem !important; }
+html body .mdmColSettings .sapMText,
+html body .mdmColSettings .sapMSLITitleOnly,
+html body .mdmColSettings .sapMSLITitle { font-size: 0.75rem !important; }
+html body .mdmColSettings .sapMLIB { min-height: 2rem !important; height: 2rem !important; }
+/* back arrow next to the page title (all list pages): the button box was taller than the title
+   (extra padding at the bottom), so the arrow sat lower than the title text; same centre line now */
+html body .sapFDynamicPageTitleMainHeading .sapMBtn,
+html body .sapFDynamicPageTitleSnappedHeading .sapMBtn {
+    padding-top: 0 !important; padding-bottom: 0 !important; height: auto !important; align-self: center !important;
+}
+html body .sapFDynamicPageTitleMainHeading .sapMHBox .sapMTitle,
+html body .sapFDynamicPageTitleSnappedHeading .sapMHBox .sapMTitle { margin-top: 0 !important; margin-bottom: 0 !important; }
+html body .sapFDynamicPageTitleMainHeading .sapMHBox > .sapMFlexItem,
+html body .sapFDynamicPageTitleSnappedHeading .sapMHBox > .sapMFlexItem {
+    display: flex !important; align-items: center !important; align-self: stretch !important;
+}
