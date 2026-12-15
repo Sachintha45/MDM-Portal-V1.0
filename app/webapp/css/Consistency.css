@@ -546,3 +546,23 @@ html body .sapMDialog .sapMDialogSection .sapMTokenText { font-size: 0.75rem !im
 html body .sapMDialog .sapMDialogSection .sapMBtn .sapMBtnText,
 html body .sapMDialog .sapMDialogSection .sapMBtn .sapMBtnContent,
 html body .sapMDialog .sapMDialogSection .sapMBtn bdi { font-size: 0.8125rem !important; }
+
+/* ---------- Page headings: one size everywhere, as on Create Business Partner ----------
+   (16px, 72 Bold) — list pages (also when scrolled), detail pages and the BP screens */
+html body .sapFDynamicPageTitle .sapFDynamicPageTitleMainHeading .sapMTitle,
+html body .sapFDynamicPageTitle .sapFDynamicPageTitleSnappedHeading .sapMTitle,
+html body .sapTntToolPage .mdmDetailTitle .sapMTitle,
+html body .sapMPage > .sapMPageHeader .sapMBarLeft .sapMTitle {
+    font-size: 1rem !important;
+    font-family: var(--sapFontBoldFamily, "72-Bold", "72", Arial, sans-serif) !important;
+    font-weight: 700 !important;
+    line-height: 1.5rem !important;
+}
+
+/* ---------- Buttons moved into the "…" overflow menu of a title bar: same font and
+   height as the buttons in the title bar (13px, compact) ---------- */
+html body .sapMOTAPopover .sapMBtn bdi,
+html body .sapMOTAPopover .sapMBtn .sapMBtnContent,
+html body .sapMOTAPopover .sapMMenuBtn bdi { font-size: 0.8125rem !important; }
+html body .sapMOTAPopover .sapMBtn .sapMBtnInner { height: 1.75rem !important; min-height: 1.75rem !important; }
+html body .sapMOTAPopover .sapMBtn .sapMBtnIcon { font-size: 0.875rem !important; }

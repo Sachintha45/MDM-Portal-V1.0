@@ -34,7 +34,12 @@
                         <Button id="downloadBtn" text="Download API Field List" icon="sap-icon://download"
                                 type="Transparent" press=".onDownload"
                                 tooltip="Every S/4HANA API field with its technical field name (saved, else suggested) — edit the field names and upload the file again">
-                            <layoutData><OverflowToolbarLayoutData priority="Low" overflowText="Download API Field List"/></layoutData>
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
+                        <Button id="clearAllBtn" text="Clear All" icon="sap-icon://delete" type="Transparent"
+                                press=".onClearAll"
+                                tooltip="Deletes every saved API mapping, e.g. before a new mapping file is uploaded">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
                         <MenuButton id="uploadBtn" class="mdmUploadBtn" text="Upload" icon="sap-icon://upload"
                                     tooltip="Choose Delta or Full Upload, then select the file">

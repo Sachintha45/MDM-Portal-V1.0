@@ -663,9 +663,25 @@ async function saveAPIMapping(req) {
     return { mapping_id: sId };
 }
 
+// "Clear All": every saved mapping is deleted, each one written to the change history.
+async function clearAPIMappings(req) {
+    const aOld = await SELECT.from(T);
+    if (aOld.length) {
+        await DELETE.from(T);
+        for (const m of aOld) { await audit(req, m.mapping_id, 'DELETE', snapshot(m), null); }
+    }
+    return {
+        success: true, deleted: aOld.length,
+        message: aOld.length
+            ? `${aOld.length} API mapping(s) deleted. Upload the API mappings again before requests are sent to S/4HANA.`
+            : 'There were no API mappings to delete.'
+    };
+}
+
 module.exports = (srv) => {
     srv.on('APIFieldList', () => apiFieldList());
     srv.on('APIMappingFieldNames', () => apiMappingFieldNames());
     srv.on('UploadAPIMappings', uploadAPIMappings);
     srv.on('SaveAPIMapping', saveAPIMapping);
+    srv.on('ClearAPIMappings', clearAPIMappings);
 };

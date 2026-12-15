@@ -541,6 +541,14 @@ service MDMPortalService {
         errors    : array of { row : Integer; message : String; };
     };
 
+    // API Mappings "Clear All": deletes every saved API mapping (each delete is in
+    // the change history). Until mappings are uploaded again nothing can be sent to S/4HANA.
+    action ClearAPIMappings() returns {
+        success : Boolean;
+        message : String;
+        deleted : Integer;
+    };
+
     entity ValidationRules as projection on portal.ValidationRule;
 
     // =========================================================================

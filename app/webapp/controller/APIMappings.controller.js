@@ -88,6 +88,31 @@ sap.ui.define([
                 .then(function () { this.getView().setBusy(false); }.bind(this));
         },
 
+        // Clear All: every saved API mapping is deleted after a warning
+        onClearAll: function () {
+            var oModel = this.getOwnerComponent().getModel();
+            var fnClear = function () {
+                this.getView().setBusy(true);
+                var oOp = oModel.bindContext("/ClearAPIMappings(...)");
+                oOp.execute("$direct")
+                    .then(function () {
+                        MessageBox.success(oOp.getBoundContext().getObject().message, { title: "API Mappings - Clear All" });
+                        this._onRouteMatched();
+                    }.bind(this))
+                    .catch(function (e) { MessageBox.error("Clear All failed: " + (e.message || "Unknown error")); })
+                    .then(function () { this.getView().setBusy(false); }.bind(this));
+            }.bind(this);
+            MessageBox.warning(
+                "All saved API mappings are deleted, not only the ones shown with the current filters.\n\n" +
+                "Until the API mappings are uploaded again, requests cannot be sent to S/4HANA. " +
+                "Each deleted mapping is recorded in the change history.\n\nDelete all API mappings?", {
+                    title: "API Mappings - Clear All",
+                    actions: ["Clear All", MessageBox.Action.CANCEL],
+                    emphasizedAction: MessageBox.Action.CANCEL,
+                    onClose: function (sAction) { if (sAction === "Clear All") { fnClear(); } }
+                });
+        },
+
         // Upload menu: Delta Upload or Full Upload, then the file dialog opens
         onUploadDelta: function (oEvent) { this.onUploadPress(oEvent, false); },
         onUploadFull: function (oEvent) { this.onUploadPress(oEvent, true); },
