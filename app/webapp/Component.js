@@ -7,7 +7,9 @@ sap.ui.define([
     ,"mdm/portal/util/LeaveGuard"
     ,"mdm/portal/util/CascadeFilters"
     ,"mdm/portal/util/DropdownHeader"
-], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager, LeaveGuard, CascadeFilters, DropdownHeader) {
+    ,"mdm/portal/util/PanelToggle"
+    ,"mdm/portal/util/ListFilterReset"
+], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager, LeaveGuard, CascadeFilters, DropdownHeader, PanelToggle, ListFilterReset) {
     "use strict";
 
     // Update groups used by each detail screen. A failed Save leaves the new
@@ -34,6 +36,7 @@ sap.ui.define([
             TruncationTooltip.install();
             ColumnResizing.install();
             DropdownHeader.install();   // fixed title row in two-column dropdowns
+            PanelToggle.install();      // a click on a section header expands / collapses it
             var oRouter = this.getRouter();
             var sPrev = null;
             oRouter.attachRouteMatched(function (oEvent) {
@@ -52,6 +55,15 @@ sap.ui.define([
             LeaveGuard.install(oRouter);
             // header filters of the list pages narrow each other down
             CascadeFilters.install(oRouter);
+            // list header filters are cleared when the list is opened from another menu item
+            ListFilterReset.install(oRouter);
+            // the approval screens moved to new URLs (Approval Levels / Conditions / Flows):
+            // an old bookmark (#/releasecodes…, #/releasecriteria…, #/releasestrategies…) opens the same screen
+            var sHash = window.location.hash || "";
+            var sNew = sHash.replace(/^#\/releasecodes(?=\/|$)/, "#/approvallevels")
+                .replace(/^#\/releasecriteria(?=\/|$)/, "#/approvalconditions")
+                .replace(/^#\/releasestrategies(?=\/|$)/, "#/approvalflows");
+            if (sNew !== sHash) { window.history.replaceState(window.history.state, "", sNew); }
             oRouter.initialize();
         }
     });

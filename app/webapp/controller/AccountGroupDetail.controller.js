@@ -9,12 +9,20 @@ sap.ui.define([
     "mdm/portal/controller/AssignFieldsHelper",
     "mdm/portal/controller/FieldAssignmentEditHelper",
     "mdm/portal/util/TechnicalName",
-    "mdm/portal/util/ChangeHistory"
+    "mdm/portal/util/ChangeHistory",
+    "sap/ui/core/Fragment"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, AssignFieldsHelper, FieldAssignmentEditHelper, TechnicalName, ChangeHistory
+    MessageToast, MessageBox, AssignFieldsHelper, FieldAssignmentEditHelper, TechnicalName, ChangeHistory, Fragment
 ) {
     "use strict";
+
+    // BP type → where its account groups are maintained in the Reference Data Tables: found by the
+    // SAP field name (or the SAP table), not by table ID, because the IDs differ per system.
+    var BP_GROUP_SOURCE = {
+        CUSTOMER: { field: "KTOKD", sapTable: "T077D", label: "Customer Account Group" },
+        VENDOR  : { field: "KTOKK", sapTable: "T077K", label: "Vendor Account Group" }
+    };
 
     return Controller.extend("mdm.portal.controller.AccountGroupDetail", Object.assign({}, AssignFieldsHelper, FieldAssignmentEditHelper, {
 
@@ -48,6 +56,9 @@ sap.ui.define([
             this.getView().getModel("assigned").setProperty("/items", []);
             this._aPendingFields = [];
             this._oViewModel.setProperty("/fieldCount", "0");
+            this._mBpGroups = {};          // read the reference data again on every visit
+            this._sSavedBpGroup = null;    // "<type>|<BP account group>" as stored
+            this._setBpGroupState("");
 
             if (sId === "NEW") {
                 this._createNew();
@@ -64,7 +75,7 @@ sap.ui.define([
             this.getView().bindObject({
                 path      : sPath,
                 parameters: {
-                    $select        : "account_group_id,technical_name,description,type,number_range_id,assignment_mode,one_time,active",
+                    $select        : "account_group_id,technical_name,bp_account_group,description,type,number_range_id,assignment_mode,one_time,active",
                     $$updateGroupId: "accountGroupUpdate"
                 },
                 events    : {
@@ -85,8 +96,8 @@ sap.ui.define([
                             if (!oData) { return; }
                             this._refreshHeader(oData);
                             this._setTypeRadio(oData.type);
-                            var oSel = this.byId("selNumberRange");
-                            if (oSel) { oSel.setSelectedKey(oData.assignment_mode || "INTERNAL"); }
+                            this._sSavedBpGroup = oData.type + "|" + (oData.bp_account_group || "");
+                            this._setNumberAssignmentRadio(oData.assignment_mode);
                             // Load the field-assignment count eagerly, right when
                             // the record loads — not lazily on tab-select — so the
                             // "Additional Fields" badge is correct immediately.
@@ -108,6 +119,7 @@ sap.ui.define([
             });
             var oContext = oListBinding.create({
                 technical_name  : "",
+                bp_account_group: null,
                 description     : "",
                 type            : "CUSTOMER",
                 number_range_id : "01",
@@ -121,8 +133,14 @@ sap.ui.define([
             this.getView().unbindObject();
             this.getView().setBindingContext(oContext);
             this._setTypeRadio("CUSTOMER");
-            this.byId("selNumberRange").setSelectedKey("INTERNAL");
+            this._setNumberAssignmentRadio("INTERNAL");
             this._refreshHeader({ account_group_id: "", description: "", type: "CUSTOMER", active: true });
+        },
+
+        // RadioButtonGroup has no selectedKey: index 0 = INTERNAL, 1 = EXTERNAL
+        _setNumberAssignmentRadio: function (sMode) {
+            var oGroup = this.byId("rbgNumberAssignment");
+            if (oGroup) { oGroup.setSelectedIndex(sMode === "EXTERNAL" ? 1 : 0); }
         },
 
         _setTypeRadio: function (sType) {
@@ -143,8 +161,8 @@ sap.ui.define([
 
             var sType  = (oData.type === "VENDOR") ? "Vendor" : "Customer";
             var sRange = (oData.assignment_mode === "EXTERNAL")
-                ? "External number range A\u2013Z"
-                : "Internal number range 1\u2013999999";
+                ? "External number assignment"
+                : "Internal number assignment";
 
             var oSubtitle = this.byId("pageSubtitle");
             if (oSubtitle) { oSubtitle.setText(sType + " Account Group \u00b7 " + sRange); }
@@ -182,7 +200,155 @@ sap.ui.define([
         },
 
         onFieldChange: function () { this._oViewModel.setProperty("/isDirty", true); },
-        onTypeChange:  function () { this._oViewModel.setProperty("/isDirty", true); },
+        onTypeChange:  function () {
+            this._oViewModel.setProperty("/isDirty", true);
+            // customer and vendor account groups are different lists
+            this.byId("inBpAccountGroup").setValue("");
+            this._setBpGroupState("");
+        },
+
+        // ── BP Account Group search help ─────────────────────────────
+        _selectedType: function () {
+            return this.byId("typeGroup").getSelectedIndex() === 1 ? "VENDOR" : "CUSTOMER";
+        },
+
+        _setBpGroupState: function (sError) {
+            var oInput = this.byId("inBpAccountGroup");
+            oInput.setValueState(sError ? "Error" : "None");
+            oInput.setValueStateText(sError || "");
+        },
+
+        // Active account groups of a BP type: Promise<[{code, text}]>, or null when
+        // no reference data table holds them.
+        _loadBpGroups: function (sType) {
+            if (this._mBpGroups[sType]) { return this._mBpGroups[sType]; }
+            var oSource = BP_GROUP_SOURCE[sType];
+            var oModel  = this.getOwnerComponent().getModel();
+            var aPos    = [1, 2, 3, 4, 5];
+            var fnActive = function () { return new Filter("is_active", FilterOperator.EQ, true); };
+
+            var pList = oModel.bindList("/ValueTables", null, [new Sorter("value_table_id")], [fnActive()], {
+                $$groupId: "$direct",
+                $select  : "value_table_id,backend_table," + aPos.map(function (i) { return "field" + i + "_tech_name"; }).join(",")
+            }).requestContexts(0, Infinity).then(function (aCtx) {
+                var oHit = null;
+                aCtx.forEach(function (c) {
+                    var iPos = aPos.filter(function (i) {
+                        return String(c.getProperty("field" + i + "_tech_name") || "").toUpperCase() === oSource.field;
+                    })[0];
+                    var bSapTable = String(c.getProperty("backend_table") || "").toUpperCase()
+                        .split(/[^A-Z0-9_\/]+/).indexOf(oSource.sapTable) > -1;
+                    if (!iPos && !bSapTable) { return; }
+                    // best match first: the SAP table itself, then the field as the table's first key
+                    var iRank = (bSapTable ? 4 : 0) + (iPos === 1 ? 2 : iPos ? 1 : 0);
+                    if (!oHit || iRank > oHit.rank) {
+                        oHit = { id: c.getProperty("value_table_id"), pos: iPos || 1, rank: iRank };
+                    }
+                });
+                if (!oHit) { return null; }
+                var sField = "field" + oHit.pos;
+                return oModel.bindList("/ValueTableEntries", null, [new Sorter(sField)], [
+                    new Filter("value_table_value_table_id", FilterOperator.EQ, oHit.id), fnActive()
+                ], { $$groupId: "$direct", $select: "ID," + sField + ",text" }).requestContexts(0, Infinity).then(function (aRows) {
+                    var mSeen = {};
+                    return aRows.map(function (c) {
+                        return { code: String(c.getProperty(sField) || ""), text: c.getProperty("text") || "" };
+                    }).filter(function (o) {
+                        if (!o.code || mSeen[o.code]) { return false; }
+                        mSeen[o.code] = true;
+                        return true;
+                    });
+                });
+            });
+            this._mBpGroups[sType] = pList;
+            pList.catch(function () { delete this._mBpGroups[sType]; }.bind(this));   // try again next time
+            return pList;
+        },
+
+        // Checks a typed value: Promise<maintained code>, rejected when it is not in the list.
+        // Without a reference data table there is nothing to check against.
+        _checkBpGroup: function (sValue, sType) {
+            if (!sValue) { return Promise.resolve(""); }
+            return this._loadBpGroups(sType).then(function (aItems) {
+                if (!aItems) { return sValue.toUpperCase(); }
+                var oHit = aItems.filter(function (o) { return o.code.toLowerCase() === sValue.toLowerCase(); })[0];
+                if (oHit) { return oHit.code; }
+                throw new Error("\"" + sValue + "\" is not maintained as a " + BP_GROUP_SOURCE[sType].label +
+                    " in the reference data. Use the search icon to pick a valid value.");
+            });
+        },
+
+        onBpAccountGroupLiveChange: function () {
+            this._setBpGroupState("");
+            this.onFieldChange();
+        },
+
+        onBpAccountGroupChange: function (oEvent) {
+            var oInput = oEvent.getSource();
+            var sValue = oInput.getValue().trim();
+            var sType  = this._selectedType();
+            var fnStillSame = function () {
+                return oInput.getValue().trim() === sValue && this._selectedType() === sType;
+            }.bind(this);
+            this._checkBpGroup(sValue, sType).then(function (sCode) {
+                if (!fnStillSame()) { return; }
+                if (oInput.getValue() !== sCode) { oInput.setValue(sCode); }
+                this._setBpGroupState("");
+            }.bind(this)).catch(function (oErr) {
+                if (fnStillSame()) { this._setBpGroupState(oErr.message); }
+            }.bind(this));
+        },
+
+        onBpAccountGroupHelp: function () {
+            var sType   = this._selectedType();
+            var oSource = BP_GROUP_SOURCE[sType];
+            this._loadBpGroups(sType).then(function (aItems) {
+                if (!aItems) {
+                    MessageBox.information("No reference data table with the " + oSource.label + " values was found.\n\n" +
+                        "Maintain an active Reference Data Table with the SAP table " + oSource.sapTable +
+                        " or the field technical name " + oSource.field + ".");
+                    return null;
+                }
+                if (!this._pBpGroupDialog) {
+                    this._pBpGroupDialog = Fragment.load({
+                        id: this.getView().getId(), name: "mdm.portal.view.Fragment.FieldvhDialog", controller: this
+                    }).then(function (oDialog) {
+                        var oHelpModel = new JSONModel({});
+                        oHelpModel.setSizeLimit(10000);
+                        oDialog.setModel(oHelpModel, "fieldVH");
+                        this.getView().addDependent(oDialog);
+                        return oDialog;
+                    }.bind(this));
+                }
+                return this._pBpGroupDialog.then(function (oDialog) {
+                    oDialog.getModel("fieldVH").setData({
+                        title: oSource.label, keyLabel: "Account Group", descLabel: "Description",
+                        showDesc: true, busy: false, items: aItems, allItems: aItems
+                    });
+                    this.byId("fieldVHSearch").setValue("");
+                    oDialog.open();
+                }.bind(this));
+            }.bind(this)).catch(function (oErr) {
+                MessageBox.error("Could not load the " + oSource.label + " values: " + ((oErr && oErr.message) || "Unknown error"));
+            });
+        },
+
+        onFieldVHSearch: function (oEvent) {
+            var sQuery = (oEvent.getParameter("newValue") || "").trim().toLowerCase();
+            var oHelpModel = this.byId("dlgFieldVH").getModel("fieldVH");
+            oHelpModel.setProperty("/items", oHelpModel.getProperty("/allItems").filter(function (o) {
+                return o.code.toLowerCase().indexOf(sQuery) > -1 || o.text.toLowerCase().indexOf(sQuery) > -1;
+            }));
+        },
+
+        onFieldVHSelect: function (oEvent) {
+            this.byId("inBpAccountGroup").setValue(oEvent.getSource().getBindingContext("fieldVH").getProperty("code"));
+            this._setBpGroupState("");
+            this.onFieldChange();
+            this.byId("dlgFieldVH").close();
+        },
+
+        onFieldVHCancel: function () { this.byId("dlgFieldVH").close(); },
 
         // ── Tab select ───────────────────────────────────────────────
         onTabSelect: function (oEvent) {
@@ -423,9 +589,10 @@ sap.ui.define([
         // ── Save ─────────────────────────────────────────────────────
         onSave: function () {
             var sTechName = this.byId("inTechnicalName").getValue().trim().toUpperCase();
+            var sBpGroup = this.byId("inBpAccountGroup").getValue().trim();
             var sDesc = this.byId("inDescription").getValue().trim();
             var sType = this.byId("typeGroup").getSelectedIndex() === 1 ? "VENDOR" : "CUSTOMER";
-            var sMode = this.byId("selNumberRange").getSelectedKey();
+            var sMode = this.byId("rbgNumberAssignment").getSelectedIndex() === 1 ? "EXTERNAL" : "INTERNAL";
 
             var bIsNew = this._oViewModel.getProperty("/isNew");
 
@@ -444,20 +611,26 @@ sap.ui.define([
                 if (bExists) {
                     throw new Error("Technical Name \"" + sTechName + "\" already exists.");
                 }
-                this._submitAccountGroup(bIsNew, sTechName, sType, sMode);
+                // an unchanged value stays valid even if its reference entry was deactivated
+                return (sType + "|" + sBpGroup) === this._sSavedBpGroup ? sBpGroup : this._checkBpGroup(sBpGroup, sType);
+            }.bind(this)).then(function (sBpCode) {
+                this._submitAccountGroup(bIsNew, sTechName, sBpCode, sType, sMode);
             }.bind(this)).catch(function (oErr) {
                 this._oViewModel.setProperty("/busy", false);
                 MessageBox.error("Save failed: " + ((oErr && oErr.message) || "Unknown error"));
             }.bind(this));
         },
 
-        _submitAccountGroup: function (bIsNew, sTechName, sType, sMode) {
+        _submitAccountGroup: function (bIsNew, sTechName, sBpGroup, sType, sMode) {
             var oCtx = this.getView().getBindingContext();
 
             if (oCtx) {
                 // account_group_id is generated by the server on create
                 if (oCtx.getProperty("technical_name") !== sTechName) {
                     oCtx.setProperty("technical_name", sTechName);
+                }
+                if ((oCtx.getProperty("bp_account_group") || "") !== sBpGroup) {
+                    oCtx.setProperty("bp_account_group", sBpGroup || null);
                 }
                 oCtx.setProperty("type", sType);
                 oCtx.setProperty("assignment_mode", sMode);
@@ -507,7 +680,10 @@ sap.ui.define([
                     } else if (oCtx) {
                         this._oViewModel.setProperty("/editMode", false);
                         oCtx.requestObject().then(function (oData) {
-                            if (oData) { this._refreshHeader(oData); }
+                            if (oData) {
+                                this._refreshHeader(oData);
+                                this._sSavedBpGroup = oData.type + "|" + (oData.bp_account_group || "");
+                            }
                         }.bind(this));
                     }
                 }.bind(this))
@@ -547,6 +723,7 @@ sap.ui.define([
                 var oListBinding = oModel.bindList("/AccountGroups", null, [], [], { $$updateGroupId: "accountGroupUpdate" });
                 var oNewCtx = oListBinding.create({
                     technical_name  : "",
+                    bp_account_group: oData.bp_account_group || null,
                     description     : oData.description + " (Copy)",
                     type            : oData.type,
                     number_range_id : oData.number_range_id,
@@ -567,7 +744,7 @@ sap.ui.define([
                 this._oViewModel.setProperty("/editMode", true);
                 this._oViewModel.setProperty("/isDirty", true);
                 this._setTypeRadio(oData.type);
-                this.byId("selNumberRange").setSelectedKey(oData.assignment_mode || "INTERNAL");
+                this._setNumberAssignmentRadio(oData.assignment_mode);
                 this._refreshHeader({ account_group_id: "", description: oData.description + " (Copy)", type: oData.type, active: false });
                 this.byId("detailTabs").setSelectedKey("general");
                 MessageToast.show("Copied — enter a new Technical Name and press Save.");

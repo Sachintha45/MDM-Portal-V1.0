@@ -36,6 +36,7 @@ sap.ui.define([
                 isNew      : false,
                 isDirty    : false,
                 selectedTab: "general",
+                editMode: false,      // read-only until Edit is pressed (new records start editable)
                 valueCount : "0",
                 stepCount  : "0"
             });
@@ -47,6 +48,8 @@ sap.ui.define([
 
         // ── Route matched ────────────────────────────────────────────
         _onRouteMatched: function (oEvent) {
+            this._oRouteArgs = oEvent.getParameter("arguments");   // Cancel re-opens the record read-only
+            this._oViewModel.setProperty("/editMode", false);
             var oArgs = oEvent.getParameter("arguments");
             var sRaw  = decodeURIComponent(oArgs.strategyId);
             var sId   = (sRaw === "NEW") ? sRaw : sRaw.toUpperCase();
@@ -95,12 +98,12 @@ sap.ui.define([
 
                         var oError = oEvt.getParameter("error");
                         if (oError) {
-                            MessageBox.error("Could not load release strategy: " + (oError.message || "Unknown error"));
+                            MessageBox.error("Could not load approval flow: " + (oError.message || "Unknown error"));
                             return;
                         }
                         var oCtx = this.getView().getBindingContext();
                         if (!oCtx) {
-                            MessageToast.show("Release strategy not found");
+                            MessageToast.show("Approval flow not found");
                             this.onNavBack();
                             return;
                         }
@@ -126,6 +129,7 @@ sap.ui.define([
         // ── Create new ───────────────────────────────────────────────
         _createNew: function () {
             this._oViewModel.setProperty("/isNew", true);
+            this._oViewModel.setProperty("/editMode", true);
             this._oViewModel.setProperty("/busy",  true);
 
             this.getView().unbindObject();
@@ -182,14 +186,14 @@ sap.ui.define([
 
             var sId    = oData.strategy_id || "";
             var sDesc  = oData.description || "";
-            var sTitle = sId ? (sId + (sDesc ? " — " + sDesc : "")) : "New Release Strategy";
+            var sTitle = sId ? (sId + (sDesc ? " — " + sDesc : "")) : "New Approval Flow";
             var bActive = oData.active !== false;
 
             var oTitle = this.byId("pageTitle");
             if (oTitle) { oTitle.setText(sTitle); }
 
             var oBreadcrumb = this.byId("pageBreadcrumb");
-            if (oBreadcrumb) { oBreadcrumb.setCurrentLocationText(sId || "New Release Strategy"); }
+            if (oBreadcrumb) { oBreadcrumb.setCurrentLocationText(sId || "New Approval Flow"); }
 
             var oAttrStatus = this.byId("attrStatus");
             if (oAttrStatus) {
@@ -280,13 +284,14 @@ sap.ui.define([
 
         onAddCriteriaValue: function () {
             if (this._oViewModel.getProperty("/isNew")) {
-                MessageToast.show("Save the strategy first before adding criteria values.");
+                MessageToast.show("Save the approval flow first before adding condition values.");
                 return;
             }
             this._openValueDialog(null);
         },
 
         onCriteriaValueRowPress: function (oEvent) {
+            if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
             this._openValueDialog(oEvent.getSource().getBindingContext());
         },
 
@@ -324,12 +329,12 @@ sap.ui.define([
                 };
 
                 this._oValueDialog = new Dialog({
-                    title  : "Add Criteria Value",
+                    title  : "Add Condition Value",
                     content: new SimpleForm({
                         editable: true,
                         layout  : "ResponsiveGridLayout",
                         content : [
-                            new Label({ text: "Criteria", required: true }), oCriteriaSelect,
+                            new Label({ text: "Condition", required: true }), oCriteriaSelect,
                             new Label({ text: "Operator", required: true }), oOperatorSelect,
                             oValueLabel, oValueInput,
                             oToLabel, oToInput
@@ -345,7 +350,7 @@ sap.ui.define([
                             var sTo         = oToInput.getValue().trim();
                             var oCtxBeingEdited = this._oValueDialog._oEditingCtx;
 
-                            if (!sCriteriaId) { MessageBox.error("Criteria is required."); return; }
+                            if (!sCriteriaId) { MessageBox.error("Condition is required."); return; }
                             if (!sFrom || (sOperator === "BETWEEN" && !sTo)) {
                                 MessageBox.error(
                                     sOperator === "BETWEEN"
@@ -370,7 +375,7 @@ sap.ui.define([
                                 return o.characteristic_characteristic_id === sCriteriaId;
                             });
                             if (bDuplicate) {
-                                MessageBox.error("Criteria \"" + sCriteriaId + "\" is already used in this strategy.");
+                                MessageBox.error("Condition \"" + sCriteriaId + "\" is already used in this approval flow.");
                                 return;
                             }
 
@@ -440,7 +445,7 @@ sap.ui.define([
                     if (bEdit) {
                         var sOperator = oExistingCtx.getProperty("operator");
                         var bRange    = sOperator === "BETWEEN";
-                        this._oValueDialog.setTitle("Edit Criteria Value");
+                        this._oValueDialog.setTitle("Edit Condition Value");
                         this._oValueDialog.getBeginButton().setText("Save");
                         oCriteriaSelect.setSelectedKey(oExistingCtx.getProperty("characteristic_characteristic_id"));
                         oCriteriaSelect.setEnabled(false); // criteria itself isn't editable, only its condition
@@ -451,7 +456,7 @@ sap.ui.define([
                         oValueInput.setValue(oExistingCtx.getProperty("value_from"));
                         oToInput.setValue(oExistingCtx.getProperty("value_to") || "");
                     } else {
-                        this._oValueDialog.setTitle("Add Criteria Value");
+                        this._oValueDialog.setTitle("Add Condition Value");
                         this._oValueDialog.getBeginButton().setText("Add");
                         oCriteriaSelect.setSelectedKey("");
                         oCriteriaSelect.setEnabled(true);
@@ -495,11 +500,11 @@ sap.ui.define([
             var oModel = this.getOwnerComponent().getModel();
             oModel.submitBatch("releaseStrategyValuesUpdate")
                 .then(function () {
-                    MessageToast.show("Criteria value added.");
+                    MessageToast.show("Condition value added.");
                     this._loadValueCount();
                 }.bind(this))
                 .catch(function (e) {
-                    MessageBox.error("Could not add criteria value: " + (e.message || "Unknown error"));
+                    MessageBox.error("Could not add condition value: " + (e.message || "Unknown error"));
                 });
         },
 
@@ -511,10 +516,10 @@ sap.ui.define([
             var oModel = this.getOwnerComponent().getModel();
             oModel.submitBatch("releaseStrategyValuesUpdate")
                 .then(function () {
-                    MessageToast.show("Criteria value updated.");
+                    MessageToast.show("Condition value updated.");
                 }.bind(this))
                 .catch(function (e) {
-                    MessageBox.error("Could not update criteria value: " + (e.message || "Unknown error"));
+                    MessageBox.error("Could not update condition value: " + (e.message || "Unknown error"));
                 });
         },
 
@@ -527,12 +532,12 @@ sap.ui.define([
             var oRowCtx = oEvent.getSource().getBindingContext();
             var sLabel  = oRowCtx.getProperty("characteristic_characteristic_id");
 
-            MessageBox.confirm("Remove criteria \"" + sLabel + "\" from this strategy?", {
+            MessageBox.confirm("Remove condition \"" + sLabel + "\" from this approval flow?", {
                 onClose: function (sAction) {
                     if (sAction !== MessageBox.Action.OK) { return; }
                     oRowCtx.delete("$auto")
                         .then(function () {
-                            MessageToast.show("Criteria value removed.");
+                            MessageToast.show("Condition value removed.");
                             this._loadValueCount();
                         }.bind(this))
                         .catch(function (e) {
@@ -666,7 +671,7 @@ sap.ui.define([
             var aStages = this._computeApprovalStages();
             if (!aStages.length) {
                 oContainer.addItem(new Text({
-                    text: "Add release codes above to see the resulting approval flow."
+                    text: "Add approval levels above to see the resulting approval flow."
                 }));
                 return;
             }
@@ -763,13 +768,14 @@ sap.ui.define([
 
         onAddStep: function () {
             if (this._oViewModel.getProperty("/isNew")) {
-                MessageToast.show("Save the strategy first before adding release codes.");
+                MessageToast.show("Save the approval flow first before adding approval levels.");
                 return;
             }
             this._openStepDialog(null);
         },
 
         onStepRowPress: function (oEvent) {
+            if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
             this._openStepDialog(oEvent.getSource().getBindingContext());
         },
 
@@ -795,12 +801,12 @@ sap.ui.define([
                 };
 
                 this._oStepDialog = new Dialog({
-                    title  : "Add Release Code",
+                    title  : "Add Approval Level",
                     content: new SimpleForm({
                         editable: true,
                         layout  : "ResponsiveGridLayout",
                         content : [
-                            new Label({ text: "Release Code", required: true }), oCodeSelect,
+                            new Label({ text: "Approval Level", required: true }), oCodeSelect,
                             new Label({ text: "Sequence", required: true }), oSeqInput,
                             new Label({ text: "Flow" }), oFlowSelect,
                             new Label({ text: "Mandatory" }), oMandatorySwitch
@@ -816,7 +822,7 @@ sap.ui.define([
                             var bMandatory = oMandatorySwitch.getState();
                             var oCtxBeingEdited = this._oStepDialog._oEditingCtx;
 
-                            if (!sCodeId) { MessageBox.error("Release Code is required."); return; }
+                            if (!sCodeId) { MessageBox.error("Approval Level is required."); return; }
                             if (!iSeq || iSeq < 1) { MessageBox.error("Sequence must be a positive number."); return; }
 
                             var iEditingSeq = oCtxBeingEdited ? oCtxBeingEdited.getProperty("step_number") : null;
@@ -872,14 +878,14 @@ sap.ui.define([
                     });
 
                     if (bEdit) {
-                        this._oStepDialog.setTitle("Edit Release Code");
+                        this._oStepDialog.setTitle("Edit Approval Level");
                         this._oStepDialog.getBeginButton().setText("Save");
                         oCodeSelect.setSelectedKey(oExistingCtx.getProperty("release_code_release_code_id"));
                         oSeqInput.setValue(String(oExistingCtx.getProperty("step_number")));
                         oFlowSelect.setSelectedKey(oExistingCtx.getProperty("parallel") ? "PAR" : "SEQ");
                         oMandatorySwitch.setState(!!oExistingCtx.getProperty("mandatory"));
                     } else {
-                        this._oStepDialog.setTitle("Add Release Code");
+                        this._oStepDialog.setTitle("Add Approval Level");
                         this._oStepDialog.getBeginButton().setText("Add");
                         oCodeSelect.setSelectedKey("");
                         var aExisting = this._getLoadedStepRows();
@@ -911,11 +917,11 @@ sap.ui.define([
             var oModel = this.getOwnerComponent().getModel();
             oModel.submitBatch("releaseStrategyStepsUpdate")
                 .then(function () {
-                    MessageToast.show("Release code added.");
+                    MessageToast.show("Approval level added.");
                     this._loadStepCount();
                 }.bind(this))
                 .catch(function (e) {
-                    MessageBox.error("Could not add release code: " + (e.message || "Unknown error"));
+                    MessageBox.error("Could not add approval level: " + (e.message || "Unknown error"));
                 });
         },
 
@@ -941,11 +947,11 @@ sap.ui.define([
             var oModel = this.getOwnerComponent().getModel();
             oModel.submitBatch("releaseStrategyStepsUpdate")
                 .then(function () {
-                    MessageToast.show("Release code updated.");
+                    MessageToast.show("Approval level updated.");
                     this._refreshStepRowFormatters();
                 }.bind(this))
                 .catch(function (e) {
-                    MessageBox.error("Could not update release code: " + (e.message || "Unknown error"));
+                    MessageBox.error("Could not update approval level: " + (e.message || "Unknown error"));
                 });
         },
 
@@ -953,12 +959,12 @@ sap.ui.define([
             var oRowCtx = oEvent.getSource().getBindingContext();
             var sLabel  = oRowCtx.getProperty("release_code_release_code_id");
 
-            MessageBox.confirm("Remove release code \"" + sLabel + "\" from this strategy?", {
+            MessageBox.confirm("Remove approval level \"" + sLabel + "\" from this approval flow?", {
                 onClose: function (sAction) {
                     if (sAction !== MessageBox.Action.OK) { return; }
                     oRowCtx.delete("$auto")
                         .then(function () {
-                            MessageToast.show("Release code removed.");
+                            MessageToast.show("Approval level removed.");
                             this._loadStepCount();
                         }.bind(this))
                         .catch(function (e) {
@@ -1000,7 +1006,7 @@ sap.ui.define([
                 if (bDuplicate) {
                     this._oViewModel.setProperty("/busy", false);
                     MessageBox.error(
-                        "Priority " + iPriority + " is already used by another strategy with Applies To \"" +
+                        "Priority " + iPriority + " is already used by another approval flow with Applies To \"" +
                         sAppliesTo + "\". Choose a different priority."
                     );
                     return;
@@ -1035,7 +1041,7 @@ sap.ui.define([
                 .then(function (bWasCreated) {
                     this._oViewModel.setProperty("/busy",    false);
                     this._oViewModel.setProperty("/isDirty", false);
-                    MessageToast.show("Release strategy saved successfully.");
+                    MessageToast.show("Approval flow saved successfully.");
 
                     if (bWasCreated) {
                         this._oCreateListBinding = null;
@@ -1043,6 +1049,7 @@ sap.ui.define([
 
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
+                        this._oViewModel.setProperty("/editMode", false);   // saved: back to read-only
                         oCtx.requestObject().then(function (oData) {
                             if (oData) { this._refreshHeader(oData); }
                         }.bind(this));
@@ -1056,11 +1063,14 @@ sap.ui.define([
                     // same instant) — surface the DB constraint clearly
                     // rather than a raw SQL error.
                     if (/unique|constraint|duplicate/i.test(sMsg)) {
-                        sMsg = "Priority " + iPriority + " is already used by another strategy with this Applies To.";
+                        sMsg = "Priority " + iPriority + " is already used by another approval flow with this Applies To.";
                     }
                     MessageBox.error("Save failed: " + sMsg);
                 }.bind(this));
         },
+
+        // ── Edit ─────────────────────────────────────────────────────
+        onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
 
         // ── Cancel ───────────────────────────────────────────────────
         onCancel: function () {
@@ -1072,7 +1082,8 @@ sap.ui.define([
                 try { oModel.resetChanges("releaseStrategyValuesUpdate"); } catch (e) { /* no pending */ }
                 try { oModel.resetChanges("releaseStrategyStepsUpdate"); } catch (e) { /* no pending */ }
                 this._oViewModel.setProperty("/isDirty", false);
-                this.onNavBack();
+                var oArgs = this._oRouteArgs;
+                this._onRouteMatched({ getParameter: function () { return oArgs; } });
             }.bind(this);
 
             if (this._oViewModel.getProperty("/isDirty")) {

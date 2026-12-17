@@ -7,7 +7,8 @@
           xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.ReleaseCriteria"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <f:DynamicPage id="releaseCriteriaPage" fitContent="true"
         toggleHeaderOnTitleClick="false" headerExpanded="true" preserveHeaderStateOnScroll="false"
@@ -17,11 +18,19 @@
             <f:DynamicPageTitle>
                 <f:heading>
                     <VBox>
-                        <Title text="Release Criteria" level="H2" wrapping="false"/>
+                        <HBox alignItems="Center">
+                            <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                    press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                            <Title text="Approval Conditions" level="H2" wrapping="false"/>
+                        </HBox>
                     </VBox>
                 </f:heading>
                 <f:snappedHeading>
-                    <Title text="Release Criteria" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Approval Conditions" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
@@ -29,7 +38,7 @@
                                 type="Transparent" press=".onExport">
                             <layoutData><OverflowToolbarLayoutData priority="Low" overflowText="Export"/></layoutData>
                         </Button>
-                        <Button id="addBtn" text="Add Criteria" icon="sap-icon://add"
+                        <Button id="addBtn" text="Add Approval Condition" icon="sap-icon://add"
                                 type="Emphasized" press=".onAdd">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
@@ -46,7 +55,7 @@
                             class="sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom">
                         <l:content>
                             <VBox>
-                                <Label text="Criteria ID / Description" labelFor="filterSearch" design="Bold"/>
+                                <Label text="Condition ID / Description" labelFor="filterSearch" design="Bold"/>
                                 <Input id="filterSearch" placeholder="Search…" showClearIcon="true"
                                        width="100%" liveChange=".onFilterLiveChange"/>
                             </VBox>
@@ -89,7 +98,7 @@
                             $orderby: 'characteristic_id asc'
                         }
                     }"
-                    noDataText="No release criteria found"
+                    noDataText="No approval conditions found"
                     mode="MultiSelect" fixedLayout="true" alternateRowColors="true"
                     sticky="ColumnHeaders,HeaderToolbar"
                     selectionChange=".onSelectionChange"
@@ -97,7 +106,7 @@
 
                     <headerToolbar>
                         <OverflowToolbar id="tableToolbar" style="Clear">
-                            <Title id="tableTitle" text="Release Criteria" level="H3"/>
+                            <Title id="tableTitle" text="Approval Conditions" level="H3"/>
                             <ToolbarSpacer/>
                             <Button id="bulkDeleteBtn" text="Delete" icon="sap-icon://delete"
                                     type="Negative" visible="false" press=".onBulkDelete">
@@ -109,7 +118,7 @@
 
                     <columns>
                         <Column id="colId"       width="8rem"  vAlign="Middle" importance="High">
-                            <Label text="Criteria ID" design="Bold"/></Column>
+                            <Label text="Condition ID" design="Bold"/></Column>
                         <Column id="colDesc"     vAlign="Middle" importance="High">
                             <Label text="Description" design="Bold"/></Column>
                         <Column id="colApplies"  width="10rem" vAlign="Middle" importance="High">

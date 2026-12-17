@@ -1,0 +1,220 @@
+sap.ui.define([
+    "sap/m/MessageBox",
+    "sap/ui/model/Sorter",
+    "mdm/portal/util/ValueTableIO"
+], function (MessageBox, Sorter, ValueTableIO) {
+    "use strict";
+
+    // Excel upload / download of the Maintain Fields list.
+    // Upload sheet: Technical Name | Label | Description | Display Type | Data Type | Max Length | Min Length | Backend table ID
+    // Description = the field's long text, Backend table ID = its SAP table (source_table); both optional,
+    // an empty cell keeps the saved value.
+    // Search helps are set on the field's screen. An older file that still has a "Search Help" (or
+    // "Search Help Description") column is accepted.
+    // The data download adds Field ID and Master Data Type in front (the upload only uses the
+    // Field ID for a technical name that is in several sections), so a downloaded file can be changed and uploaded again.
+    var HEAD = ["Technical Name", "Label", "Description", "Display Type", "Data Type", "Max Length", "Min Length", "Backend table ID"];
+    var WIDTHS = [22, 40, 50, 16, 14, 12, 12, 24];
+
+    var cell = function (r, i) { return i < 0 || r[i] === undefined || r[i] === null ? "" : String(r[i]).trim(); };
+
+    var FieldMasterIO = {
+
+        // ── Downloads ─────────────────────────────────────────────────
+        // Template: the upload columns, plus a sheet with the allowed type values.
+        downloadTemplate: function (oModel) {
+            return Promise.all([ValueTableIO.loadXlsx(), this._typeLists(oModel)]).then(function (a) {
+                var X = a[0], oLists = a[1];
+                var wb = X.utils.book_new();
+                var ws = X.utils.aoa_to_sheet([HEAD]);
+                ws["!cols"] = WIDTHS.map(function (w) { return { wch: w }; });
+                X.utils.book_append_sheet(wb, ws, "Fields");
+                X.utils.book_append_sheet(wb, FieldMasterIO._allowedSheet(X, oLists), "Allowed Values");
+                X.writeFile(wb, "Fields_Upload_Template.xlsx");
+            });
+        },
+
+        // Data: the given fields (all when aIds is empty) in the upload layout
+        downloadData: function (oModel, aIds) {
+            // read in pages: the server returns at most 1000 rows per request
+            var get = function (sPath, aSel, aSort) {
+                var PAGE = 1000, aAll = [];
+                var oList = oModel.bindList(sPath, null, aSort || [], [], { $select: aSel.join(","), $$groupId: "$direct" });
+                var next = function (iFrom) {
+                    return oList.requestContexts(iFrom, PAGE).then(function (a) {
+                        aAll = aAll.concat(a.map(function (c) { return c.getObject(); }));
+                        return a.length < PAGE ? aAll : next(iFrom + PAGE);
+                    });
+                };
+                return next(0);
+            };
+            return Promise.all([
+                ValueTableIO.loadXlsx(),
+                get("/FieldMasters", ["field_id", "technical_name", "description", "display_type", "data_type",
+                    "length", "min_length", "master_data_type_master_data_type_id", "long_description", "source_table"], [new Sorter("field_id")]),
+                get("/MasterDataTypes", ["master_data_type_id", "description"]),
+                this._typeLists(oModel)
+            ]).then(function (a) {
+                var X = a[0], aFields = a[1], mMdt = {};
+                a[2].forEach(function (m) { mMdt[m.master_data_type_id] = m.description; });
+                if (aIds && aIds.length) { aFields = aFields.filter(function (f) { return aIds.indexOf(f.field_id) >= 0; }); }
+                aFields.sort(function (x, y) { return String(x.field_id).localeCompare(String(y.field_id)); });
+                var aoa = [["Field ID", "Master Data Type"].concat(HEAD)].concat(aFields.map(function (f) {
+                    // a Search Help field is an Input field with "Search Help" ticked (as on the screen)
+                    var bSh = f.display_type === "SEARCH_HELP";
+                    return [f.field_id, mMdt[f.master_data_type_master_data_type_id] || f.master_data_type_master_data_type_id || "",
+                        f.technical_name || "", f.description || "", f.long_description || "", bSh ? "INPUT" : (f.display_type || ""), f.data_type || "",
+                        f.length === null || f.length === undefined ? "" : f.length,
+                        f.min_length === null || f.min_length === undefined ? "" : f.min_length,
+                        f.source_table || ""];
+                }));
+                var wb = X.utils.book_new();
+                var ws = X.utils.aoa_to_sheet(aoa);
+                ws["!cols"] = [10, 18].concat(WIDTHS).map(function (w) { return { wch: w }; });
+                X.utils.book_append_sheet(wb, ws, "Fields");
+                X.utils.book_append_sheet(wb, FieldMasterIO._allowedSheet(X, a[3]), "Allowed Values");
+                var d = new Date(), p2 = function (n) { return (n < 10 ? "0" : "") + n; };
+                X.writeFile(wb, "Fields_Download_" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + ".xlsx");
+            });
+        },
+
+        // display / data types maintained in the system: [{code, name}]
+        _typeLists: function (oModel) {
+            var list = function (sPath, sCode, sName) {
+                return oModel.bindList(sPath, null, [], [], { $select: sCode + "," + sName }).requestContexts(0, Infinity)
+                    .then(function (a) { return a.map(function (c) { return { code: c.getProperty(sCode), name: c.getProperty(sName) || "" }; }); })
+                    .catch(function () { return []; });
+            };
+            return Promise.all([
+                list("/MetaDisplayTypes", "display_type_id", "display_type_name"),
+                list("/MetaDataTypes", "code", "description")
+            ]).then(function (a) { return { display: a[0], data: a[1] }; });
+        },
+
+        _allowedSheet: function (X, oLists) {
+            var aoa = [["Display Type", "Name", "", "Data Type", "Name"]];
+            for (var i = 0; i < Math.max(oLists.display.length, oLists.data.length); i++) {
+                var d = oLists.display[i] || {}, t = oLists.data[i] || {};
+                aoa.push([d.code || "", d.name || "", "", t.code || "", t.name || ""]);
+            }
+            aoa.push([]);
+            aoa.push(["Either the code or the name can be used in the upload file."]);
+            aoa.push(["Description and Backend table ID (the SAP table of the field, e.g. BUT000) are optional; in a Delta Upload an empty cell keeps the saved value, in a Full Upload it clears it."]);
+            aoa.push(["Search helps are not part of this file: they are set on the field's screen and an upload keeps them."]);
+            var ws = X.utils.aoa_to_sheet(aoa);
+            ws["!cols"] = [{ wch: 16 }, { wch: 18 }, { wch: 3 }, { wch: 12 }, { wch: 22 }];
+            return ws;
+        },
+
+        // ── Upload ────────────────────────────────────────────────────
+        pickFile: function (fnFile, bFull) { ValueTableIO.pickFile(fnFile, bFull); },
+
+        // Reads the sheet that has a "Technical Name" column. Returns [{technical_name, description,
+        // display_type, data_type, length, min_length, long_description, source_table, _sheetRow}].
+        parseFile: function (oFile) {
+            return ValueTableIO.loadXlsx().then(function (X) {
+                return new Promise(function (resolve, reject) {
+                    var oReader = new FileReader();
+                    oReader.onerror = function () { reject(new Error("The file could not be read.")); };
+                    oReader.onload = function (e) {
+                        try {
+                            var wb = X.read(e.target.result, { type: "array" });
+                            var aoa = null;
+                            for (var k = 0; k < wb.SheetNames.length && !aoa; k++) {
+                                var a = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[k]], { header: 1, raw: false, defval: "", blankrows: true });
+                                if (a.length && a[0].some(function (h) { return /technical/i.test(String(h)); })) { aoa = a; }
+                            }
+                            if (!aoa) { throw new Error("No sheet with a \"Technical Name\" column found. Use the template (Download Fields > Template)."); }
+                            resolve(FieldMasterIO._rows(aoa));
+                        } catch (ex) { reject(ex); }
+                    };
+                    oReader.readAsArrayBuffer(oFile);
+                });
+            });
+        },
+
+        _rows: function (aoa) {
+            var col = { id: -1, tech: -1, desc: -1, long: -1, table: -1, disp: -1, type: -1, max: -1, min: -1, sh: -1, shd: -1 };
+            aoa[0].forEach(function (h, i) {
+                var s = String(h || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+                if (s === "fieldid") { col.id = i; }
+                else if (/^(technicalname|techname|fieldname)$/.test(s)) { col.tech = i; }
+                else if (/^(label|labeldescription|fieldlabel|text)$/.test(s)) { col.desc = i; }
+                else if (/^(description|decription|fielddescription)$/.test(s)) { col.long = i; }
+                else if (/^(backendtable|backendtableid)$/.test(s)) { col.table = i; }
+                else if (/^displaytype$/.test(s)) { col.disp = i; }
+                else if (/^datatype$/.test(s)) { col.type = i; }
+                else if (/^(maxlength|maxlen|length)$/.test(s)) { col.max = i; }
+                else if (/^(minlength|minlen)$/.test(s)) { col.min = i; }
+                else if (/^(searchhelp|searchhelpid)$/.test(s)) { col.sh = i; }
+                else if (/^(searchhelpdescription|searchhelpdesc|searchhelptext|searchhelpname)$/.test(s)) { col.shd = i; }
+            });
+            // an older file may name the label column "Description"
+            if (col.desc < 0 && col.long >= 0) { col.desc = col.long; col.long = -1; }
+            var aMissing = [];
+            if (col.tech < 0) { aMissing.push("Technical Name"); }
+            if (col.desc < 0) { aMissing.push("Label"); }
+            if (col.disp < 0) { aMissing.push("Display Type"); }
+            if (col.type < 0) { aMissing.push("Data Type"); }
+            if (col.max < 0) { aMissing.push("Max Length"); }
+            if (aMissing.length) {
+                throw new Error("Column(s) missing in the file: " + aMissing.join(", ") + ". Use the template (Download Fields > Template).");
+            }
+            var aOut = [];
+            aoa.slice(1).forEach(function (r, idx) {
+                var o = {
+                    field_id: cell(r, col.id), technical_name: cell(r, col.tech), description: cell(r, col.desc),
+                    display_type: cell(r, col.disp), data_type: cell(r, col.type),
+                    // null = no such column in the file: a Full Upload leaves the saved value alone
+                    length: cell(r, col.max), min_length: col.min < 0 ? null : cell(r, col.min),
+                    long_description: col.long < 0 ? null : cell(r, col.long), source_table: col.table < 0 ? null : cell(r, col.table),
+                    // null = no Search Help column in the file (an older template): search helps stay as they are
+                    search_help: col.sh < 0 ? null : cell(r, col.sh),
+                    search_help_desc: col.shd < 0 ? null : cell(r, col.shd), _sheetRow: idx + 2
+                };
+                if (!o.technical_name && !o.description && !o.display_type && !o.data_type && !o.length && !o.min_length &&
+                    !o.search_help && !o.search_help_desc && !o.long_description && !o.source_table) { return; }   // blank line
+                aOut.push(o);
+            });
+            if (!aOut.length) { throw new Error("The file contains no field rows."); }
+            return aOut;
+        },
+
+        confirmUpload: function (aRows, sMdtText, fnGo) {
+            ValueTableIO.confirmRows("Upload Fields", aRows.length + " field row(s) found in the file. New fields are created for " + sMdtText + ".", fnGo,
+                "The fields of " + sMdtText + " that are not in the file are deleted. Empty Min Length, Description and Backend table ID cells clear the value. " +
+                "A field that a BP role or a search help uses is kept.");
+        },
+
+        upload: function (oModel, aRows, sMdt, bFull) {
+            var oOp = oModel.bindContext("/UploadFieldMasters(...)");
+            oOp.setParameter("master_data_type", sMdt);
+            oOp.setParameter("mode", bFull ? "FULL" : "DELTA");
+            oOp.setParameter("rows", aRows.map(function (r) {
+                return { field_id: r.field_id, technical_name: r.technical_name, description: r.description, display_type: r.display_type,
+                         data_type: r.data_type, length: r.length, min_length: r.min_length, search_help: r.search_help,
+                         search_help_desc: r.search_help_desc,
+                         long_description: r.long_description, source_table: r.source_table };
+            }));
+            return oOp.execute("$direct").then(function () {
+                var oRes = oOp.getBoundContext().getObject();
+                var aMap = aRows.map(function (r) { return r._sheetRow; });
+                (oRes.errors || []).forEach(function (e) { e.sheetRow = aMap[e.row - 1] || e.row; });
+                return oRes;
+            });
+        },
+
+        showResult: function (oRes) {
+            if (oRes.success) { ValueTableIO.showSuccess(oRes, "Upload Fields"); return; }
+            var a = (oRes.errors || []).slice(0, 25).map(function (e) { return "Row " + e.sheetRow + ": " + e.message; });
+            var iMore = (oRes.errors || []).length - a.length;
+            MessageBox.error(oRes.message, {
+                title: "Upload rejected",
+                details: a.join("<br>") + (iMore > 0 ? "<br>… and " + iMore + " more" : ""),
+                styleClass: "sapUiSizeCompact"
+            });
+        }
+    };
+
+    return FieldMasterIO;
+});

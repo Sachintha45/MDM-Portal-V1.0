@@ -50,8 +50,26 @@
                         <Button id="addGroupBtn" text="Create" icon="sap-icon://add" type="Emphasized" press=".onAdd">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
-                        <Button id="exportBtn" text="Download Section" icon="sap-icon://download"
-                                tooltip="Download the sections" press=".onExport">
+                        <MenuButton id="exportBtn" text="Download Section" icon="sap-icon://download"
+                                    tooltip="Download the field assignment data, or the empty upload template">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Download Data" icon="sap-icon://excel-attachment"
+                                              tooltip="The checked sections (all sections that match the filters if none is checked), one row per section"
+                                              press=".onDownloadData"/>
+                                    <MenuItem text="Download Data with Field Assignments" icon="sap-icon://excel-attachment"
+                                              tooltip="The checked sections (all sections that match the filters if none is checked) with their fields, one row per field, in the upload layout"
+                                              press=".onDownloadAssignments"/>
+                                    <MenuItem text="Download Template (Field Assignment)" icon="sap-icon://document"
+                                              tooltip="Empty upload file: Master Data Type, Parent Section, Sub Section (optional), Field Name — with a list of the sections"
+                                              press=".onDownloadTemplate"/>
+                                </Menu>
+                            </menu>
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </MenuButton>
+                        <Button id="uploadAssignBtn" class="mdmUploadBtn" text="Upload Field Assignment" icon="sap-icon://upload"
+                                tooltip="Put fields into sections from an Excel file (Master Data Type, Parent Section, Sub Section (optional), Field Name)"
+                                press=".onUploadPress">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
                     </OverflowToolbar>
@@ -164,9 +182,6 @@
                         <Column id="colGroupId"    width="14rem" vAlign="Middle" importance="High">
                             <Label text="Section ID" design="Bold"/>
                         </Column>
-                        <Column id="colTechnicalName" width="12rem" vAlign="Middle" importance="High">
-                            <Label text="Technical Name" design="Bold"/>
-                        </Column>
                         <Column id="colDescription" width="auto" vAlign="Middle" importance="High">
                             <Label text="{i18n>col.description}" design="Bold"/>
                         </Column>
@@ -199,8 +214,6 @@
                                                press=".onToggle"/>
                                     <Link text="{tree>id}" press=".onGroupLinkPress" wrapping="false"/>
                                 </HBox>
-
-                                <Text text="{tree>tech}" wrapping="false"/>
 
                                 <Text text="{tree>desc}" wrapping="false" maxLines="1"/>
 

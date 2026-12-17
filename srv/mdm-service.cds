@@ -79,9 +79,12 @@ service MDMPortalService {
     // ── Value Tables and Search Helps ───────────────────────────────────────
     @cds.redirection.target
     entity ValueTables       as projection on portal.ValueTable;
+    // No server-side row cap (CAP's default is 1000 per request): value-help
+    // popups, typed-value checks and value-table downloads need every entry.
+    @cds.query.limit: { max: 0, default: 0 }
     entity ValueTableEntries as projection on portal.ValueTableEntry;
     @cds.redirection.target
-    entity SearchHelps       as projection on portal.SearchHelp;
+    entity SearchHelps      as projection on portal.SearchHelp;
     entity SearchHelpFields  as projection on portal.SearchHelpField;
 
     // List pages: one row per value table / search help with its counters.
@@ -100,6 +103,7 @@ service MDMPortalService {
         h.description, h.max_results, h.is_active,
         h.value_table.value_table_id as value_table_id : String,
         h.value_table.description    as value_table_description : String,
+        h.value_table.backend_table  as backend_table : String,
         (select count(*) from portal.FieldMaster as f where f.search_help.search_help_id = h.search_help_id) as field_count : Integer
     };
 
@@ -117,7 +121,8 @@ service MDMPortalService {
     ) returns { ID: UUID; };
 
     // Excel upload of value table headers: ID, Description, Backend table, Field1-5 (technical names), Source.
-    // A new ID creates a value table (active), an existing ID updates it. Last load time is set to the upload time.
+    // A new ID creates a value table (active), an existing ID updates it (empty cells keep the saved value).
+    // Without an ID the table is found by Backend table + Description. Last load time is set to the upload time.
     // Every row is checked first; if one is wrong nothing is saved and the row-level errors are returned.
     action UploadValueTableHeaders(
         rows : array of {
@@ -165,8 +170,15 @@ service MDMPortalService {
             text          : String(300);
             is_active     : Boolean;
         },
-        // Full refresh: keys ("backend|description", lower case) of tables whose existing entries are deleted first
-        refreshTables : array of String(200)
+        // All value tables of the file (a large file is sent in parts): a table that is the only one of its
+        // backend table in the portal and in the file is updated even when its description is a new one
+        fileTables : array of {
+            backend_table : String(100);
+            description   : String(100);
+        },
+        // FULL: an empty Text cell clears the saved text. The values and tables that are not in the
+        // file are deleted afterwards by RemoveReferenceDataNotInFile.
+        mode : String(10)
     ) returns {
         success         : Boolean;
         message         : String;
@@ -175,16 +187,40 @@ service MDMPortalService {
         tablesSkipped   : Integer;
         entriesCreated  : Integer;
         entriesUpdated  : Integer;
+        entriesUnchanged : Integer;
+        // first row of every value table that was created or changed (1 = first row sent)
+        changedRows     : array of Integer;
         errors          : array of { row : Integer; message : String; };
     };
 
+    // Full upload of reference data, last step (after every part of the file was saved without
+    // errors): rows = the keys of the whole file. Reference data tables that are not in the file
+    // are deleted with their values (kept when a search help uses them); the values of the tables
+    // in the file that are not in the file are deleted.
+    action RemoveReferenceDataNotInFile(
+        rows : array of {
+            backend_table : String(100);
+            description   : String(100);
+            field1        : String(100);
+            field2        : String(100);
+            field3        : String(100);
+            field4        : String(100);
+            field5        : String(100);
+        }
+    ) returns {
+        success        : Boolean;
+        message        : String;
+        tablesDeleted  : Integer;
+        entriesDeleted : Integer;
+        kept           : array of String;
+    };
+
     // Excel / file upload of values. Rows carry `value_table` (the ID) plus Field1..4, Text, Active.
-    //   UPDATE : a row with an existing key updates that entry, a new key creates one
-    //   FULL   : like UPDATE, and entries of the touched tables that are not in the file are deactivated
+    // A row with an existing key updates that entry, a new key creates one. Delta: entries that are not
+    // in the file stay as they are. Full: they are deleted.
     // Every row is checked first; if any row breaks the key or length rules nothing is saved and the
     // row-level errors are returned.
     action UploadValueTableEntries(
-        mode : String(10),
         field_names : array of String(30),
         rows : array of {
             value_table : String(30);
@@ -195,18 +231,23 @@ service MDMPortalService {
             field5      : String(100);
             text        : String(300);
             is_active   : Boolean;
-        }
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
     ) returns {
         success  : Boolean;
         message  : String;
         created  : Integer;
         updated  : Integer;
-        deactivated : Integer;
+        unchanged : Integer;
+        deleted  : Integer;
         errors   : array of { row: Integer; message: String; };
     };
 
     // Saves a search help with its four field rows in one transaction.
-    // An empty search_help_id creates a new one (SH001...). Every rule of the design (at least one export,
+    // An empty search_help_id creates a new one (SH0001...). Every rule of the design (at least one export,
     // reference field for import / export, description for used fields) is checked together.
     action SaveSearchHelp(
         search_help_id : String(30),
@@ -223,9 +264,12 @@ service MDMPortalService {
         }
     ) returns { search_help_id: String; };
 
-    // One file holds the search help and its fields together: Value table (backend table), Description,
-    // Field, Technical name, Field description, Import, Export, Ref screen field, Active.
-    // Rows are grouped by Value table + Description; the group becomes (or updates) a search help.
+    // One file holds the search help and its fields together: Reference Data Table, Search Help Description,
+    // Field Technical name, Import, Export (optional, from older files: Field, Field description, Active).
+    // Rows are grouped by Value table + Description; the group becomes (or updates) a search help. The only
+    // search help of a value table is updated even when its description is a new one, and keeps its ID.
+    // Delta: search helps and fields that are not in the file stay as they are. Full: search helps that are
+    // not in the file are deleted (kept when a screen field uses them).
     // A group with any error is skipped as a whole; the other groups are saved.
     action UploadSearchHelps(
         rows : array of {
@@ -239,15 +283,270 @@ service MDMPortalService {
             ref_field         : String(100);
             is_active         : Boolean;
         },
-        // Full: search helps of the touched reference data tables that are not in the file are deleted
-        fullRefresh : Boolean
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
     ) returns {
         success        : Boolean;
         message        : String;
         helpsCreated   : Integer;
         helpsUpdated   : Integer;
+        helpsUnchanged : Integer;
         helpsSkipped   : Integer;
+        deleted       : Integer;              // FULL: records deleted because they are not in the file
+        kept          : array of String;      // FULL: records not in the file that could not be deleted (why)
         errors         : array of { row : Integer; message : String; };
+    };
+
+    // Maintain Fields upload: one row per field. Fields are matched by Technical
+    // name — a new name creates a field (Field ID generated, BF…/MF… by the chosen
+    // Master Data Type), a known one is updated. Display / data type accept the
+    // code or the name. The file is checked first: with any error nothing is saved.
+    action UploadFieldMasters(
+        rows : array of {
+            // only needed when the technical name is used in several sections
+            field_id       : String(40);
+            technical_name : String(100);
+            description    : String(200);
+            display_type   : String(60);
+            data_type      : String(60);
+            length         : String(20);
+            min_length     : String(20);
+            // Search Help ID; null = column not in the file (search help left as it is),
+            // '' = keep the one the field has, an ID = Input field with that search help (Search Help ticked)
+            search_help    : String(60);
+            // Search Help Description: mapped to an existing search help by its description;
+            // null = column not in the file
+            search_help_desc : String(200);
+            // Description (long text) and Backend table ID (source table, e.g. BUT000);
+            // empty or null = the saved value is kept
+            long_description : String(500);
+            source_table     : String(100);
+        },
+        // used for the new fields of the file
+        master_data_type : String(40),
+        // DELTA (default): fields that are not in the file stay as they are.
+        // FULL: the fields of this Master Data Type that are not in the file are deleted
+        // (kept when a BP role or a search help uses them); with any error nothing is saved.
+        mode : String(10)
+    ) returns {
+        success     : Boolean;
+        message     : String;
+        created     : Integer;
+        updated     : Integer;
+        unchanged   : Integer;
+        deleted     : Integer;
+        kept        : array of String;
+        errors      : array of { row : Integer; message : String; };
+    };
+
+    // Assign Fields of a section. keep = true: a field that is already in another section
+    // stays there and this section gets a copy of it (same technical name, own Field ID,
+    // own value); false: the field moves here. With any error nothing is saved.
+    action AssignFieldsToSection(
+        group_id  : String(100),
+        field_ids : array of String(40),
+        keep      : Boolean
+    ) returns {
+        message : String;
+        created : array of { field_id : String; copy_of : String; };
+    };
+
+    // Sections upload: puts fields into sections. One row per field: Master Data
+    // Type, Parent Section (required), Sub Section (optional) — each by description
+    // or Section ID — and Field Name (the field's Technical Name). With any error
+    // nothing is saved.
+    action UploadSectionFields(
+        rows : array of {
+            master_data_type : String(100);
+            parent_section   : String(100);
+            sub_section      : String(100);
+            field            : String(100);
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
+    ) returns {
+        success   : Boolean;
+        message   : String;
+        updated   : Integer;
+        unchanged : Integer;
+        skipped   : Integer;
+        deleted       : Integer;              // FULL: records deleted because they are not in the file
+        kept          : array of String;      // FULL: records not in the file that could not be deleted (why)
+        errors    : array of { row : Integer; message : String; };
+    };
+
+    // Sections upload: creates / updates sections. One row per section, or one
+    // row per field of a section: Section ID (existing ID = update; empty or a
+    // key of your own = the section with the same Master Data Type, Parent Section
+    // and Label, else a new one, ID generated), Master Data Type, Label, Parent
+    // Section (Section ID, label, or a key from the file) and Field ID
+    // (optional: the field is put into that section). With any error nothing
+    // is saved.
+    action UploadSections(
+        rows : array of {
+            section_id       : String(100);
+            master_data_type : String(100);
+            label            : String(100);
+            parent_section   : String(100);
+            field            : String(100);
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
+    ) returns {
+        success   : Boolean;
+        message   : String;
+        created   : Integer;
+        updated   : Integer;
+        unchanged : Integer;
+        assigned  : Integer;
+        deleted       : Integer;              // FULL: records deleted because they are not in the file
+        kept          : array of String;      // FULL: records not in the file that could not be deleted (why)
+        errors    : array of { row : Integer; message : String; };
+    };
+
+    // BP Roles upload: BP roles, their fields and the fields' screen layout. One row
+    // per role field (the role columns repeated), or one row per role without a
+    // field: BP Role ID, SAP Role Name, Description, BP Type, BP number required,
+    // Sequence no (the role), Technical Field Name (or Field ID), Line Number, Line
+    // label, Position, Description field position (None / Beside),
+    // Required (the assignment). An existing role / assignment is updated (empty
+    // cells keep their value), an unknown one is created; a new assignment is
+    // Optional unless Required is Yes. field_sequence: the old Field Sequence
+    // Number column, used for a field without a Line Number. With any error
+    // nothing is saved.
+    action UploadRoleFields(
+        rows : array of {
+            role_id            : String(100);
+            sap_role_name      : String(100);
+            description        : String(100);
+            bp_type            : String(100);
+            bp_number_required : String(20);
+            role_sequence      : String(20);
+            field              : String(100);
+            field_sequence     : String(20);
+            line_number        : String(20);
+            line_label         : String(200);
+            line_position      : String(20);
+            desc_display       : String(20);
+            required           : String(20);
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
+    ) returns {
+        success       : Boolean;
+        message       : String;
+        rolesCreated  : Integer;
+        rolesUpdated  : Integer;
+        assigned      : Integer;
+        fieldsUpdated : Integer;
+        unchanged     : Integer;
+        deleted       : Integer;              // FULL: records deleted because they are not in the file
+        kept          : array of String;      // FULL: records not in the file that could not be deleted (why)
+        errors        : array of { row : Integer; message : String; };
+    };
+
+    // Field Assignment tab of a BP role, Save: the screen layout and field status
+    // of the changed fields of one role, checked together with the role's other
+    // fields (same rules as the upload). With any error nothing is saved.
+    // section_order: all section (group) ids of the role in their new order; left
+    // out or empty = the stored order is kept.
+    action SaveRoleFieldLayout(
+        role_id : String(10),
+        section_order : array of String(100),
+        rows    : array of {
+            field_id      : String(40);
+            field_status  : String(10);
+            line_number   : String(20);
+            line_position : String(20);
+            line_label    : String(200);
+            desc_display  : String(20);
+        }
+    ) returns {
+        success : Boolean;
+        message : String;
+        updated : Integer;
+        errors  : array of { row : Integer; field_id : String; message : String; };
+    };
+
+    // S/4HANA API field mappings (Screen Setup > API Mappings) — maintained by
+    // upload, and on the detail page through SaveAPIMapping.
+    @readonly entity APIFieldMappings as projection on portal.APIFieldMapping;
+
+    // The technical field names a mapping may use: every screen field and grid
+    // column of Maintain Fields by technical name / source field, with or
+    // without its source table in front (KNVV.WAERS). The upload and SaveAPIMapping
+    // accept only these names; the picker of the detail page offers the selectable ones.
+    function APIMappingFieldNames() returns array of {
+        field_name   : String;
+        field_ids    : String;   // the Field Master field(s) behind the name
+        description  : String;
+        selectable   : Boolean;  // own technical name of a field: offered in the picker
+    };
+
+    // Detail page save of one mapping: its field name (a name from
+    // APIMappingFieldNames, not used by another mapping; empty = not mapped
+    // yet).
+    action SaveAPIMapping(
+        mapping_id : String(10),
+        field_name : String(80)
+    ) returns { mapping_id : String; };
+
+    // The S/4HANA API field list with a suggested field name per API property:
+    // the saved mappings, else the portal's built-in suggestions, plus API
+    // properties nobody is mapped to yet. Source of the API Mappings download.
+    function APIFieldList() returns array of {
+        field_name   : String;
+        api_entity   : String;
+        segment      : String;
+        api_property : String;
+        suggested_name : String; // no field name: the usual SAP field name
+    };
+
+    // API Mappings upload. Key: API Name + API Segment + API Property, API
+    // Name is saved as uploaded; a row updates the saved mapping with its key or creates one.
+    // Rows without a Technical Field Name are saved with an empty field name
+    // (not mapped yet). A field name that is filled must be a field of Maintain
+    // Fields. Rows with an error are not saved and come back in errors, the others
+    // are saved. Delta: saved mappings that are not in the file stay as they are, and an
+    // empty cell keeps the saved value. Full: the file replaces the saved mappings (same
+    // mapping ID for the same key), only when the whole file is free of errors.
+    action UploadAPIMappings(
+        rows : array of {
+            api_entity   : String(100);
+            field_name   : String(100);
+            segment      : String(100);
+            api_property : String(100);
+        },
+        // DELTA (default): existing records are updated, new ones added, nothing is deleted.
+        // FULL: the same, and the records that are not in the file are deleted (kept when still in use);
+        // with any error in the file nothing is deleted.
+        mode : String(10)
+    ) returns {
+        success   : Boolean;
+        message   : String;
+        created   : Integer;
+        updated   : Integer;
+        unchanged : Integer;
+        skipped   : Integer;
+        deleted       : Integer;              // FULL: records deleted because they are not in the file
+        kept          : array of String;      // FULL: records not in the file that could not be deleted (why)
+        errors    : array of { row : Integer; message : String; };
+    };
+
+    // API Mappings "Clear All": deletes every saved API mapping (each delete is in
+    // the change history). Until mappings are uploaded again nothing can be sent to S/4HANA.
+    action ClearAPIMappings() returns {
+        success : Boolean;
+        message : String;
+        deleted : Integer;
     };
 
     entity ValidationRules as projection on portal.ValidationRule;
@@ -260,6 +559,7 @@ service MDMPortalService {
     entity BPCategoryFields as projection on portal.BPCategoryField;
     entity BPRoles as projection on portal.BPRole;
     entity BPRoleFields as projection on portal.BPRoleField;
+    entity BPRoleSections as projection on portal.BPRoleSection;
     entity BPRolePrereqFields as projection on portal.BPRolePrereqField;
     entity BPRoleDependencies as projection on portal.BPRoleDependency;
 
@@ -515,7 +815,10 @@ service MDMPortalService {
         cr_id: String,
         step_number: Integer,
         comment: String,
-        action: String // APPROVE | REJECT | SEND_BACK
+        action: String, // APPROVE | REJECT | SEND_BACK
+        // modifiedAt of the request as the approver saw it: the decision is
+        // refused when the requester has changed the request since then
+        seen_modified_at: String
     ) returns {
         success: Boolean;
         message: String;
@@ -714,3 +1017,9 @@ service ReportingService {
     entity CRApprovalHistoryReporting as projection on portal.CRApprovalDecision;
     entity AuditLogReporting as projection on portal.AuditLog;
 }
+// The section's technical name is no longer entered on screen: the server
+// fills it with the generated Section ID (FieldGroups before-CREATE in
+// mdm-service.js). The column was already nullable in the database.
+annotate MDMPortalService.FieldGroups with {
+    technical_name @mandatory: false;
+};

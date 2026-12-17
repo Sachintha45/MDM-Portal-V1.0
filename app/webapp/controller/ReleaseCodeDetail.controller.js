@@ -29,9 +29,12 @@ sap.ui.define([
                 isNew: false,
                 isDirty: false,
                 selectedTab: "general",
+                editMode: false,      // read-only until Edit is pressed (new records start editable)
                 userCount: "0",
                 scopeCount: "0",
-                usageCount: "0"
+                usageCount: "0",
+                // new (unsaved) level: users picked in Assign User, saved together with the level
+                pendingUsers: []
             });
             this.getView().setModel(this._oViewModel, "view");
             this.getView().setModel(new JSONModel({ items: [] }), "usage");
@@ -42,6 +45,8 @@ sap.ui.define([
 
         // ── Route matched ────────────────────────────────────────────
         _onRouteMatched: function (oEvent) {
+            this._oRouteArgs = oEvent.getParameter("arguments");   // Cancel re-opens the record read-only
+            this._oViewModel.setProperty("/editMode", false);
             var oArgs = oEvent.getParameter("arguments");
             var sRaw = decodeURIComponent(oArgs.codeId);
             var sId = (sRaw === "NEW") ? sRaw : sRaw.toUpperCase();
@@ -55,6 +60,7 @@ sap.ui.define([
             this._oViewModel.setProperty("/userCount", "0");
             this._oViewModel.setProperty("/scopeCount", "0");
             this._oViewModel.setProperty("/usageCount", "0");
+            this._oViewModel.setProperty("/pendingUsers", []);
             this.byId("detailTabs").setSelectedKey("general");
             this.getView().getModel("usage").setProperty("/items", []);
 
@@ -88,12 +94,12 @@ sap.ui.define([
 
                         var oError = oEvt.getParameter("error");
                         if (oError) {
-                            MessageBox.error("Could not load release code: " + (oError.message || "Unknown error"));
+                            MessageBox.error("Could not load approval level: " + (oError.message || "Unknown error"));
                             return;
                         }
                         var oCtx = this.getView().getBindingContext();
                         if (!oCtx) {
-                            MessageToast.show("Release code not found");
+                            MessageToast.show("Approval level not found");
                             this.onNavBack();
                             return;
                         }
@@ -129,6 +135,7 @@ sap.ui.define([
         // ── Create new ───────────────────────────────────────────────
         _createNew: function () {
             this._oViewModel.setProperty("/isNew", true);
+            this._oViewModel.setProperty("/editMode", true);
             this._oViewModel.setProperty("/busy", true);
 
             this.getView().unbindObject();
@@ -168,10 +175,14 @@ sap.ui.define([
 
             var sId = oData.release_code_id || "";
             var sDesc = oData.description || "";
-            var sTitle = sId ? (sId + (sDesc ? " \u2014 " + sDesc : "")) : "New Release Code";
+            var sTitle = sId ? (sId + (sDesc ? " \u2014 " + sDesc : "")) : "New Approval Level";
 
             var oTitle = this.byId("pageTitle");
             if (oTitle) { oTitle.setText(sTitle); }
+
+            // breadcrumb: Approval Setup / Approval Levels / <this level's ID>
+            var oBreadcrumb = this.byId("pageBreadcrumb");
+            if (oBreadcrumb) { oBreadcrumb.setCurrentLocationText(sId || "New Approval Level"); }
 
             var oStatus = this.byId("attrStatus");
             if (oStatus) {
@@ -237,6 +248,8 @@ sap.ui.define([
 
         // ── Assigned Users tab ───────────────────────────────────────
         _loadUserCount: function () {
+            // new level: the count is the pending list (kept up to date where it changes)
+            if (this._oViewModel.getProperty("/isNew")) { return; }
             var oTable = this.byId("usersTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");
@@ -271,16 +284,41 @@ sap.ui.define([
             return bActive !== false ? "Positive" : "Negative";
         },
 
+        // New level: the user goes into the pending list (saved with the level);
+        // existing level: assigned straight away, as before.
         onAddUser: function () {
-            if (this._oViewModel.getProperty("/isNew")) {
-                MessageToast.show("Save the release code first before assigning users.");
-                return;
-            }
             this._openUserDialog(null);
         },
 
-        onUserRowPress: function (oEvent) {
-            this._openUserDialog(oEvent.getSource().getBindingContext());
+        onDeletePendingUser: function (oEvent) {
+            var sUserId = oEvent.getSource().getBindingContext("view").getProperty("user_id");
+            var aPending = this._oViewModel.getProperty("/pendingUsers").filter(function (u) { return u.user_id !== sUserId; });
+            this._oViewModel.setProperty("/pendingUsers", aPending);
+            this._oViewModel.setProperty("/userCount", String(aPending.length));
+        },
+
+        // Save needs at least one ACTIVE assigned user: without one, a request that reaches this
+        // level has nobody who can approve it. Asks the user to assign one (button opens Assign User).
+        _askToAssignUser: function (sText) {
+            this._oViewModel.setProperty("/selectedTab", "users");
+            this.byId("detailTabs").setSelectedKey("users");
+            MessageBox.warning(sText, {
+                title: "Assign a User",
+                actions: ["Assign User", MessageBox.Action.CANCEL],
+                emphasizedAction: "Assign User",
+                onClose: function (sAction) {
+                    if (sAction === "Assign User") { this._openUserDialog(null); }
+                }.bind(this)
+            });
+        },
+
+        // resolves true when the (saved) level has at least one active assigned user
+        _hasActiveUser: function (sId) {
+            return this.getOwnerComponent().getModel().bindList("/ReleaseCodeUsers", null, null, [
+                new Filter("release_code_release_code_id", FilterOperator.EQ, sId),
+                new Filter("active", FilterOperator.EQ, true)
+            ], { $select: "user_id", $$groupId: "$direct" }).requestContexts(0, 1)
+                .then(function (aCtx) { return aCtx.length > 0; });
         },
 
         // oExistingCtx: null → "Add" mode (new user_id + type + active).
@@ -330,14 +368,24 @@ sap.ui.define([
                             }
 
                             if (!oCtxBeingEdited) {
-                                var bDuplicate = this._getLoadedUserRows().some(function (o) {
+                                var bNewLevel = this._oViewModel.getProperty("/isNew");
+                                var aExisting = bNewLevel ? this._oViewModel.getProperty("/pendingUsers") : this._getLoadedUserRows();
+                                var bDuplicate = aExisting.some(function (o) {
                                     return o.user_id === sUserId;
                                 });
                                 if (bDuplicate) {
-                                    MessageBox.error("User \"" + sUserId + "\" is already assigned to this release code.");
+                                    MessageBox.error("User \"" + sUserId + "\" is already assigned to this approval level.");
                                     return;
                                 }
-                                this._createUser(sUserId, sType, bActive);
+                                if (bNewLevel) {
+                                    // not saved yet: kept in the list, saved together with the level
+                                    var aPending = aExisting.concat([{ user_id: sUserId, assignment_type: sType, active: bActive }]);
+                                    this._oViewModel.setProperty("/pendingUsers", aPending);
+                                    this._oViewModel.setProperty("/userCount", String(aPending.length));
+                                    this._oViewModel.setProperty("/isDirty", true);
+                                } else {
+                                    this._createUser(sUserId, sType, bActive);
+                                }
                             } else {
                                 this._updateUser(oCtxBeingEdited, sType, bActive);
                             }
@@ -450,7 +498,7 @@ sap.ui.define([
             var oRowCtx = oEvent.getSource().getBindingContext();
             var sUserId = oRowCtx.getProperty("user_id");
 
-            MessageBox.confirm("Remove user \"" + sUserId + "\" from this release code?", {
+            MessageBox.confirm("Remove user \"" + sUserId + "\" from this approval level?", {
                 onClose: function (sAction) {
                     if (sAction !== MessageBox.Action.OK) { return; }
                     oRowCtx.delete("$auto")
@@ -501,7 +549,7 @@ sap.ui.define([
 
         onAddScope: function () {
             if (this._oViewModel.getProperty("/isNew")) {
-                MessageToast.show("Save the release code first before adding scope.");
+                MessageToast.show("Save the approval level first before adding scope.");
                 return;
             }
             this._openScopeDialog(null);
@@ -514,6 +562,7 @@ sap.ui.define([
         // changes either one, onSave (below) does a delete-old +
         // create-new under the hood as a single, seamless-looking edit.
         onScopeRowPress: function (oEvent) {
+            if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
             this._openScopeDialog(oEvent.getSource().getBindingContext());
         },
 
@@ -804,9 +853,9 @@ sap.ui.define([
             var sEscalateHrs = this.byId("inEscalateHours").getValue().trim();
             var bActive = this.byId("swActive").getState();
 
-            if (!sId) { MessageBox.error("Code ID is required."); return; }
+            if (!sId) { MessageBox.error("Level ID is required."); return; }
             if (!/^[A-Z0-9_]{1,10}$/.test(sId)) {
-                MessageBox.error("Code ID must be up to 10 characters — letters, numbers, and underscores only.");
+                MessageBox.error("Level ID must be up to 10 characters — letters, numbers, and underscores only.");
                 return;
             }
             if (!sDesc) { MessageBox.error("Description is required."); return; }
@@ -816,6 +865,27 @@ sap.ui.define([
             }
             if (sEscalateHrs && (isNaN(sEscalateHrs) || Number(sEscalateHrs) <= 0)) {
                 MessageBox.error("Escalation After (hours) must be a positive number.");
+                return;
+            }
+
+            // at least one ACTIVE assigned user, else ask for one before saving
+            var sNoUser = "Approval level \"" + sId + "\" has no active assigned user.\n\n" +
+                "Assign at least one user before saving — without one, a request that reaches " +
+                "this level cannot be approved by anyone.";
+            if (this._oViewModel.getProperty("/isNew")) {
+                var bAnyActive = this._oViewModel.getProperty("/pendingUsers").some(function (u) { return u.active !== false; });
+                if (!bAnyActive) { this._askToAssignUser(sNoUser); return; }
+            } else if (!this._bUserCheckDone) {
+                this._oViewModel.setProperty("/busy", true);
+                this._hasActiveUser(sId).then(function (bHas) {
+                    this._oViewModel.setProperty("/busy", false);
+                    if (!bHas) { this._askToAssignUser(sNoUser); return; }
+                    this._bUserCheckDone = true;      // checked: run the save itself
+                    try { this.onSave(); } finally { this._bUserCheckDone = false; }
+                }.bind(this)).catch(function (e) {
+                    this._oViewModel.setProperty("/busy", false);
+                    MessageBox.error("Could not check the assigned users: " + ((e && e.message) || "Unknown error"));
+                }.bind(this));
                 return;
             }
 
@@ -843,9 +913,13 @@ sap.ui.define([
                     return false;
                 })
                 .then(function (bWasCreated) {
+                    // new level created: now assign the users picked before saving
+                    return bWasCreated ? this._savePendingUsers(oCtx).then(function () { return true; }) : false;
+                }.bind(this))
+                .then(function (bWasCreated) {
                     this._oViewModel.setProperty("/busy", false);
                     this._oViewModel.setProperty("/isDirty", false);
-                    MessageToast.show("Release code saved successfully.");
+                    MessageToast.show("Approval level saved successfully.");
 
                     if (bWasCreated) {
                         this._oCreateListBinding = null;
@@ -853,6 +927,7 @@ sap.ui.define([
 
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
+                        this._oViewModel.setProperty("/editMode", false);   // saved: back to read-only
                         oCtx.requestObject().then(function (oData) {
                             if (oData) { this._refreshHeader(oData); }
                         }.bind(this));
@@ -862,11 +937,34 @@ sap.ui.define([
                     this._oViewModel.setProperty("/busy", false);
                     var sMsg = oErr && oErr.message ? oErr.message : "Unknown error";
                     if (/unique|constraint|primary key/i.test(sMsg)) {
-                        sMsg = "A release code with ID \"" + sId + "\" already exists. Choose a different ID.";
+                        sMsg = "A approval level with ID \"" + sId + "\" already exists. Choose a different ID.";
                     }
                     MessageBox.error("Save failed: " + sMsg);
                 }.bind(this));
         },
+
+        // Creates the users picked for a NEW level, under the level just created. Never rejects:
+        // a failure is reported (the level itself is already saved) and the save goes on.
+        _savePendingUsers: function (oLevelCtx) {
+            var aPending = this._oViewModel.getProperty("/pendingUsers") || [];
+            if (!aPending.length) { return Promise.resolve(); }
+            var oModel = this.getOwnerComponent().getModel();
+            var oUsers = oModel.bindList("users", oLevelCtx, null, null, { $$updateGroupId: "releaseCodeUsersUpdate" });
+            var aCreated = aPending.map(function (u) {
+                return oUsers.create({ user_id: u.user_id, assignment_type: u.assignment_type, active: u.active }).created();
+            });
+            oModel.submitBatch("releaseCodeUsersUpdate");
+            return Promise.all(aCreated).then(function () {
+                this._oViewModel.setProperty("/pendingUsers", []);
+            }.bind(this)).catch(function (e) {
+                try { oModel.resetChanges("releaseCodeUsersUpdate"); } catch (e2) { /* nothing pending */ }
+                MessageBox.error("The approval level was saved, but the users could not be assigned: " +
+                    ((e && e.message) || "Unknown error") + "\n\nOpen the level and assign them again.");
+            });
+        },
+
+        // ── Edit ─────────────────────────────────────────────────────
+        onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
 
         // ── Cancel ───────────────────────────────────────────────────
         onCancel: function () {
@@ -877,7 +975,8 @@ sap.ui.define([
                 try { this.getOwnerComponent().getModel().resetChanges("releaseCodeUsersUpdate"); } catch (e) { /* no pending */ }
                 try { this.getOwnerComponent().getModel().resetChanges("releaseCodeScopeUpdate"); } catch (e) { /* no pending */ }
                 this._oViewModel.setProperty("/isDirty", false);
-                this.onNavBack();
+                var oArgs = this._oRouteArgs;
+                this._onRouteMatched({ getParameter: function () { return oArgs; } });
             }.bind(this);
 
             if (this._oViewModel.getProperty("/isDirty")) {

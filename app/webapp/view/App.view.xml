@@ -58,6 +58,7 @@
                             <tnt:NavigationListItem text="Maintain Search Help"   icon="sap-icon://search"      key="searchHelps"/>
                             <tnt:NavigationListItem text="Maintain Fields" icon="sap-icon://form"        key="fieldMaster"/>
                             <tnt:NavigationListItem text="Maintain Section"       icon="sap-icon://group"       key="fieldGroups"/>
+                            <tnt:NavigationListItem text="API Mappings"           icon="sap-icon://connected"   key="apiMappings"/>
 
                         </tnt:NavigationListItem>
 
@@ -72,7 +73,7 @@
                         </tnt:NavigationListItem>
 
                         <tnt:NavigationListItem text="Approval Setup" icon="sap-icon://workflow-tasks" expanded="false">
-                            <tnt:NavigationListItem text="Approver Levels"     icon="sap-icon://unlocked"      key="releaseCodes"/>
+                            <tnt:NavigationListItem text="Approval Levels"     icon="sap-icon://unlocked"      key="releaseCodes"/>
                             <tnt:NavigationListItem text="Approval Conditions" icon="sap-icon://filter-fields" key="releaseCriteria"/>
                             <tnt:NavigationListItem text="Approval Flows"      icon="sap-icon://decision"      key="releaseStrategies"/>
                         </tnt:NavigationListItem>
@@ -84,6 +85,8 @@
 
                         <tnt:NavigationListItem text="BP Maintenance" icon="sap-icon://request" expanded="false">
                             <tnt:NavigationListItem text="Create BP"    icon="sap-icon://add-contact" key="createBP"/>
+                            <tnt:NavigationListItem text="Change BP"    icon="sap-icon://user-edit"   key="changeBP"/>
+                            <tnt:NavigationListItem text="Extend BP"    icon="sap-icon://add-employee" key="extendBP"/>
                             <tnt:NavigationListItem text="My Requests"  icon="sap-icon://document-text" key="myRequests"/>
                             <tnt:NavigationListItem text="My Approvals" icon="sap-icon://inbox"          key="myApprovals"/>
                         </tnt:NavigationListItem>

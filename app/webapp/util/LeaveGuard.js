@@ -86,7 +86,13 @@ sap.ui.define([
             oRouter.navTo = function (sRoute, oParams) {
                 var aArgs = arguments;
                 var sMsg = sRoute !== sCurRoute ? warning() : "";   // same page (e.g. saved → its own URL): no question
-                if (!sMsg) { return fnNavTo.apply(oRouter, aArgs); }
+                if (!sMsg) {
+                    // Let the hash change that follows pass as well: after saving a new record the page
+                    // goes to its own URL while /isNew is still true until the saved record is loaded,
+                    // so the hash check below would otherwise still ask "not saved yet".
+                    try { sAllowHash = oRouter.getURL(sRoute, oParams || {}); } catch (e) { sAllowHash = null; }
+                    return fnNavTo.apply(oRouter, aArgs);
+                }
                 ask(sMsg, function () {
                     try { sAllowHash = oRouter.getURL(sRoute, oParams || {}); } catch (e) { sAllowHash = null; }
                     fnNavTo.apply(oRouter, aArgs);

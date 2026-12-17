@@ -7,7 +7,8 @@ sap.ui.define([
     ,"mdm/portal/util/LeaveGuard"
     ,"mdm/portal/util/CascadeFilters"
     ,"mdm/portal/util/DropdownHeader"
-], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager, LeaveGuard, CascadeFilters, DropdownHeader) {
+    ,"mdm/portal/util/PanelToggle"
+], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager, LeaveGuard, CascadeFilters, DropdownHeader, PanelToggle) {
     "use strict";
 
     // Update groups used by each detail screen. A failed Save leaves the new
@@ -34,6 +35,7 @@ sap.ui.define([
             TruncationTooltip.install();
             ColumnResizing.install();
             DropdownHeader.install();   // fixed title row in two-column dropdowns
+            PanelToggle.install();      // a click on a section header expands / collapses it
             var oRouter = this.getRouter();
             var sPrev = null;
             oRouter.attachRouteMatched(function (oEvent) {

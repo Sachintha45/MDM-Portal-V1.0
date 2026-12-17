@@ -74,6 +74,23 @@ async function renameLegacyIds() {
         });
         have.add(id);
     }
+    // search help IDs: SH### -> SH#### (same four digits as the other IDs), with everything that points at them
+    const shRows = await db.run(SELECT.from(T.SH).columns('search_help_id'));
+    const shHave = new Set(shRows.map(r => r.search_help_id));
+    for (const { search_help_id: old } of shRows) {
+        const m = /^SH(\d{1,3})$/.exec(old);
+        if (!m) { continue; }
+        const id = 'SH' + String(parseInt(m[1], 10)).padStart(4, '0');
+        if (shHave.has(id)) { continue; }
+        await db.tx(async (tx) => {
+            await tx.run(UPDATE(T.SH).set({ search_help_id: id }).where({ search_help_id: old }));
+            await tx.run(UPDATE(T.SHF).set({ search_help_search_help_id: id }).where({ search_help_search_help_id: old }));
+            await tx.run(UPDATE(T.FM).set({ search_help_search_help_id: id }).where({ search_help_search_help_id: old }));
+            await tx.run(UPDATE(T.GC).set({ search_help_search_help_id: id }).where({ search_help_search_help_id: old }));
+            await tx.run(UPDATE('mdm.portal.AuditLog').set({ entity_key: id }).where({ entity_name: 'SearchHelp', entity_key: old }));
+        });
+        shHave.add(id);
+    }
 }
 
 module.exports = function registerValueTables(srv) {
@@ -81,7 +98,8 @@ module.exports = function registerValueTables(srv) {
 
     const first = (a) => (Array.isArray(a) ? a : [a]);
 
-    // ── ID generation: RD0001 / SH001 ────────────────────────────────────
+    // ── ID generation: RD0001 / SH0001 (highest number in the DB + 1) ─────
+    const RD_FORMAT = /^RD\d{4}$/;    // an ID given for a new reference data table
     async function nextId(tx, table, key, prefix, extra) {
         const rows = await tx.run(SELECT.from(table).columns(key));
         let max = 0;
@@ -90,7 +108,7 @@ module.exports = function registerValueTables(srv) {
             const m = re.exec(typeof r === 'string' ? r : r[key]);
             if (m) { max = Math.max(max, parseInt(m[1], 10)); }
         });
-        return prefix + String(max + 1).padStart(prefix === 'RD' ? 4 : 3, '0');
+        return prefix + String(max + 1).padStart(4, '0');
     }
 
     // ── value table header rules ───────────────────────────────────────
@@ -152,17 +170,18 @@ module.exports = function registerValueTables(srv) {
         if (err) { return req.reject(400, err); }
         if (o.value_table_id) {
             o.value_table_id = String(o.value_table_id).trim().toUpperCase();
-            if (!/^[A-Z0-9_]{1,30}$/.test(o.value_table_id)) { return req.reject(400, 'Value Table ID may contain letters, digits and underscore only (max 30).'); }
+            if (!RD_FORMAT.test(o.value_table_id)) { return req.reject(400, `Reference Data Table ID "${o.value_table_id}" must be RD followed by 4 digits, for example RD0001. Leave it empty to have it generated.`); }
             if (await loadVt(cds.tx(req), o.value_table_id)) { return req.reject(409, `Value Table ${o.value_table_id} already exists.`); }
         } else {
             o.value_table_id = await nextId(cds.tx(req), T.VT, 'value_table_id', 'RD');
         }
         if (!o.source) { o.source = 'Manual'; }
-        if (o.is_active === undefined) { o.is_active = true; }
+        o.is_active = true;    // reference data tables are always active
     });
 
     srv.before('UPDATE', 'ValueTables', async (req) => {
         const o = req.data;
+        if ('is_active' in o) { o.is_active = true; }   // reference data tables are always active
         const tx = cds.tx(req);
         const cur = await loadVt(tx, o.value_table_id);
         if (!cur) { return; }
@@ -305,7 +324,39 @@ module.exports = function registerValueTables(srv) {
         } catch (e) { /* the delete itself goes on */ }
     });
 
-    // ── Upload (file rows -> entries) ──────────────────────────────────
+    // ── Excel uploads ──────────────────────────────────────────────────
+    // Delta upload: a record that exists is updated with the filled cells (an empty cell keeps
+    // the saved value) and keeps its ID, a new one is added, and a record that is not in the
+    // file stays as it is.
+    // Full upload: the same, but the record is rewritten with the file (an empty cell clears
+    // the value), and the records that are not in the file are deleted - except those still
+    // in use, which are kept and reported. With any error in the file nothing is deleted.
+    const isFull = (req) => String(req.data.mode || '').toUpperCase() === 'FULL';
+    const same = (a, b) => (a === undefined || a === '' ? null : a) === (b === undefined || b === '' ? null : b);
+    // the values of o that differ from the saved record
+    const changesOf = (cur, o) => Object.keys(o).reduce((m, k) => { if (!same(cur[k], o[k])) { m[k] = o[k]; } return m; }, {});
+    // the filled cells of a value row as a change of the saved value
+    const entryChange = (cur, e, bFull) => {
+        const o = { };
+        FIELDS.forEach(f => { o[f] = e[f]; });
+        if (e.text || bFull) { o.text = e.text || null; }
+        if (e.is_active !== undefined) { o.is_active = e.is_active; }
+        const c = changesOf(cur, o);
+        if ('is_active' in c && (cur.is_active !== false && cur.is_active !== 0) === c.is_active) { delete c.is_active; }
+        return c;
+    };
+    const lower = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    // The saved table of a file row: same backend table + description. Is the description a
+    // new one, it is still the same table when the backend table has only this one table,
+    // both in the portal and in the file (iInFile), and no field has another name.
+    function findTable(all, backend, description, names, iInFile) {
+        const aBt = all.filter(v => lower(v.backend_table) === lower(backend));
+        const aHit = aBt.filter(v => lower(v.description) === lower(description));
+        if (aHit.length || !lower(backend) || aBt.length !== 1 || iInFile !== 1) { return aHit; }
+        const cur = techNames(aBt[0]);
+        return names.some((n, i) => n && cur[i] && n !== cur[i]) ? [] : aBt;
+    }
+
     // ── Upload of value table headers (ID, Description, Backend table, Field1-5, Source) ──
     srv.on('UploadValueTableHeaders', async (req) => {
         const rows = req.data.rows || [];
@@ -313,6 +364,7 @@ module.exports = function registerValueTables(srv) {
         const tx = cds.tx(req);
         const errors = []; const prepared = []; const seen = {};
         const err = (i, m) => errors.push({ row: i + 1, message: m });
+        const all = await tx.run(SELECT.from(T.VT));
         for (let i = 0; i < rows.length; i++) {
             const r = rows[i];
             const o = {
@@ -320,22 +372,30 @@ module.exports = function registerValueTables(srv) {
                 field1_tech_name: r.field1, field2_tech_name: r.field2, field3_tech_name: r.field3, field4_tech_name: r.field4, field5_tech_name: r.field5
             };
             normHeader(o);
-            const id = clean(r.value_table_id) ? String(r.value_table_id).trim().toUpperCase() : null;
+            let id = clean(r.value_table_id) ? String(r.value_table_id).trim().toUpperCase() : null;
+            if (!id) {
+                const hits = findTable(all, o.backend_table, o.description, techNames(o),
+                    rows.filter(x => lower(x.backend_table) === lower(o.backend_table)).length);
+                if (hits.length > 1) { err(i, `${o.backend_table || '-'} / ${o.description || '-'} matches several value tables (${hits.map(h => h.value_table_id).join(', ')}): enter the ID.`); continue; }
+                if (hits.length) { id = hits[0].value_table_id; }
+            }
             if (id && !/^[A-Z0-9_]{1,30}$/.test(id)) { err(i, `ID "${id}" may contain letters, digits and underscore only (max 30).`); continue; }
             if (id && seen[id] !== undefined) { err(i, `ID ${id} appears twice in the file (also row ${seen[id] + 1}).`); continue; }
             if (id) { seen[id] = i; }
+            const cur = id ? await loadVt(tx, id) : null;
+            if (cur) { Object.keys(o).forEach(k => { if (!o[k]) { o[k] = cur[k]; } }); }   // empty cell: keep
             const m = validateHeader(o);
             if (m) { err(i, m); continue; }
             let src = clean(r.source) ? String(r.source).trim().toUpperCase() : null;
             if (src && src !== 'SAP' && src !== 'MANUAL') { err(i, `Source "${r.source}" must be SAP or Manual.`); continue; }
             src = src ? (src === 'SAP' ? 'SAP' : 'Manual') : null;
-            const cur = id ? await loadVt(tx, id) : null;
+            if (id && !cur && !RD_FORMAT.test(id)) { err(i, `ID "${id}" of a new table must be RD followed by 4 digits, for example RD0001. Leave it empty to have it generated.`); continue; }
             if (cur) {
                 if (src && src !== cur.source) { err(i, `The source of ${id} is ${cur.source} and cannot be changed.`); continue; }
                 const mb = await removalBlock(tx, cur, techNames(o));
                 if (mb) { err(i, mb); continue; }
             }
-            prepared.push({ id, cur, o, src });
+            prepared.push({ id: cur ? cur.value_table_id : id, cur, o, src });
         }
         if (errors.length) {
             return { success: false, message: `${errors.length} row(s) rejected - nothing was saved.`, created: 0, updated: 0, errors: errors.slice(0, 200) };
@@ -363,7 +423,8 @@ module.exports = function registerValueTables(srv) {
         const tx = cds.tx(req);
         const errors = [];
         const err = (i, m) => errors.push({ row: i + 1, message: m });
-        const norm = (s) => String(s || '').trim().toLowerCase();
+        const norm = lower;
+        const bFull = isFull(req);
 
         // group rows by backend table + description
         const groups = []; const byKey = {};
@@ -375,9 +436,13 @@ module.exports = function registerValueTables(srv) {
             g.rows.push({ r, i });
         });
 
-        const refresh = new Set((req.data.refreshTables || []).map(norm));
+        // tables of the whole file per backend table (a large file comes in parts)
+        const mInFile = {};
+        (req.data.fileTables && req.data.fileTables.length ? req.data.fileTables : groups.map(g => ({ backend_table: g.backend, description: g.description })))
+            .forEach(t => { const k = norm(t.backend_table); (mInFile[k] = mInFile[k] || new Set()).add(norm(t.description)); });
         const existing = await tx.run(SELECT.from(T.VT));
-        let created = 0, updated = 0, skipped = 0, eNew = 0, eUpd = 0; const taken = [];
+        let created = 0, updated = 0, skipped = 0, eNew = 0, eUpd = 0, eSame = 0; const taken = [];
+        const aChanged = [];     // first row of every table that was created or changed
         const now = new Date().toISOString();
 
         for (const g of groups) {
@@ -403,6 +468,10 @@ module.exports = function registerValueTables(srv) {
                     else if (descs[k] !== v) { gerr(i, `Field${k + 1} description "${v}" differs from "${descs[k]}" used by the other rows of ${label}.`); }
                 });
             });
+            // the saved value table; fields that are not named in the file keep their name
+            const hits = findTable(existing, g.backend, g.description, names, (mInFile[norm(g.backend)] || new Set()).size);
+            const cur = hits.length === 1 ? hits[0] : null;
+            if (cur) { techNames(cur).forEach((n, k) => { if (!names[k]) { names[k] = n; } }); }
             const hdr = { description: g.description, backend_table: g.backend,
                           field1_tech_name: names[0], field2_tech_name: names[1], field3_tech_name: names[2], field4_tech_name: names[3], field5_tech_name: names[4] };
             normHeader(hdr);
@@ -411,10 +480,7 @@ module.exports = function registerValueTables(srv) {
             descs.forEach((d, k) => { if (d && !names[k]) { gerr(g.first, `Field${k + 1} has a description but no technical name.`); } });
             if (g.backend && g.backend.length > 60) { gerr(g.first, 'Backend table is longer than 60 characters.'); }
 
-            // match an existing value table by backend table + description
-            const hits = existing.filter(v => norm(v.backend_table) === norm(hdr.backend_table) && norm(v.description) === norm(hdr.description));
             if (hits.length > 1) { gerr(g.first, `${label} matches several value tables (${hits.map(h => h.value_table_id).join(', ')}).`); }
-            const cur = hits.length === 1 ? hits[0] : null;
             // description: from the file, else the one already stored
             descs.forEach((d, k) => { hdr['field' + (k + 1) + '_desc'] = names[k] ? (d || (cur && cur['field' + (k + 1) + '_desc']) || null) : null; });
             if (cur && !gErr.length) {
@@ -435,7 +501,7 @@ module.exports = function registerValueTables(srv) {
                     const k = keyOf(vtLike, e);
                     if (seen[k] !== undefined) { return gerr(i, `Duplicate key ${keyText(vtLike, e)} (same as row ${seen[k] + 1}).`); }
                     seen[k] = i;
-                    e.is_active = r.is_active === undefined || r.is_active === null ? true : !!r.is_active;
+                    if (r.is_active !== undefined && r.is_active !== null) { e.is_active = !!r.is_active; }
                     entries.push(e);
                 });
             }
@@ -443,20 +509,19 @@ module.exports = function registerValueTables(srv) {
 
             // save the group
             let id;
+            const iBefore = created + eNew + eUpd;
+            const bHeader = !!cur && Object.keys(changesOf(cur, hdr)).length > 0;
             if (cur) {
                 id = cur.value_table_id;
                 await tx.run(UPDATE(T.VT).set(Object.assign({}, hdr, { last_loaded_at: now })).where({ value_table_id: id }));
+                Object.assign(cur, hdr);
                 await syncShNames(tx, id);
-                updated++;
             } else {
                 id = await nextId(tx, T.VT, 'value_table_id', 'RD', taken);
                 taken.push(id);
                 await tx.run(INSERT.into(T.VT).entries(Object.assign({}, hdr, { value_table_id: id, source: 'Manual', is_active: true, last_loaded_at: now })));
                 existing.push(Object.assign({ value_table_id: id }, hdr));
                 created++;
-            }
-            if (cur && refresh.has(norm(g.backend) + '|' + norm(g.description))) {
-                await tx.run(DELETE.from(T.VE).where({ value_table_value_table_id: id }));
             }
             if (entries.length) {
                 const vt = await loadVt(tx, id);
@@ -465,28 +530,93 @@ module.exports = function registerValueTables(srv) {
                 const aNew = [];
                 for (const e of entries) {
                     const c = mCur[keyOf(vt, e)];
-                    if (c) { await tx.run(UPDATE(T.VE).set(e).where({ ID: c.ID })); eUpd++; }
-                    else { aNew.push(Object.assign({ ID: cds.utils.uuid(), value_table_value_table_id: id }, e)); eNew++; }
+                    if (c) {
+                        const set = entryChange(c, e, bFull);
+                        if (Object.keys(set).length) { await tx.run(UPDATE(T.VE).set(set).where({ ID: c.ID })); eUpd++; } else { eSame++; }
+                    } else { aNew.push(Object.assign({ ID: cds.utils.uuid(), value_table_value_table_id: id, is_active: true }, e)); eNew++; }
                 }
                 for (let k = 0; k < aNew.length; k += 200) { await tx.run(INSERT.into(T.VE).entries(aNew.slice(k, k + 200))); }
             }
+            if (bHeader || created + eNew + eUpd > iBefore) { aChanged.push(g.first + 1); if (cur) { updated++; } }
         }
         const ok = !errors.length;
         errors.sort((a, b) => a.row - b.row);
         return {
             success: ok,
-            message: `${created} value table(s) created, ${updated} updated${skipped ? `, ${skipped} skipped because of errors` : ''}; ${eNew} value(s) created, ${eUpd} updated.`,
-            tablesCreated: created, tablesUpdated: updated, tablesSkipped: skipped, entriesCreated: eNew, entriesUpdated: eUpd,
+            message: `${created} value table(s) created, ${updated} updated, ${groups.length - created - updated - skipped} unchanged${skipped ? `, ${skipped} skipped because of errors` : ''}; ${eNew} value(s) created, ${eUpd} updated, ${eSame} unchanged.`,
+            tablesCreated: created, tablesUpdated: updated, tablesSkipped: skipped, entriesCreated: eNew, entriesUpdated: eUpd, entriesUnchanged: eSame, changedRows: aChanged,
             errors: errors.slice(0, 300)
+        };
+    });
+
+    // ── Full upload of reference data, last step ───────────────────────
+    // rows: the keys of the whole file (sent once all parts were saved without errors).
+    // Tables that are not in the file are deleted with their values, unless a search help
+    // uses them; values of the tables in the file that are not in the file are deleted.
+    srv.on('RemoveReferenceDataNotInFile', async (req) => {
+        const rows = req.data.rows || [];
+        if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
+        const tx = cds.tx(req);
+        const all = await tx.run(SELECT.from(T.VT));
+        const tabKey = (bt, ds) => lower(clean(bt, 60)) + '\u0001' + lower(clean(ds, 100));
+        const mByKey = new Map();
+        all.forEach(v => { const k = tabKey(v.backend_table, v.description); mByKey.set(k, (mByKey.get(k) || []).concat(v)); });
+
+        // the saved table of every table of the file, with the value keys of the file
+        const mFile = new Map();        // value_table_id -> Set of value keys
+        for (const r of rows) {
+            const aHit = mByKey.get(tabKey(r.backend_table, r.description)) || [];
+            const label = `${r.backend_table || '-'} / ${r.description || '-'}`;
+            if (aHit.length !== 1) {
+                return req.reject(409, `${label}: ${aHit.length ? 'several reference data tables have this backend table and description' : 'this reference data table was not saved'}. Nothing was deleted.`);
+            }
+            const vt = aHit[0];
+            if (!mFile.has(vt.value_table_id)) { mFile.set(vt.value_table_id, new Set()); }
+            const e = { field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5 };
+            normEntry(e);
+            if (FIELDS.some(f => e[f])) { mFile.get(vt.value_table_id).add(keyOf(vt, e)); }
+        }
+
+        const aSh = await tx.run(SELECT.from(T.SH).columns('search_help_id', 'value_table_value_table_id'));
+        let tablesDeleted = 0, entriesDeleted = 0; const kept = [];
+        for (const vt of all) {
+            const id = vt.value_table_id;
+            const cur = await tx.run(SELECT.from(T.VE).columns('ID', 'field1', 'field2', 'field3', 'field4', 'field5', 'text').where({ value_table_value_table_id: id }));
+            if (!mFile.has(id)) {
+                const aUse = aSh.filter(s => s.value_table_value_table_id === id).map(s => s.search_help_id);
+                if (aUse.length) {
+                    kept.push(`${id} (${vt.backend_table || '-'} / ${vt.description || '-'}): used by search help ${aUse.join(', ')}`);
+                    continue;
+                }
+                await tx.run(DELETE.from(T.VE).where({ value_table_value_table_id: id }));
+                await tx.run(DELETE.from(T.VT).where({ value_table_id: id }));
+                await audit(tx, req, 'ValueTable', id, 'DELETE',
+                    { 'Backend Table': vt.backend_table, 'Description': vt.description, 'Values': cur.length, 'Reason': 'Full upload: not in the file' }, null);
+                tablesDeleted++; entriesDeleted += cur.length;
+                continue;
+            }
+            const oKeys = mFile.get(id);
+            const aGone = cur.filter(c => !oKeys.has(keyOf(vt, c)));
+            for (let i = 0; i < aGone.length; i += 200) {
+                await tx.run(DELETE.from(T.VE).where({ ID: { in: aGone.slice(i, i + 200).map(c => c.ID) } }));
+            }
+            if (aGone.length) {
+                await audit(tx, req, 'ValueTable', id, 'UPDATE', null, { 'Values deleted (Full upload, not in the file)': aGone.length });
+                entriesDeleted += aGone.length;
+            }
+        }
+        return {
+            success: true, tablesDeleted, entriesDeleted, kept,
+            message: `Not in the file: ${tablesDeleted} reference data table(s) and ${entriesDeleted} value(s) deleted` +
+                (kept.length ? `; ${kept.length} table(s) kept because a search help uses them.` : '.')
         };
     });
 
     srv.on('UploadValueTableEntries', async (req) => {
         const rows = req.data.rows || [];
-        const mode = String(req.data.mode || 'UPDATE').toUpperCase();
-        if (!['UPDATE', 'FULL'].includes(mode)) { return req.reject(400, `Unknown mode "${mode}" - use UPDATE or FULL.`); }
         if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
         const tx = cds.tx(req);
+        const bFull = isFull(req);
         const errors = []; const byVt = {}; const vts = {};
         const err = (i, m) => errors.push({ row: i + 1, message: m });
 
@@ -521,14 +651,15 @@ module.exports = function registerValueTables(srv) {
             const k = id + '\u0002' + keyOf(vt, e);
             if (seen[k] !== undefined) { return err(i, `Duplicate key ${keyText(vt, e)} (same as row ${seen[k] + 1}).`); }
             seen[k] = i;
-            e.is_active = r.is_active === undefined || r.is_active === null ? true : !!r.is_active;
+            if (r.is_active !== undefined && r.is_active !== null) { e.is_active = !!r.is_active; }
+            else if (bFull) { e.is_active = true; }        // Full: no status = active
             (byVt[id] = byVt[id] || []).push(e);
         });
         if (errors.length) {
-            return { success: false, message: `${errors.length} row(s) rejected - nothing was saved.`, created: 0, updated: 0, deactivated: 0, errors: errors.slice(0, 200) };
+            return { success: false, message: `${errors.length} row(s) rejected - nothing was saved.`, created: 0, updated: 0, unchanged: 0, deleted: 0, errors: errors.slice(0, 200) };
         }
 
-        let created = 0, updated = 0, deactivated = 0; const now = new Date().toISOString();
+        let created = 0, updated = 0, unchanged = 0, deleted = 0; const now = new Date().toISOString();
         if (newNames) {
             await tx.run(UPDATE(T.VT).set({ field1_tech_name: newNames[0], field2_tech_name: newNames[1], field3_tech_name: newNames[2], field4_tech_name: newNames[3], field5_tech_name: newNames[4] }).where({ value_table_id: ids[0] }));
         }
@@ -536,33 +667,34 @@ module.exports = function registerValueTables(srv) {
             const vt = vts[id];
             const cur = await tx.run(SELECT.from(T.VE).where({ value_table_value_table_id: id }));
             const mCur = {}; cur.forEach(c => { mCur[keyOf(vt, c)] = c; });
-            const aNew = []; const touched = new Set();
-            const n0 = { c: created, u: updated, d: deactivated };
+            const aNew = [];
+            const n0 = { c: created, u: updated, d: deleted };
+            const oInFile = new Set();
             for (const e of byVt[id]) {
                 const c = mCur[keyOf(vt, e)];
                 if (c) {
-                    touched.add(c.ID);
-                    await tx.run(UPDATE(T.VE).set({ field1: e.field1, field2: e.field2, field3: e.field3, field4: e.field4, field5: e.field5, text: e.text, is_active: e.is_active }).where({ ID: c.ID }));
-                    updated++;
+                    oInFile.add(c.ID);
+                    const set = entryChange(c, e, bFull);
+                    if (Object.keys(set).length) { await tx.run(UPDATE(T.VE).set(set).where({ ID: c.ID })); updated++; } else { unchanged++; }
                 } else {
-                    aNew.push(Object.assign({ ID: cds.utils.uuid(), value_table_value_table_id: id }, e)); created++;
+                    aNew.push(Object.assign({ ID: cds.utils.uuid(), value_table_value_table_id: id, is_active: true }, e)); created++;
                 }
             }
+            // Full: the values of this table that are not in the file go
+            const aGone = bFull ? cur.filter(c => !oInFile.has(c.ID)) : [];
+            for (let i = 0; i < aGone.length; i += 200) {
+                await tx.run(DELETE.from(T.VE).where({ ID: { in: aGone.slice(i, i + 200).map(c => c.ID) } }));
+            }
+            deleted += aGone.length;
             for (let i = 0; i < aNew.length; i += 200) { await tx.run(INSERT.into(T.VE).entries(aNew.slice(i, i + 200))); }
-            if (mode === 'FULL') {
-                const aGone = cur.filter(c => !touched.has(c.ID) && c.is_active).map(c => c.ID);
-                for (let i = 0; i < aGone.length; i += 200) {
-                    await tx.run(UPDATE(T.VE).set({ is_active: false }).where({ ID: { in: aGone.slice(i, i + 200) } }));
-                }
-                deactivated += aGone.length;
-            }
             await tx.run(UPDATE(T.VT).set({ last_loaded_at: now }).where({ value_table_id: id }));
             await audit(tx, req, 'ValueTable', id, 'UPDATE', null, {
-                [`Values uploaded (${mode === 'FULL' ? 'Full' : 'Delta'})`]:
-                    `${created - n0.c} created, ${updated - n0.u} updated${mode === 'FULL' ? `, ${deactivated - n0.d} deactivated` : ''}`
+                [bFull ? 'Values uploaded (Full)' : 'Values uploaded']: `${created - n0.c} created, ${updated - n0.u} updated` +
+                    (bFull ? `, ${deleted - n0.d} deleted (not in the file)` : '')
             });
         }
-        return { success: true, message: `${created} created, ${updated} updated${mode === 'FULL' ? `, ${deactivated} deactivated` : ''}.`, created, updated, deactivated, errors: [] };
+        return { success: true, message: `${created} created, ${updated} updated, ${unchanged} unchanged` + (bFull ? `, ${deleted} deleted (not in the file).` : '.'),
+            created, updated, unchanged, deleted, errors: [] };
     });
 
     // ── Search helps ───────────────────────────────────────────────────
@@ -623,7 +755,7 @@ module.exports = function registerValueTables(srv) {
     });
 
     // Field rows whose search help no longer exists (left behind by an earlier delete) would block the id
-    // of a new search help (SH001 ...); they cannot be seen anywhere, so they are removed.
+    // of a new search help (SH0001 ...); they cannot be seen anywhere, so they are removed.
     async function dropOrphanFields(tx) {
         const ids = new Set((await tx.run(SELECT.from(T.SH).columns('search_help_id'))).map(r => r.search_help_id));
         const fieldIds = (await tx.run(SELECT.from(T.SHF).columns('search_help_search_help_id'))).map(r => r.search_help_search_help_id);
@@ -650,8 +782,9 @@ module.exports = function registerValueTables(srv) {
         const rows = req.data.rows || [];
         if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
         const tx = cds.tx(req);
-        const errors = []; const warnings = [];
-        const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const errors = [];
+        const norm = lower;
+        const bFull = isFull(req);
 
         const groups = []; const byKey = {};
         rows.forEach((r, i) => {
@@ -664,38 +797,67 @@ module.exports = function registerValueTables(srv) {
 
         const vts = await tx.run(SELECT.from(T.VT));
         const helps = await tx.run(SELECT.from(T.SH));
-        const screenFields = await tx.run(SELECT.from(T.FM).columns('field_id', 'technical_name', 'description'));
-        let created = 0, updated = 0, skipped = 0;
-        await dropOrphanFields(tx);
-        await dropDanglingRefs(tx);
+        // Default reference screen field: the screen field with the same technical
+        // name (first by Field ID when several share it) - same rule as the screen.
+        const screenFields = await tx.run(SELECT.from(T.FM).columns('field_id', 'technical_name').orderBy('field_id'));
+        const refByTech = {};
+        screenFields.forEach(f => { const t = norm(f.technical_name); if (t && !refByTech[t]) { refByTech[t] = f.field_id; } });
+        let created = 0, updated = 0, unchanged = 0, skipped = 0;
         const taken = [];
-        const kept = new Set(); const touchedVt = new Set(); let removed = 0;
+        const mDone = new Map();       // search help ID → its group of the file
+
+        // the value table of a group: by backend table (or its ID); several with the same backend
+        // table -> the one with the same description, else the one whose search help has it
+        const tablesOf = (g) => {
+            const hits = vts.filter(v => norm(v.backend_table) === norm(g.vtName) || norm(v.value_table_id) === norm(vtAlias(g.vtName)) || norm(v.value_table_id) === norm(g.vtName));
+            if (hits.length < 2) { return hits; }
+            const same = hits.filter(v => norm(v.description) === norm(g.description));
+            if (same.length) { return same; }
+            const bySh = hits.filter(v => helps.some(h => h.value_table_value_table_id === v.value_table_id && norm(h.description) === norm(g.description)));
+            return bySh.length ? bySh : hits;
+        };
+        const mGroups = {};            // value table ID → number of its search helps in the file
+        groups.forEach(g => {
+            g.hits = g.vtName ? tablesOf(g) : [];
+            if (g.hits.length === 1) { const k = g.hits[0].value_table_id; mGroups[k] = (mGroups[k] || 0) + 1; }
+        });
+        // how many search helps the tables had before this upload
+        const mSaved = {};
+        helps.forEach(h => { mSaved[h.value_table_value_table_id] = (mSaved[h.value_table_value_table_id] || 0) + 1; });
 
         for (const g of groups) {
             const gErr = [];
             const gerr = (i, m) => gErr.push({ row: i + 1, message: m });
-            const warns = [];
             const label = `${g.vtName || '-'} / ${g.description || '-'}`;
             if (!g.vtName) { gerr(g.first, 'Value table is empty.'); }
             if (!g.description) { gerr(g.first, 'Description is mandatory.'); }
 
-            // the value table: by backend table (or its ID); several with the same backend table -> the one with the same description
             let vt = null;
             if (g.vtName) {
-                let hits = vts.filter(v => norm(v.backend_table) === norm(g.vtName) || norm(v.value_table_id) === norm(vtAlias(g.vtName)) || norm(v.value_table_id) === norm(g.vtName));
-                if (hits.length > 1) {
-                    const same = hits.filter(v => norm(v.description) === norm(g.description));
-                    hits = same.length ? same : hits;
-                }
+                const hits = g.hits;
                 if (!hits.length) { gerr(g.first, `No value table with backend table ${g.vtName} exists. Upload the value tables first.`); }
                 else if (hits.length > 1) { gerr(g.first, `Backend table ${g.vtName} belongs to several value tables (${hits.map(h => h.value_table_id).join(', ')}); name the value table ID in the "Value table" column.`); }
                 else { vt = hits[0]; }
             }
 
-            const rowsOut = []; let exports = 0;
+            // The saved search help: same value table + description. Is the description a new one,
+            // it is still the same search help when the table has only this one, both in the portal
+            // and in the file (SH0001 stays the search help of T001).
+            let cur = null; let oldF = [];
+            if (vt) {
+                const aOfVt = helps.filter(h => h.value_table_value_table_id === vt.value_table_id);
+                const aHit = aOfVt.filter(h => norm(h.description) === norm(g.description));
+                if (aHit.length > 1) { gerr(g.first, `${label} matches several search helps (${aHit.map(h => h.search_help_id).join(', ')}).`); }
+                cur = aHit[0] || (mSaved[vt.value_table_id] === 1 && mGroups[vt.value_table_id] === 1 ? aOfVt[0] : null) || null;
+                if (cur && mDone.has(cur.search_help_id)) {
+                    gerr(g.first, `${label} is search help ${cur.search_help_id}, which is also in row ${mDone.get(cur.search_help_id).first + 1}; use the same Reference Data Table and description in all its rows.`);
+                }
+                if (cur) { oldF = await tx.run(SELECT.from(T.SHF).where({ search_help_search_help_id: cur.search_help_id })); }
+            }
+
+            const rowsOut = []; let exports = 0; const given = {};
             if (vt) {
                 const names = techNames(vt);
-                const given = {};
                 g.rows.forEach(({ r, i }) => {
                     const tn = clean(r.technical_name, 30) ? clean(r.technical_name, 30).toUpperCase() : null;
                     if (!tn) { return gerr(i, 'Technical name is empty.'); }
@@ -710,22 +872,19 @@ module.exports = function registerValueTables(srv) {
                         if (!names[k]) { continue; }
                         const o = given[k];
                         const dflt = clean(vt['field' + (k + 1) + '_desc'], 40) || names[k];
+                        // saved field at this position: a field or cell that is not in the file keeps its value
+                        // (Full: it gets the default - description of the table field, Import / Export No)
+                        const old = oldF.find(f => f.position === k + 1) || null;
+                        const oldSame = old && norm(old.technical_name) === norm(names[k]) && !bFull ? old : null;
+                        const flag = (c) => (o && o.r[c] !== undefined && o.r[c] !== null ? !!o.r[c] : !!(oldSame && oldSame[c]));
                         const row = { position: k + 1, technical_name: names[k],
-                            description: o ? (clean(o.r.field_description, 40) || dflt) : dflt,
-                            is_import: o ? !!o.r.is_import : false, is_export: o ? !!o.r.is_export : false, ref_field_field_id: null };
+                            description: (o && clean(o.r.field_description, 40)) || (oldSame && oldSame.description) || dflt,
+                            is_import: flag('is_import'), is_export: flag('is_export'),
+                            ref_field_field_id: (old && old.ref_field_field_id) || refByTech[norm(names[k])] || null };
                         const i = o ? o.i : g.first;
                         if (row.description.length > 40) { gerr(i, `Description of ${names[k]} is longer than 40 characters.`); }
-                        const ref = o ? clean(o.r.ref_field, 100) : null;
-                        if (ref) {
-                            // Field ID first, then the technical name, then the description
-                            const tiers = [f => norm(f.field_id) === norm(ref), f => norm(f.technical_name) === norm(ref), f => norm(f.description) === norm(ref)];
-                            let hit = [];
-                            for (const t of tiers) { hit = screenFields.filter(t); if (hit.length) { break; } }
-                            if (hit.length === 1) { row.ref_field_field_id = hit[0].field_id; }
-                            else if (!hit.length) { gerr(i, `Reference screen field ${ref} does not exist (${names[k]}).`); }
-                            else { gerr(i, `Reference screen field ${ref} is not unique (${hit.map(f => f.field_id).join(', ')}); use the Field ID.`); }
-                        }
-                        if (!ref) { gerr(i, `Reference screen field is mandatory for ${names[k]}.`); }
+                        // The reference screen field is not part of the upload: it is
+                        // maintained on the search help screen (kept on re-upload below).
                         if (row.is_export) { exports++; }
                         rowsOut.push(row);
                     }
@@ -733,52 +892,66 @@ module.exports = function registerValueTables(srv) {
                 }
             }
             if (gErr.length) { skipped++; gErr.forEach(x => errors.push(x)); continue; }
-            warns.forEach(w => warnings.push(w));
 
-            const cur = helps.filter(h => h.value_table_value_table_id === vt.value_table_id && norm(h.description) === norm(g.description));
-            if (cur.length > 1) { skipped++; errors.push({ row: g.first + 1, message: `${label} matches several search helps (${cur.map(h => h.search_help_id).join(', ')}).` }); continue; }
             const act = g.rows.map(x => x.r.is_active).filter(a => a !== undefined && a !== null);
             const isActive = act.length ? !!act[0] : null;
+            const desc = clean(g.description, 100).slice(0, 100);
             let id;
-            if (cur.length) {
-                id = cur[0].search_help_id;
-                const set = { description: clean(g.description, 100).slice(0, 100) };
-                if (isActive !== null) { set.is_active = isActive; }
-                await tx.run(UPDATE(T.SH).set(set).where({ search_help_id: id }));
-                await tx.run(DELETE.from(T.SHF).where({ search_help_search_help_id: id }));
-                updated++;
+            if (cur) {
+                id = cur.search_help_id;
+                const shBefore = await shSnapshot(tx, id);
+                const set = changesOf(cur, { description: desc });
+                if (isActive !== null && isActive !== (cur.is_active !== false && cur.is_active !== 0)) { set.is_active = isActive; }
+                let bChanged = Object.keys(set).length > 0;
+                if (bChanged) { await tx.run(UPDATE(T.SH).set(set).where({ search_help_id: id })); cur.description = desc; }
+                for (const r of rowsOut) {
+                    const old = oldF.find(f => f.position === r.position);
+                    if (!old) { await tx.run(INSERT.into(T.SHF).entries(Object.assign({ search_help_search_help_id: id }, r))); bChanged = true; continue; }
+                    const ch = changesOf(Object.assign({}, old, { is_import: !!old.is_import, is_export: !!old.is_export }), r);
+                    if (!Object.keys(ch).length) { continue; }
+                    await tx.run(UPDATE(T.SHF).set(ch).where({ search_help_search_help_id: id, position: r.position }));
+                    bChanged = true;
+                }
+                if (bChanged) { await audit(tx, req, 'SearchHelp', id, 'UPDATE', shBefore, await shSnapshot(tx, id)); updated++; } else { unchanged++; }
             } else {
+                if (!taken.length) { await dropOrphanFields(tx); await dropDanglingRefs(tx); }   // before the first new ID
                 id = await nextId(tx, T.SH, 'search_help_id', 'SH', taken);
                 taken.push(id);
-                await tx.run(INSERT.into(T.SH).entries({ search_help_id: id, description: clean(g.description, 100).slice(0, 100), value_table_value_table_id: vt.value_table_id, max_results: 500, is_active: isActive === null ? true : isActive }));
-                helps.push({ search_help_id: id, description: g.description, value_table_value_table_id: vt.value_table_id });
+                await tx.run(INSERT.into(T.SH).entries({ search_help_id: id, description: desc, value_table_value_table_id: vt.value_table_id, max_results: 500, is_active: isActive === null ? true : isActive }));
+                await tx.run(INSERT.into(T.SHF).entries(rowsOut.map(r => Object.assign({ search_help_search_help_id: id }, r))));
+                helps.push({ search_help_id: id, description: desc, value_table_value_table_id: vt.value_table_id, is_active: isActive !== false });
+                await audit(tx, req, 'SearchHelp', id, 'CREATE', null, await shSnapshot(tx, id));
                 created++;
             }
-            await tx.run(DELETE.from(T.SHF).where({ search_help_search_help_id: id }));
-            await tx.run(INSERT.into(T.SHF).entries(rowsOut.map(r => Object.assign({ search_help_search_help_id: id }, r))));
-            kept.add(id); touchedVt.add(vt.value_table_id);
+            mDone.set(id, g);
         }
-        // Full upload: search helps of the touched reference data tables that are not in the file
-        if (req.data.fullRefresh) {
-            for (const h of helps) {
-                if (!touchedVt.has(h.value_table_value_table_id) || kept.has(h.search_help_id)) { continue; }
-                const aF = await tx.run(SELECT.from(T.FM).columns('field_id').where({ search_help_search_help_id: h.search_help_id }));
-                const aG = await tx.run(SELECT.from(T.GC).columns('field_field_id', 'column_name').where({ search_help_search_help_id: h.search_help_id }));
+        // Full: the search helps that are not in the file are deleted (kept when a screen field
+        // or grid column uses them); with any error in the file nothing is deleted
+        let deleted = 0; const kept = [];
+        if (bFull && !errors.length) {
+            for (const h of helps.filter(x => !mDone.has(x.search_help_id))) {
+                const id = h.search_help_id;
+                const aF = await tx.run(SELECT.from(T.FM).columns('field_id').where({ search_help_search_help_id: id }));
+                const aG = await tx.run(SELECT.from(T.GC).columns('field_field_id', 'column_name').where({ search_help_search_help_id: id }));
                 if (aF.length || aG.length) {
-                    warnings.push({ row: 1, message: `${h.search_help_id} is not in the file but is used by ${aF.map(f => f.field_id).concat(aG.map(g => g.field_field_id + '.' + g.column_name)).join(', ')}; it was not deleted.` });
+                    kept.push(`${id} (${h.description || '-'}): used by ${aF.map(f => f.field_id).concat(aG.map(g => g.field_field_id + '.' + g.column_name)).join(', ')}`);
                     continue;
                 }
-                await tx.run(DELETE.from(T.SHF).where({ search_help_search_help_id: h.search_help_id }));
-                await tx.run(DELETE.from(T.SH).where({ search_help_id: h.search_help_id }));
-                removed++;
+                const shBefore = await shSnapshot(tx, id);
+                await tx.run(DELETE.from(T.SHF).where({ search_help_search_help_id: id }));
+                await tx.run(DELETE.from(T.SH).where({ search_help_id: id }));
+                await audit(tx, req, 'SearchHelp', id, 'DELETE', shBefore, null);
+                deleted++;
             }
         }
         errors.sort((a, b) => a.row - b.row);
         return {
-            success: !errors.length && !warnings.length,
-            message: `${created} search help(s) created, ${updated} updated${removed ? `, ${removed} deleted` : ''}${skipped ? `, ${skipped} skipped because of errors` : ''}${warnings.length ? `; ${warnings.length} warning(s)` : ''}.`,
-            helpsCreated: created, helpsUpdated: updated, helpsSkipped: skipped,
-            errors: errors.concat(warnings).sort((a, b) => a.row - b.row).slice(0, 300)
+            success: !errors.length,
+            message: `${created} search help(s) created, ${updated} updated, ${unchanged} unchanged${skipped ? `, ${skipped} skipped because of errors` : ''}` +
+                (bFull ? (errors.length ? '. Full Upload: nothing was deleted because the file has errors.'
+                    : `, ${deleted} deleted (not in the file)${kept.length ? `, ${kept.length} not in the file kept because they are in use` : ''}.`) : '.'),
+            helpsCreated: created, helpsUpdated: updated, helpsUnchanged: unchanged, helpsSkipped: skipped, deleted, kept,
+            errors: errors.slice(0, 300)
         };
     });
 

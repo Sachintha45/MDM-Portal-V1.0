@@ -41,6 +41,13 @@
                             <NumericContent value="{home>/kpi/pending}" valueColor="Critical" withMargin="false"/>
                         </TileContent>
                     </GenericTile>
+                    <GenericTile header="My requests created" subheader="{home>/kpi/createdNote}"
+                                 press=".onKpiPress" class="sapUiTinyMargin mdmKpiTile">
+                        <customData><core:CustomData key="route" value="myRequests"/></customData>
+                        <TileContent>
+                            <NumericContent value="{home>/kpi/created}" valueColor="Neutral" withMargin="false"/>
+                        </TileContent>
+                    </GenericTile>
                     <GenericTile header="My open requests" subheader="{home>/kpi/openNote}"
                                  press=".onKpiPress" class="sapUiTinyMargin mdmKpiTile">
                         <customData><core:CustomData key="route" value="myRequests"/></customData>
@@ -48,14 +55,14 @@
                             <NumericContent value="{home>/kpi/open}" valueColor="Neutral" withMargin="false"/>
                         </TileContent>
                     </GenericTile>
-                    <GenericTile header="Returned / rejected" subheader="{home>/kpi/returnedNote}"
+                    <GenericTile header="Returned / rejected / failed" subheader="{home>/kpi/returnedNote}"
                                  press=".onKpiPress" class="sapUiTinyMargin mdmKpiTile">
                         <customData><core:CustomData key="route" value="myRequests"/></customData>
                         <TileContent>
                             <NumericContent value="{home>/kpi/returned}" valueColor="Error" withMargin="false"/>
                         </TileContent>
                     </GenericTile>
-                    <GenericTile header="Posted this week" subheader="{home>/kpi/postedNote}"
+                    <GenericTile header="Posted to SAP" subheader="{home>/kpi/postedNote}"
                                  press=".onKpiPress" class="sapUiTinyMargin mdmKpiTile">
                         <customData><core:CustomData key="route" value="myRequests"/></customData>
                         <TileContent>

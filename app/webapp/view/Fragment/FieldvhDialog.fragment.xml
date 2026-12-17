@@ -2,7 +2,7 @@
     xmlns="sap.m"
     xmlns:core="sap.ui.core">
 
-    <Dialog id="dlgFieldVH"
+    <Dialog id="dlgFieldVH" class="sapUiSizeCompact"
             title="{fieldVH>/title}"
             contentWidth="44rem"
             contentHeight="32rem"

@@ -156,6 +156,7 @@ sap.ui.define([
                 })
             });
 
+            oDialog.addStyleClass("mdmColSettings");     // same font size as the grids (Consistency.css)
             oController.getView().addDependent(oDialog);
             return oDialog;
         }

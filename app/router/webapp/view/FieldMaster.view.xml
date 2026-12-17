@@ -53,6 +53,16 @@
                                 <OverflowToolbarLayoutData priority="NeverOverflow"/>
                             </layoutData>
                         </Button>
+                        <Button id="downloadFieldsBtn" text="Download Fields" icon="sap-icon://download"
+                                tooltip="Download the upload template, or the selected fields (all if none is selected)"
+                                press=".onDownload">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
+                        <Button id="uploadFieldsBtn" class="mdmUploadBtn" text="Upload Fields" icon="sap-icon://upload"
+                                tooltip="Choose the Master Data Type and Delta or Full Upload, then select the file"
+                                press=".onUploadPress">
+                            <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
+                        </Button>
                     </OverflowToolbar>
                 </f:actions>
 
@@ -74,7 +84,7 @@
                     <l:content>
                         <VBox>
                             <Label text="Field" labelFor="filterSearch" design="Bold"/>
-                            <Input id="filterSearch" placeholder="Field ID, Technical Name or Description"
+                            <Input id="filterSearch" placeholder="Field ID, Technical Name or Label"
                                    showClearIcon="true" width="100%"
                                    liveChange=".onFilterLiveChange"/>
                         </VBox>
@@ -203,7 +213,7 @@
                         </Column>
                         <Column id="colDescription"
                                 width="auto" vAlign="Middle" importance="High">
-                            <Label text="Description" design="Bold"/>
+                            <Label text="Label" design="Bold"/>
                         </Column>
                         <Column id="colFieldName"
                                 width="11rem" vAlign="Middle" importance="High">

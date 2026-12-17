@@ -6,10 +6,11 @@ sap.ui.define([
     "sap/ui/model/Sorter",
     "sap/m/MessageToast",
     "sap/m/MessageBox",
-    "mdm/portal/util/ListPaging"
+    "mdm/portal/util/ListPaging",
+    "mdm/portal/util/ListFilterReset"
 ], function (
     Controller, JSONModel, Filter, FilterOperator, Sorter,
-    MessageToast, MessageBox, ListPaging) {
+    MessageToast, MessageBox, ListPaging, ListFilterReset) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.ReleaseCodes", {
@@ -49,6 +50,9 @@ sap.ui.define([
         },
 
         _onRouteMatched: function () {
+            // opened from another menu item: start without the header filters of the last visit
+            var bReset = ListFilterReset.enteredFromElsewhere("releaseCodes");
+            if (bReset) { this._clearFilterControls(); }
             var oTable = this.byId("codesTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");
@@ -58,7 +62,8 @@ sap.ui.define([
                 // needs its own rows folded into the count caches below.
                 oBinding.detachEvent("dataReceived", this._onDataReceived, this);
                 oBinding.attachEvent("dataReceived", this._onDataReceived, this);
-                oBinding.refresh();
+                // dropping the filters reads afresh from the server; otherwise refresh
+                if (bReset && oBinding.getFilters("Application").length) { oBinding.filter([]); } else { oBinding.refresh(); }
             } else {
                 this.getView().attachEventOnce("afterRendering", function () {
                     var oB = this.byId("codesTable").getBinding("items");
@@ -80,7 +85,7 @@ sap.ui.define([
             if (oHeaderCtx) {
                 oHeaderCtx.requestProperty("$count").then(function (iTotal) {
                     var oTitle = this.byId("tableTitle");
-                    if (oTitle) { oTitle.setText("Release Codes (" + (iTotal || 0) + ")"); }
+                    if (oTitle) { oTitle.setText("Approval Levels (" + (iTotal || 0) + ")"); }
                 }.bind(this));
             }
 
@@ -182,10 +187,14 @@ sap.ui.define([
             oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
         },
 
-        onClearFilters: function () {
+        _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterAppliesTo").setSelectedKey("");
             this.byId("filterStatus").setSelectedKey("");
+        },
+
+        onClearFilters: function () {
+            this._clearFilterControls();
             var oBinding = this.byId("codesTable").getBinding("items");
             if (oBinding) {
                 oBinding.filter([]);
@@ -215,7 +224,7 @@ sap.ui.define([
             var that = this;
             var aSelected = this.byId("codesTable").getSelectedItems();
             if (!aSelected.length) { return; }
-            MessageBox.confirm("Delete " + aSelected.length + " release code(s)? This cannot be undone.", {
+            MessageBox.confirm("Delete " + aSelected.length + " approval level(s)? This cannot be undone.", {
                 title  : "Confirm Deletion",
                 onClose: function (sAction) {
                     if (sAction === MessageBox.Action.OK) {
@@ -256,7 +265,7 @@ sap.ui.define([
                 var aData = aCtx.map(function (oCtx) {
                     var oData = oCtx.getObject();
                     return {
-                        "Code"             : oData.release_code_id,
+                        "Level ID"         : oData.release_code_id,
                         "Description"      : oData.description,
                         "Master Data Type" : oData.master_data_type_master_data_type_id || "Any",
                         "SLA (hours)"      : oData.sla_hours,

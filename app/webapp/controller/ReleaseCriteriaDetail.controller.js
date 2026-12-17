@@ -27,6 +27,7 @@ sap.ui.define([
                 isNew      : false,
                 isDirty    : false,
                 selectedTab: "general",
+                editMode: false,      // read-only until Edit is pressed (new records start editable)
                 valueCount : "0",
                 usageCount : "0"
             });
@@ -39,6 +40,8 @@ sap.ui.define([
 
         // ── Route matched ────────────────────────────────────────────
         _onRouteMatched: function (oEvent) {
+            this._oRouteArgs = oEvent.getParameter("arguments");   // Cancel re-opens the record read-only
+            this._oViewModel.setProperty("/editMode", false);
             var oArgs = oEvent.getParameter("arguments");
             var sRaw  = decodeURIComponent(oArgs.criteriaId);
             var sId   = (sRaw === "NEW") ? sRaw : sRaw.toUpperCase();
@@ -89,12 +92,12 @@ sap.ui.define([
 
                         var oError = oEvt.getParameter("error");
                         if (oError) {
-                            MessageBox.error("Could not load release criteria: " + (oError.message || "Unknown error"));
+                            MessageBox.error("Could not load approval condition: " + (oError.message || "Unknown error"));
                             return;
                         }
                         var oCtx = this.getView().getBindingContext();
                         if (!oCtx) {
-                            MessageToast.show("Release criteria not found");
+                            MessageToast.show("Approval condition not found");
                             this.onNavBack();
                             return;
                         }
@@ -127,6 +130,7 @@ sap.ui.define([
         // ── Create new ───────────────────────────────────────────────
         _createNew: function () {
             this._oViewModel.setProperty("/isNew", true);
+            this._oViewModel.setProperty("/editMode", true);
             this._oViewModel.setProperty("/busy",  true);
 
             this.getView().unbindObject();
@@ -186,13 +190,13 @@ sap.ui.define([
 
             var sId    = oData.characteristic_id || "";
             var sDesc  = oData.description || "";
-            var sTitle = sId ? (sId + (sDesc ? " — " + sDesc : "")) : "New Release Criteria";
+            var sTitle = sId ? (sId + (sDesc ? " — " + sDesc : "")) : "New Approval Condition";
 
             var oTitle = this.byId("pageTitle");
             if (oTitle) { oTitle.setText(sTitle); }
 
             var oBreadcrumb = this.byId("pageBreadcrumb");
-            if (oBreadcrumb) { oBreadcrumb.setCurrentLocationText(sId || "New Release Criteria"); }
+            if (oBreadcrumb) { oBreadcrumb.setCurrentLocationText(sId || "New Approval Condition"); }
 
             var oStatus = this.byId("attrStatus");
             if (oStatus) { oStatus.setText(oData.active === false ? "Inactive" : "Active"); }
@@ -276,13 +280,14 @@ sap.ui.define([
 
         onAddValue: function () {
             if (this._oViewModel.getProperty("/isNew")) {
-                MessageToast.show("Save the criteria first before adding allowed values.");
+                MessageToast.show("Save the approval condition first before adding allowed values.");
                 return;
             }
             this._openValueDialog(null);
         },
 
         onValueRowPress: function (oEvent) {
+            if (!this._oViewModel.getProperty("/editMode")) { return; }   // read-only until Edit is pressed
             this._openValueDialog(oEvent.getSource().getBindingContext());
         },
 
@@ -588,7 +593,7 @@ sap.ui.define([
             var sDataType   = this.byId("selDataType").getSelectedKey();
 
             if (!sId) {
-                MessageBox.error("Criteria ID could not be generated. Please cancel and try again.");
+                MessageBox.error("Condition ID could not be generated. Please cancel and try again.");
                 return;
             }
             if (!sDesc)      { MessageBox.error("Description is required."); return; }
@@ -619,7 +624,7 @@ sap.ui.define([
                 .then(function (bWasCreated) {
                     this._oViewModel.setProperty("/busy",    false);
                     this._oViewModel.setProperty("/isDirty", false);
-                    MessageToast.show("Release criteria saved successfully.");
+                    MessageToast.show("Approval condition saved successfully.");
 
                     if (bWasCreated) {
                         this._oCreateListBinding = null;
@@ -627,6 +632,7 @@ sap.ui.define([
 
                         setTimeout(this.onNavBack.bind(this), 300);
                     } else if (oCtx) {
+                        this._oViewModel.setProperty("/editMode", false);   // saved: back to read-only
                         oCtx.requestObject().then(function (oData) {
                             if (oData) { this._refreshHeader(oData); }
                         }.bind(this));
@@ -639,6 +645,9 @@ sap.ui.define([
                 }.bind(this));
         },
 
+        // ── Edit ─────────────────────────────────────────────────────
+        onEdit: function () { this._oViewModel.setProperty("/editMode", true); },
+
         // ── Cancel ───────────────────────────────────────────────────
         onCancel: function () {
             // new record: going back to the list asks "discard?" once (util/LeaveGuard)
@@ -647,7 +656,8 @@ sap.ui.define([
                 this.getOwnerComponent().getModel().resetChanges("releaseCriteriaUpdate");
                 try { this.getOwnerComponent().getModel().resetChanges("releaseCriteriaValuesUpdate"); } catch (e) { /* no pending */ }
                 this._oViewModel.setProperty("/isDirty", false);
-                this.onNavBack();
+                var oArgs = this._oRouteArgs;
+                this._onRouteMatched({ getParameter: function () { return oArgs; } });
             }.bind(this);
 
             if (this._oViewModel.getProperty("/isDirty")) {
