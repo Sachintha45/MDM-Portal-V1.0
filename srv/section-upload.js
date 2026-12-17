@@ -320,7 +320,6 @@ const uploadSections = async (srv, req) => {
         const oInFile = new Set(aSec.filter(s => s.existing).map(s => s.existing.group_id));
         // Also keep sections whose ID is provided in the file (even if not yet existing)
         aSec.filter(s => s.id).forEach(s => oInFile.add(s.id.toUpperCase()));
-        const aRoleSections = await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id').where('1=1');
         const aRoleIds = new Set((await SELECT.from('mdm.portal.BPRole').columns('role_id')).map(r => r.role_id));
         // Sections used by existing roles (through BPRoleSection or BPRoleField)
         const aUsedByRole = new Set();
