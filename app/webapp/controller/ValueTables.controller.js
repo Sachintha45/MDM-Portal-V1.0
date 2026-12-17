@@ -31,8 +31,6 @@ sap.ui.define([
                 columns: [
                     { id: "colDescription", label: "Description" },
                     { id: "colBackend",     label: "SAP Reference Table" },
-                    { id: "colSource",      label: "Source", defaultHidden: true },
-                    { id: "colSearchHelps", label: "Search Helps", defaultHidden: true },
                     { id: "colLoaded",      label: "Last Updated" }
                 ]
             });
@@ -142,6 +140,23 @@ sap.ui.define([
         _uploadFile: function (oFile) {
             var oUploader = { clear: function () {} };
             ValueTableIO.parseCombinedFile(oFile).then(function (aRows) {
+                // Validate: no two reference data tables may share the same SAP Reference Table
+                var mBt = {};
+                aRows.forEach(function (r) {
+                    var bt = (r.backend_table || "").replace(/\s+/g, " ").trim().toLowerCase();
+                    if (!bt) { return; }
+                    if (!mBt[bt]) { mBt[bt] = { descs: [], origBt: r.backend_table }; }
+                    var desc = (r.description || "").replace(/\s+/g, " ").trim().toLowerCase();
+                    if (mBt[bt].descs.indexOf(desc) < 0) { mBt[bt].descs.push(desc); }
+                });
+                var aDup = Object.keys(mBt).filter(function (k) { return mBt[k].descs.length > 1; });
+                if (aDup.length) {
+                    var info = mBt[aDup[0]];
+                    MessageBox.error("SAP Reference Table \"" + info.origBt + "\" is used by " + info.descs.length +
+                        " reference data tables in the file (" + info.descs.map(function (d) { return "\u201c" + d + "\u201d"; }).join(", ") +
+                        "). Each SAP Reference Table must belong to only one reference data table.");
+                    return;
+                }
                 ValueTableIO.confirmCombinedUpload(aRows, function (bFull) {
                     this.getView().setBusy(true);
                     ValueTableIO.uploadCombined(this.getOwnerComponent().getModel(), aRows, function (iDone, iAll) {
@@ -153,7 +168,11 @@ sap.ui.define([
                             var oB = this.byId("valueTable").getBinding("items");
                             if (oB) { oB.refresh(); oB.attachEventOnce("dataReceived", this._onDataReceived, this); }
                         }.bind(this))
-                        .catch(function (e) { MessageBox.error("Upload failed: " + (e.message || "Unknown error")); })
+                        .catch(function (e) {
+                            var sMsg = (e && e.message) || "Unknown error";
+                            console.error("[MDM] Upload error:", e);
+                            MessageBox.error(sMsg, { title: "Upload failed", styleClass: "sapUiSizeCompact" });
+                        })
                         .then(function () { this.getView().setBusy(false); oUploader.clear(); }.bind(this));
                 }.bind(this));
             }.bind(this)).catch(function (e) { MessageBox.error(e.message || "The file could not be read."); });

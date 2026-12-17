@@ -9,10 +9,11 @@ sap.ui.define([
     "sap/m/ActionSheet",
     "sap/m/Button",
     "mdm/portal/util/ListPaging",
-    "mdm/portal/util/RoleFieldIO"
+    "mdm/portal/util/RoleFieldIO",
+    "mdm/portal/util/ListFilterReset"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
-    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging, RoleFieldIO) {
+    JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging, RoleFieldIO, ListFilterReset) {
     "use strict";
 
     return Controller.extend("mdm.portal.controller.BPRoles", {
@@ -79,12 +80,16 @@ sap.ui.define([
 
         _onRouteMatched: function () {
             this.getOwnerComponent()._oReturnTo = null;   // a stale "back to field" must not outlive this list
+            // opened from another menu item: start without the header filters of the last visit
+            var bReset = ListFilterReset.enteredFromElsewhere("bpRoles");
+            if (bReset) { this._clearFilterControls(); }
             var oTable = this.byId("roleTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");
             if (oBinding) {
                 oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
-                oBinding.refresh();
+                // dropping the filters reads afresh from the server; otherwise refresh
+                if (bReset && oBinding.getFilters("Application").length) { oBinding.filter([]); } else { oBinding.refresh(); }
             } else {
                 this.getView().attachEventOnce("afterRendering", function () {
                     var oB = this.byId("roleTable").getBinding("items");
@@ -167,10 +172,14 @@ sap.ui.define([
             oBinding.attachEventOnce("dataReceived", this._onDataReceived, this);
         },
 
-        onClearFilters: function () {
+        _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
             this.byId("filterMDT").setSelectedKey("");
             this.byId("filterStatus").setSelectedKey("");
+        },
+
+        onClearFilters: function () {
+            this._clearFilterControls();
             var oBinding = this.byId("roleTable").getBinding("items");
             if (oBinding) {
                 oBinding.filter([]);
@@ -303,7 +312,6 @@ sap.ui.define([
                         "Technical Name"     : oCtx.getProperty("technical_name"),
                         "Description"        : oCtx.getProperty("description"),
                         "Master Data Type"   : this.formatScope(oCtx.getProperty("account_scope")),
-                        "Initial BP Required": oCtx.getProperty("initial_bp_required") ? "Yes" : "No",
                         "Sequence"           : oCtx.getProperty("sequence"),
                         "Active"             : oCtx.getProperty("active") ? "Yes" : "No"
                     };
@@ -338,12 +346,15 @@ sap.ui.define([
                 .then(function () { this.getView().setBusy(false); }.bind(this));
         },
 
-        onUploadPress: function () {
+        // Upload menu: Delta Upload or Full Upload, then the file dialog opens
+        onUploadDelta: function (oEvent) { this.onUploadPress(oEvent, false); },
+        onUploadFull: function (oEvent) { this.onUploadPress(oEvent, true); },
+        onUploadPress: function (oEvent, bFull) {
             RoleFieldIO.pickFile(function (oFile) {
                 RoleFieldIO.parseFile(oFile).then(function (aRows) {
-                    RoleFieldIO.confirmUpload(aRows, function () {
+                    RoleFieldIO.confirmUpload(aRows, function (bFull) {
                         this.getView().setBusy(true);
-                        RoleFieldIO.upload(this.getOwnerComponent().getModel(), aRows)
+                        RoleFieldIO.upload(this.getOwnerComponent().getModel(), aRows, bFull)
                             .then(function (oRes) {
                                 this.getView().setBusy(false);
                                 RoleFieldIO.showResult(oRes);
@@ -361,7 +372,7 @@ sap.ui.define([
                 }.bind(this)).catch(function (e) {
                     MessageBox.error(e.message || "The file could not be read.", { title: "Upload Field Assignment" });
                 });
-            }.bind(this));
+            }.bind(this), bFull);
         },
 
         _downloadCSV: function (aData, sFilename) {

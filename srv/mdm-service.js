@@ -1814,14 +1814,25 @@ class MDMPortalService extends cds.ApplicationService {
             const aPrereq = await SELECT.from('mdm.portal.BPRolePrereqField')
                 .columns('role_role_id').where({ field_field_id: sFieldId });
 
+            // Only block deletion for roles that still exist (ignore orphan references)
+            const existingRoles = new Set((await SELECT.from('mdm.portal.BPRole').columns('role_id')).map(r => r.role_id));
             const aRoles = [...new Set(
                 aAssigned.concat(aPrereq).map(r => r.role_role_id)
-            )];
+            )].filter(id => existingRoles.has(id));
 
             if (aRoles.length) {
                 return req.reject(409,
                     `Field "${sFieldId}" is assigned to BP role(s): ${aRoles.join(', ')}. ` +
                     `Please remove it from those roles first, then delete it.`);
+            }
+
+            // Clean up orphan role-field references for deleted roles
+            const aOrphanRoles = [...new Set(
+                aAssigned.concat(aPrereq).map(r => r.role_role_id)
+            )].filter(id => !existingRoles.has(id));
+            if (aOrphanRoles.length) {
+                await DELETE.from('mdm.portal.BPRoleField').where({ field_field_id: sFieldId, role_role_id: { in: aOrphanRoles } });
+                await DELETE.from('mdm.portal.BPRolePrereqField').where({ field_field_id: sFieldId, role_role_id: { in: aOrphanRoles } });
             }
 
             // dropdown values belong to the field
@@ -1877,17 +1888,43 @@ class MDMPortalService extends cds.ApplicationService {
         });
 
         this.before('DELETE', 'FieldGroups', async (req) => {
-            // the section(s) this DELETE hits, whatever form the request has
-            const aIds = (await SELECT.from(req.subject).columns('group_id')).map(g => g.group_id);
-            for (const sId of aIds) {
-                const aUsed = await SELECT.from('mdm.portal.FieldMaster').columns('field_id')
-                    .where('main_group_group_id =', sId, 'or sub_group_group_id =', sId);
-                if (aUsed.length) {
-                    const aShow = aUsed.slice(0, 10).map(f => f.field_id);
-                    return req.reject(409, `Section "${sId}" is used by ${aUsed.length} field(s): ` +
-                        `${aShow.join(', ')}${aUsed.length > 10 ? ', …' : ''}. Move those fields to another section first.`);
+            const tx = cds.tx(req);
+            const sDelId = req.data.group_id || (req.params && req.params[0] && (req.params[0].group_id || req.params[0]));
+            if (!sDelId) { return; }
+
+            // Block deletion only if the section is assigned to a BP role
+            const aRoles = await tx.run(SELECT.from('mdm.portal.BPRoleSection').columns('role_role_id')
+                .where({ section_id: sDelId }));
+            const existingRoles = new Set((await tx.run(SELECT.from('mdm.portal.BPRole').columns('role_id'))).map(r => r.role_id));
+            const aActiveRoles = aRoles.filter(r => existingRoles.has(r.role_role_id));
+            if (aActiveRoles.length) {
+                return req.reject(409, `Section "${sDelId}" is assigned to BP role(s): ${[...new Set(aActiveRoles.map(r => r.role_role_id))].join(', ')}. Remove it from those roles first.`);
+            }
+
+            // Clear field assignments for this section
+            await tx.run(UPDATE('mdm.portal.FieldMaster')
+                .set({ main_group_group_id: null, sub_group_group_id: null })
+                .where({ main_group_group_id: sDelId }));
+            await tx.run(UPDATE('mdm.portal.FieldMaster')
+                .set({ sub_group_group_id: null })
+                .where({ sub_group_group_id: sDelId }));
+
+            // Promote child sections to parent sections
+            const aChildren = await tx.run(SELECT.from('mdm.portal.FieldGroup').columns('group_id')
+                .where({ parent_group_id_group_id: sDelId }));
+            if (aChildren.length) {
+                await tx.run(UPDATE('mdm.portal.FieldGroup')
+                    .set({ parent_group_id_group_id: null })
+                    .where({ parent_group_id_group_id: sDelId }));
+                for (const child of aChildren) {
+                    await tx.run(UPDATE('mdm.portal.FieldMaster')
+                        .set({ main_group_group_id: child.group_id, sub_group_group_id: null })
+                        .where({ sub_group_group_id: child.group_id }));
                 }
             }
+
+            // Clean up orphan role-section references
+            await tx.run(DELETE.from('mdm.portal.BPRoleSection').where({ section_id: sDelId }));
         });
 
         // =====================================================================
@@ -2021,6 +2058,23 @@ class MDMPortalService extends cds.ApplicationService {
             if (!sFieldId) { return; }
             await DELETE.from('mdm.portal.GridColumnOption').where({ field_field_id: sFieldId });
             await DELETE.from('mdm.portal.GridColumn').where({ field_field_id: sFieldId });
+        });
+
+        // When a field's section is being cleared, block if it's assigned to a BP role
+        this.before('UPDATE', 'FieldMasters', async (req) => {
+            const o = req.data;
+            if (!o) { return; }
+            const sFieldId = o.field_id || (req.params && req.params[0] && (req.params[0].field_id || req.params[0]));
+            if (!sFieldId) { return; }
+            const bMainCleared = 'main_group_group_id' in o && (o.main_group_group_id === null || o.main_group_group_id === '');
+            const bSubCleared = 'sub_group_group_id' in o && (o.sub_group_group_id === null || o.sub_group_group_id === '');
+            if (!bMainCleared && !bSubCleared) { return; }
+            const aRoles = await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id').where({ field_field_id: sFieldId });
+            const existingRoles = new Set((await SELECT.from('mdm.portal.BPRole').columns('role_id')).map(r => r.role_id));
+            const aActiveRoles = [...new Set(aRoles.filter(r => existingRoles.has(r.role_role_id)).map(r => r.role_role_id))];
+            if (aActiveRoles.length) {
+                return req.reject(409, `Field "${sFieldId}" is assigned to BP role(s): ${aActiveRoles.join(', ')}. Remove it from those roles first, then remove it from the section.`);
+            }
         });
 
         function auditKeyFields(cfg) {
@@ -2682,17 +2736,22 @@ class MDMPortalService extends cds.ApplicationService {
                 if (aData.every(o => o[key])) { fillTechName(); return; }
 
                 const prefixOf = await prefixes();
-                const mCnt = {};
-                const count = (sId) => {
+                // Collect all used numbers per prefix (from DB + current batch)
+                const mUsed = {};
+                const collect = (sId) => {
                     const x = /^([A-Z]+)(\d+)$/.exec(sId || '');
-                    if (x) { mCnt[x[1]] = Math.max(mCnt[x[1]] || 0, parseInt(x[2], 10)); }
+                    if (x) { (mUsed[x[1]] = mUsed[x[1]] || new Set()).add(parseInt(x[2], 10)); }
                 };
-                (await SELECT.from(table).columns(key)).forEach(r => count(r[key]));
-                aData.forEach(o => count(o[key]));
+                (await SELECT.from(table).columns(key)).forEach(r => collect(r[key]));
+                aData.forEach(o => collect(o[key]));
+                // Assign the first available gap per prefix
                 aData.filter(o => !o[key]).forEach(o => {
                     const sPre = prefixOf(o);
-                    mCnt[sPre] = (mCnt[sPre] || 0) + 1;
-                    o[key] = sPre + String(mCnt[sPre]).padStart(genDigits, '0');
+                    if (!mUsed[sPre]) { mUsed[sPre] = new Set(); }
+                    let n = 1;
+                    while (mUsed[sPre].has(n)) { n++; }
+                    mUsed[sPre].add(n);
+                    o[key] = sPre + String(n).padStart(genDigits, '0');
                 });
                 fillTechName();
             });

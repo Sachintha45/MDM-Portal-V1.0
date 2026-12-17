@@ -7,7 +7,8 @@
           xmlns:mdm="mdm.portal.control"
     xmlns:l="sap.ui.layout"
     controllerName="mdm.portal.controller.FieldGroups"
-    displayBlock="true">
+    displayBlock="true"
+    core:require="{ NavHome: 'mdm/portal/util/NavHome' }">
 
     <f:DynamicPage
         id="fieldGroupsPage"
@@ -22,7 +23,11 @@
 
                 <f:heading>
                     <VBox>
-                        <Title text="Section - Maintain Section" level="H2" wrapping="false"/>
+                        <HBox alignItems="Center">
+                            <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                    press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                            <Title text="Section - Maintain Section" level="H2" wrapping="false"/>
+                        </HBox>
                         <!-- <HBox class="sapUiTinyMarginTop">
                             <ObjectStatus id="countMain" text="{ui>/mainCount} main"
                                           state="Information" class="sapUiTinyMarginEnd"/>
@@ -33,45 +38,46 @@
                 </f:heading>
 
                 <f:snappedHeading>
-                    <Title text="Section" level="H3" wrapping="false"/>
+                    <HBox alignItems="Center">
+                        <Button icon="sap-icon://nav-back" type="Transparent" tooltip="Back to home"
+                                press="NavHome.toHome($controller)" class="sapUiTinyMarginEnd"/>
+                        <Title text="Section" level="H3" wrapping="false"/>
+                    </HBox>
                 </f:snappedHeading>
 
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
-                        <!-- Object-type toggle: Business Partner | Material -->
-                        <SegmentedButton id="objectClassToggle"
-                                         selectionChange=".onObjectClassChange"
-                                         selectedKey="BP">
-                            <items>
-                                <SegmentedButtonItem key="BP"       text="{i18n>toggle.businessPartner}"/>
-                                <SegmentedButtonItem key="MATERIAL" text="{i18n>toggle.material}"/>
-                            </items>
-                        </SegmentedButton>
                         <Button id="addGroupBtn" text="Create" icon="sap-icon://add" type="Emphasized" press=".onAdd">
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </Button>
-                        <MenuButton id="exportBtn" text="Download Section" icon="sap-icon://download"
-                                    tooltip="Download the field assignment data, or the empty upload template">
+                        <MenuButton id="exportBtn" text="Download" icon="sap-icon://download"
+                                    tooltip="Download sections data or an empty upload template">
                             <menu>
                                 <Menu>
                                     <MenuItem text="Download Data" icon="sap-icon://excel-attachment"
-                                              tooltip="The checked sections (all sections that match the filters if none is checked), one row per section"
-                                              press=".onDownloadData"/>
-                                    <MenuItem text="Download Data with Field Assignments" icon="sap-icon://excel-attachment"
-                                              tooltip="The checked sections (all sections that match the filters if none is checked) with their fields, one row per field, in the upload layout"
-                                              press=".onDownloadAssignments"/>
-                                    <MenuItem text="Download Template (Field Assignment)" icon="sap-icon://document"
-                                              tooltip="Empty upload file: Master Data Type, Parent Section, Sub Section (optional), Field Name — with a list of the sections"
-                                              press=".onDownloadTemplate"/>
+                                              tooltip="Sections with their field assignments in the upload layout"
+                                              press=".onDownloadSectionsData"/>
+                                    <MenuItem text="Download Template" icon="sap-icon://document"
+                                              tooltip="Empty upload file: Section ID, Section Label, Master Data Type, Section Type, Technical Field Name"
+                                              press=".onDownloadSectionsTemplate"/>
                                 </Menu>
                             </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </MenuButton>
-                        <Button id="uploadAssignBtn" class="mdmUploadBtn" text="Upload Field Assignment" icon="sap-icon://upload"
-                                tooltip="Put fields into sections from an Excel file (Master Data Type, Parent Section, Sub Section (optional), Field Name)"
-                                press=".onUploadPress">
+                        <MenuButton id="uploadAssignBtn" class="mdmUploadBtn" text="Upload" icon="sap-icon://upload"
+                                    tooltip="Upload sections and field assignments from an Excel file">
+                            <menu>
+                                <Menu>
+                                    <MenuItem text="Delta Upload" icon="sap-icon://add-document"
+                                              tooltip="Creates new sections and adds field assignments. Existing sections with a matching Section ID are updated. Nothing is deleted."
+                                              press=".onUploadSectionsDelta"/>
+                                    <MenuItem text="Full Upload" icon="sap-icon://upload-to-cloud"
+                                              tooltip="Replaces all sections and field assignments. Sections not assigned to a role are deleted. Field assignments are recreated from the file."
+                                              press=".onUploadSectionsFull"/>
+                                </Menu>
+                            </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
-                        </Button>
+                        </MenuButton>
                     </OverflowToolbar>
                 </f:actions>
 
@@ -90,38 +96,45 @@
                             <Label text="{i18n>filter.groupName}" labelFor="filterSearch" design="Bold"/>
                             <Input id="filterSearch" placeholder="Search…"
                                    showClearIcon="true" width="100%"
-                                   liveChange=".onFilterLiveChange"/>
+                                   showSuggestion="true" autocomplete="false"
+                                   maxSuggestionWidth="30rem"
+                                   suggestionItems="{path: 'ui>/sections', templateShareable: false}"
+                                   suggestionItemSelected=".onSearchSuggestionSelected"
+                                   liveChange=".onFilterLiveChange">
+                                <suggestionItems>
+                                    <core:ListItem key="{ui>id}" text="{ui>id}" additionalText="{ui>desc}"/>
+                                </suggestionItems>
+                            </Input>
                         </VBox>
                     </l:content>
                     <l:content>
                         <VBox>
-                            <Label text="{i18n>filter.groupType}" labelFor="filterGroupType" design="Bold"/>
-                            <Select id="filterGroupType" width="100%"
-                                    change=".onFilterChange" forceSelection="false">
-                                <core:Item key=""    text="{i18n>lbl.all}"/>
-                                <core:Item key="MAIN" text="{i18n>lbl.mainGroupBadge}"/>
-                                <core:Item key="SUB"  text="{i18n>lbl.subGroupBadge}"/>
-                            </Select>
-                        </VBox>
-                    </l:content>
-                    <l:content>
-                        <VBox>
-                            <Label text="{i18n>col.parent}" labelFor="filterParent" design="Bold"/>
-                            <mdm:SearchComboBox id="filterParent" width="100%"
-                                    selectionChange=".onFilterChange"
-                                    items="{path: 'filters>/parentGroups'}">
-                                <core:ListItem key="{filters>key}" text="{filters>text}"/>
+                            <Label text="{i18n>filter.masterDataType}"
+                                   labelFor="filterMasterDataType" design="Bold"/>
+                            <mdm:SearchComboBox id="filterMasterDataType" width="100%"
+                                    selectionChange=".onFilterChange" selectedKey=""
+                                    items="{path: 'ui>/masterDataTypes'}">
+                                <core:ListItem key="{ui>key}" text="{ui>text}"/>
                             </mdm:SearchComboBox>
+                        </VBox>
+                    </l:content>
+                    <l:content>
+                        <VBox>
+                            <Label text="Section Type" labelFor="filterGroupType" design="Bold"/>
+                            <Select id="filterGroupType" width="100%"
+                                    change=".onFilterChange" forceSelection="false" selectedKey=""
+                                    items="{path: 'ui>/groupTypes', templateShareable: false}">
+                                <core:Item key="{ui>key}" text="{ui>text}"/>
+                            </Select>
                         </VBox>
                     </l:content>
                     <l:content>
                         <VBox>
                             <Label text="{i18n>lbl.status}" labelFor="filterStatus" design="Bold"/>
                             <Select id="filterStatus" width="100%"
-                                    change=".onFilterChange" forceSelection="false">
-                                <core:Item key=""      text="{i18n>lbl.all}"/>
-                                <core:Item key="true"  text="{i18n>lbl.active}"/>
-                                <core:Item key="false" text="{i18n>lbl.inactive}"/>
+                                    change=".onFilterChange" forceSelection="false" selectedKey=""
+                                    items="{path: 'ui>/statuses', templateShareable: false}">
+                                <core:Item key="{ui>key}" text="{ui>text}"/>
                             </Select>
                         </VBox>
                     </l:content>
@@ -183,7 +196,7 @@
                             <Label text="Section ID" design="Bold"/>
                         </Column>
                         <Column id="colDescription" width="auto" vAlign="Middle" importance="High">
-                            <Label text="{i18n>col.description}" design="Bold"/>
+                            <Label text="Label" design="Bold"/>
                         </Column>
                         <Column id="colMdt"        width="11rem" vAlign="Middle" importance="High">
                             <Label text="Master Data Type" design="Bold"/>
@@ -200,22 +213,17 @@
                     </columns>
 
                     <items>
+                        <!-- every section on the same level; parent sections in dark blue, child sections in black
+                             (data-mdm-section on the row, styled in Consistency.css) -->
                         <ColumnListItem type="Active" press=".onRowPress">
+                            <customData>
+                                <core:CustomData key="mdm-section" value="{tree>kind}" writeToDom="true"/>
+                            </customData>
                             <cells>
 
-                                <!-- tree: indent, expand / collapse arrow (main groups with sub groups), section id -->
-                                <HBox alignItems="Center" wrap="NoWrap">
-                                    <HBox width="{tree>indent}"/>
-                                    <core:Icon src="{= ${tree>expanded} ? 'sap-icon://navigation-down-arrow' : 'sap-icon://navigation-right-arrow'}"
-                                               visible="{tree>hasChildren}"
-                                               tooltip="{= ${tree>expanded} ? 'Collapse' : 'Expand'}"
-                                               useIconTooltip="false"
-                                               class="mdmTreeToggle sapUiTinyMarginEnd"
-                                               press=".onToggle"/>
-                                    <Link text="{tree>id}" press=".onGroupLinkPress" wrapping="false"/>
-                                </HBox>
+                                <Link text="{tree>idDisplay}" press=".onGroupLinkPress" wrapping="false" class="mdmSectionId"/>
 
-                                <Text text="{tree>desc}" wrapping="false" maxLines="1"/>
+                                <Text text="{tree>desc}" wrapping="false" maxLines="1" class="mdmSectionLabel"/>
 
                                 <Text text="{tree>mdtText}" wrapping="false"/>
 

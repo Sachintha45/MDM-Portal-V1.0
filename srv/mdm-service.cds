@@ -157,11 +157,11 @@ service MDMPortalService {
             name3         : String(30);
             name4         : String(30);
             name5         : String(30);
-            desc1         : String(40);
-            desc2         : String(40);
-            desc3         : String(40);
-            desc4         : String(40);
-            desc5         : String(40);
+            desc1         : String(60);
+            desc2         : String(60);
+            desc3         : String(60);
+            desc4         : String(60);
+            desc5         : String(60);
             field1        : String(100);
             field2        : String(100);
             field3        : String(100);
@@ -323,6 +323,8 @@ service MDMPortalService {
             // empty or null = the saved value is kept
             long_description : String(500);
             source_table     : String(100);
+            // Grid Field: true/false/null (null = column not in the file, leave as is)
+            is_grid_field    : Boolean;
         },
         // used for the new fields of the file
         master_data_type : String(40),
@@ -384,15 +386,22 @@ service MDMPortalService {
     // key of your own = the section with the same Master Data Type, Parent Section
     // and Label, else a new one, ID generated), Master Data Type, Label, Parent
     // Section (Section ID, label, or a key from the file) and Field ID
+    // Copy a section with its field assignments (child sections are not copied)
+    action CopySection(source_group_id : String(100)) returns {
+        group_id    : String(100);
+        description : String(100);
+    };
+
     // (optional: the field is put into that section). With any error nothing
     // is saved.
     action UploadSections(
         rows : array of {
             section_id       : String(100);
-            master_data_type : String(100);
             label            : String(100);
-            parent_section   : String(100);
-            field            : String(100);
+            master_data_type : String(100);
+            section_type     : String(20);    // Parent Section / Child Section
+            parent_section   : String(100);   // Section ID of the parent (for child sections)
+            field            : String(100);   // Technical Field Name
         },
         // DELTA (default): existing records are updated, new ones added, nothing is deleted.
         // FULL: the same, and the records that are not in the file are deleted (kept when still in use);

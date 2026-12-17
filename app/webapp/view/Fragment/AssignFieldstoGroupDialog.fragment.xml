@@ -9,7 +9,8 @@
             contentHeight="36rem"
             draggable="true"
             resizable="true"
-            stretch="{device>/system/phone}">
+            stretch="{device>/system/phone}"
+            class="sapUiSizeCondensed">
 
         <subHeader>
             <Toolbar>
@@ -42,7 +43,7 @@
                 <items>
                     <ColumnListItem type="Active">
                         <cells>
-                            <ObjectIdentifier title="{assignFgPicker>field_id}"/>
+                            <Text text="{assignFgPicker>field_id}" wrapping="false" class="mdmBoldText"/>
                             <Text text="{assignFgPicker>technical_name}" wrapping="false"/>
                             <Text text="{assignFgPicker>description}" wrapping="false"/>
                             <Text text="{assignFgPicker>section_text}" wrapping="false" tooltip="{assignFgPicker>section_text}"/>
@@ -56,10 +57,11 @@
 
         <beginButton>
             <Button id="assignFgConfirmBtn"
-                    text="Assign Selected ({assignFgPicker>/selectedCount})"
+                    text="Assign Selected  ({assignFgPicker>/selectedCount})"
                     type="Emphasized"
                     enabled="{= ${assignFgPicker>/selectedCount} > 0 }"
-                    press=".onAssignFgConfirm"/>
+                    press=".onAssignFgConfirm"
+                    class="sapUiSmallMarginEnd"/>
         </beginButton>
         <endButton>
             <Button text="Cancel"

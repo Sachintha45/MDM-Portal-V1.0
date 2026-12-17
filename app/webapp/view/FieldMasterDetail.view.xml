@@ -91,33 +91,32 @@
                                             <core:Item key="{lookups>key}" text="{lookups>text}"/>
                                         </Select>
                                     </VBox>
-                                    <!-- Active / Data Check / Search Help on one line, no scroll bar -->
-                                    <HBox alignItems="Start" width="100%" class="mdmFlagRow">
-                                        <VBox class="sapUiSmallMarginEnd">
-                                            <Label text="{i18n>lbl.dataCheck}" labelFor="cbSapValidation"/>
-                                            <CheckBox id="cbSapValidation"
-                                                      text="{i18n>lbl.sapLevelValidation}"
-                                                      selected="{sap_validation}"
-                                                      select=".onSapValidationChange" editable="{view>/editMode}"/>
-                                        </VBox>
-                                        <!-- Search Help: either this or Data Check (only for an Input field) -->
-                                        <VBox class="sapUiSmallMarginEnd">
-                                            <Label text="Search Help" labelFor="cbSearchHelp"/>
-                                            <CheckBox id="cbSearchHelp"
-                                                      selected="{view>/searchHelpOn}"
-                                                      select=".onSearchHelpToggle"
-                                                      tooltip="{= ${view>/displayKey} === 'INPUT' ? 'Values are picked from a search help (select it on the Search Help tab)' : 'Only for Display Type Input' }"
-                                                      editable="{= ${view>/editMode} &amp;&amp; ${view>/displayKey} === 'INPUT' }"/>
-                                        </VBox>
-                                         <VBox class="sapUiSmallMarginEnd">
-                                            <Label text="{i18n>lbl.active}"/>
+                                    <VBox>
+                                        <CheckBox id="cbSapValidation"
+                                                  text="Enable SAP Validation"
+                                                  selected="{sap_validation}"
+                                                  select=".onSapValidationChange" editable="{view>/editMode}"/>
+                                        <CheckBox id="cbSearchHelp"
+                                                  text="Enable Search Help"
+                                                  selected="{view>/searchHelpOn}"
+                                                  select=".onSearchHelpToggle"
+                                                  tooltip="{= ${view>/displayKey} === 'INPUT' ? 'Values are picked from a search help (select it on the Search Help tab)' : 'Only for Display Type Input' }"
+                                                  editable="{= ${view>/editMode} &amp;&amp; ${view>/displayKey} === 'INPUT' }"/>
+                                        <CheckBox id="cbGridField"
+                                                  text="Grid Field"
+                                                  selected="{is_grid_field}"
+                                                  select=".onFieldChange"
+                                                  tooltip="Mark this field as available for use as a column in Grid-type fields"
+                                                  editable="{view>/editMode}"/>
+                                        <HBox alignItems="Center" class="sapUiTinyMarginTop">
+                                            <Label text="Active" class="sapUiSmallMarginEnd"/>
                                             <Switch id="swActive"
                                                     state="{active}"
                                                     customTextOn="Yes"
                                                     customTextOff="No"
                                                     change=".onFieldChange" enabled="{view>/editMode}"/>
-                                        </VBox>
-                                    </HBox>
+                                        </HBox>
+                                    </VBox>
                                 </layout:content>
                             </layout:Grid>
 
@@ -173,7 +172,7 @@
 
                     <!-- ── Dropdown Values tab (only when Display Type = Dropdown) ── -->
                     <IconTabFilter text="Dropdown" key="dropdown"
-                                   visible="{= !${grid} &amp;&amp; ${path:'display_type', targetType:'any'} === 'DROPDOWN' }">
+                                   visible="{= ${path:'display_type', targetType:'any'} === 'DROPDOWN' }">
                         <VBox class="sapUiMediumMarginBeginEnd">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear">
@@ -210,7 +209,7 @@
 
                     <!-- ── Search Help tab (only when the Search Help check box is ticked: stored as display type SEARCH_HELP) ── -->
                     <IconTabFilter text="Search Help" key="valuehelp"
-                                   visible="{= !${grid} &amp;&amp; ${path:'display_type', targetType:'any'} === 'SEARCH_HELP' }">
+                                   visible="{= ${path:'display_type', targetType:'any'} === 'SEARCH_HELP' }">
                         <VBox class="sapUiMediumMarginBeginEnd">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="Search Help" level="H4"/></Toolbar></headerToolbar><content>
@@ -476,7 +475,7 @@
                          separate fetch/filter needed, scoped automatically
                          to this field via the parent context). -->
                     <IconTabFilter text="{i18n>tab.gridColumns}" key="gridcolumns"
-                                   visible="{grid}" count="{view>/gridColumnCount}">
+                                   visible="{= ${path:'display_type', targetType:'any'} === 'GRID_TABLE' }" count="{view>/gridColumnCount}">
                         <VBox class="sapUiMediumMarginBeginEnd">
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>

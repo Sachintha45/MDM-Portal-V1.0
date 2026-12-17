@@ -8,7 +8,8 @@ sap.ui.define([
     ,"mdm/portal/util/CascadeFilters"
     ,"mdm/portal/util/DropdownHeader"
     ,"mdm/portal/util/PanelToggle"
-], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager, LeaveGuard, CascadeFilters, DropdownHeader, PanelToggle) {
+    ,"mdm/portal/util/ListFilterReset"
+], function (UIComponent, ODataModel, TruncationTooltip, ColumnResizing, TablePager, LeaveGuard, CascadeFilters, DropdownHeader, PanelToggle, ListFilterReset) {
     "use strict";
 
     // Update groups used by each detail screen. A failed Save leaves the new
@@ -32,6 +33,14 @@ sap.ui.define([
         metadata: { manifest: "json" },
         init: function () {
             UIComponent.prototype.init.apply(this, arguments);
+            // Inject group header colors for BP Role field assignment
+            var oStyle = document.createElement("style");
+            oStyle.textContent =
+                "html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmParentGroupHeader, html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmParentGroupHeader > td { background-color: #f5c518 !important; border-top: 2px solid #d4a800 !important; }" +
+                "html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmParentGroupHeader .sapMGHLITitle { color: #1d2d3e !important; font-weight: 700 !important; font-size: 0.8125rem !important; }" +
+                "html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader, html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader > td { background-color: #d4e6f1 !important; border-top: 2px solid #5dade2 !important; }" +
+                "html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader .sapMGHLITitle { color: #1d2d3e !important; font-weight: 600 !important; }";
+            document.head.appendChild(oStyle);
             TruncationTooltip.install();
             ColumnResizing.install();
             DropdownHeader.install();   // fixed title row in two-column dropdowns
@@ -54,6 +63,15 @@ sap.ui.define([
             LeaveGuard.install(oRouter);
             // header filters of the list pages narrow each other down
             CascadeFilters.install(oRouter);
+            // list header filters are cleared when the list is opened from another menu item
+            ListFilterReset.install(oRouter);
+            // the approval screens moved to new URLs (Approval Levels / Conditions / Flows):
+            // an old bookmark (#/releasecodes…, #/releasecriteria…, #/releasestrategies…) opens the same screen
+            var sHash = window.location.hash || "";
+            var sNew = sHash.replace(/^#\/releasecodes(?=\/|$)/, "#/approvallevels")
+                .replace(/^#\/releasecriteria(?=\/|$)/, "#/approvalconditions")
+                .replace(/^#\/releasestrategies(?=\/|$)/, "#/approvalflows");
+            if (sNew !== sHash) { window.history.replaceState(window.history.state, "", sNew); }
             oRouter.initialize();
         }
     });

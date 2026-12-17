@@ -405,7 +405,7 @@ sap.ui.define([
                 started          : false,
                 hasRoles         : false,
                 canSave          : false,
-                categoryId       : "",
+                categoryId       : "Organization",
                 extendBp         : "",
                 // Extend-mode: the selected existing BP record
                 extendBpData     : null,
@@ -494,9 +494,20 @@ sap.ui.define([
             var pCat = oModel.bindList("/BPCategories", null, [new Sorter("sequence")], [
                 new Filter("active", FilterOperator.EQ, true)
             ]).requestContexts(0, 200).then(function (aCtx) {
-                this.getView().getModel("cat").setProperty("/items", aCtx.map(function (c) {
+                var aItems = aCtx.map(function (c) {
                     return { key: c.getProperty("category_id"), text: c.getProperty("description") };
-                }));
+                });
+                this.getView().getModel("cat").setProperty("/items", aItems);
+                // Set default category display text
+                var sCurCat = this._oRt.getProperty("/categoryId");
+                if (sCurCat) {
+                    var oCat = aItems.find(function (c) { return c.key === sCurCat; });
+                    if (oCat) {
+                        this._oRt.setProperty("/catDisp", oCat.text);
+                        this._oRt.setProperty("/started", true);
+                        this._oRt.setProperty("/subtitle", "New BP \u00b7 select roles to generate the form");
+                    }
+                }
             }.bind(this)).catch(this._loadError("categories"));
 
             // BP Roles
@@ -571,7 +582,14 @@ sap.ui.define([
 
             // An existing request is only filled in once these are there:
             // its category, number range and role texts are read from them
-            this._pLookups = Promise.all([pCat, pRoles, pAg]);
+            this._pLookups = Promise.all([pCat, pRoles, pAg]).then(function () {
+                // After all lookups loaded: apply default category if set
+                var sCat = this._oRt.getProperty("/categoryId");
+                if (sCat && !this._oRt.getProperty("/crId")) {
+                    this._refreshConfigStatus();
+                    this._recomputeCanSave();
+                }
+            }.bind(this));
 
             // Field Groups (for tab labels / icons)
             // Explicit $select: the model uses autoExpandSelect, so without it
@@ -613,7 +631,7 @@ sap.ui.define([
 
         // ── Step 0 handlers ──────────────────────────────────────────
         onCategoryChange: function (oEvent) {
-            var oItem = oEvent.getParameter("selectedItem") || oEvent.getSource().getSelectedItem();
+            var oItem = oEvent.getParameter("item") || oEvent.getParameter("selectedItem") || oEvent.getSource().getSelectedItem();
             var sKey  = oItem ? oItem.getKey() : "";
             this._oRt.setProperty("/mode", "CREATE");
             this._oRt.setProperty("/categoryId", sKey);
@@ -1835,12 +1853,12 @@ sap.ui.define([
                     }.bind(this));
 
                     var oSubMeta = this._mGroups[oBucket.key] || {};
-                    var oPanel = new Panel({
-                        headerText: (oSubMeta.description || oBucket.key) + " (" + oBucket.fields.length + ")",
-                        expandable: true, expanded: iIdx === 0, content: [oPanelContent]
-                    });
-                    oPanel.addStyleClass("sapUiNoContentPadding");
-                    oTabContent.addItem(oPanel);
+                    var sSubTitle = oSubMeta.description || oBucket.key;
+                    var oSubTitle = new sap.m.Title({ text: sSubTitle, level: "H5" });
+                    oSubTitle.addStyleClass("mdmSubSectionTitle");
+                    var oSubBox = new sap.m.VBox({ items: [oSubTitle, oPanelContent] });
+                    oSubBox.addStyleClass("mdmSubSectionBox");
+                    oTabContent.addItem(oSubBox);
                 }.bind(this));
 
                 var oTab = new IconTabFilter({
@@ -1892,9 +1910,14 @@ sap.ui.define([
             });
 
             // cells a field asks for: from its length (1-6 characters: 2 cells … 50+: all 9)
-            var cellsOf = function (f, bSized) {
-                if (!bSized || !f.length) { return FIELD_CELLS; }
-                return Math.max(2, Math.min(FIELD_CELLS, Math.ceil(f.length / 6) + 1));
+            var cellsOf = function (f, bSized, bMulti) {
+                if (!bSized || !f.length) { return bMulti && !f.descBeside ? 3 : FIELD_CELLS; }
+                var iCells = Math.max(2, Math.min(FIELD_CELLS, Math.ceil(f.length / 6) + 1));
+                // On multi-field lines without description: use minimal cells based on field length
+                if (bMulti && !f.descBeside) {
+                    iCells = f.length <= 5 ? 2 : f.length <= 15 ? 3 : f.length <= 30 ? 4 : 5;
+                }
+                return iCells;
             };
 
             // width of the label column in rem: the longest label, 5 to 16 (longer ones wrap)
@@ -1907,9 +1930,9 @@ sap.ui.define([
                 var bSized = aF.length > 1 || !!aF[0].line;
                 var aLabels = aF.map(function (f) { return f.lineLabel; }).filter(Boolean);
                 var bOwnLabels = aLabels.some(function (s) { return s !== aLabels[0]; });
-                var sLabel = bOwnLabels ? (aF[0].lineLabel || aF[0].description)
-                    : (aF.length === 1 && !aF[0].lineLabel) ? aF[0].description
-                    : (aLabels[0] || aF.map(function (f) { return f.description; }).join(" / "));
+                // Use only the line label maintained at BP role level; empty = no label
+                var sLabel = (aF.length === 1) ? (aF[0].lineLabel || "")
+                    : (aLabels[0] || aF.map(function (f) { return f.lineLabel || ""; }).filter(Boolean).join(" / "));
                 var fnRequired = function (f) { return f.status === "REQUIRED"; };
                 // the fields a label stands for: own labels = up to the next labelled field
                 var fnLabelled = function (i) {
@@ -1918,17 +1941,20 @@ sap.ui.define([
                     return aF.slice(i, iEnd);
                 };
                 var oLabel = new Label({
-                    text: sLabel,
-                    showColon: true,
+                    text: sLabel || "\u00a0",
+                    showColon: !!sLabel,
                     wrapping: true,
-                    required: fnLabelled(0).some(fnRequired),
+                    required: sLabel ? fnLabelled(0).some(fnRequired) : false,
                     layoutData: new GridData({ span: "XL3 L3 M3 S12", linebreak: true })
                 });
+                if (!sLabel) { oLabel.addStyleClass("mdmEmptyLabel"); }
                 // + colon, required star and the space to the first field
                 iLabelRem = Math.max(iLabelRem, Math.min(16, Math.ceil((oMeasure.measureText(sLabel).width * 1.08 + 34) / 16)));
                 oLabel.addStyleClass("mdmLayoutLabel");   // in line with the input text
                 oGrid.addContent(oLabel);
 
+                // Mark fields on multi-field lines
+                if (aF.length > 1) { aF.forEach(function (f) { f._multiLine = true; }); }
                 // the controls of the line, with the cells each asks for
                 var aParts = [];
                 aF.forEach(function (f, i) {
@@ -1943,7 +1969,7 @@ sap.ui.define([
                         aParts.push({ ctrl: oOwn, label: true, cells: Math.min(3, Math.ceil((f.lineLabel.length + 2) / 13)) });
                     }
                     if (aF.length > 1 && oCtrl.setTooltip && !oCtrl.getTooltip()) { oCtrl.setTooltip(f.description); }
-                    aParts.push({ ctrl: oCtrl, cells: cellsOf(f, bSized) });
+                    aParts.push({ ctrl: oCtrl, cells: cellsOf(f, bSized, aF.length > 1) });
                     var oDesc = f.descBeside && this._descBesideText(f);
                     if (oDesc) { aParts.push({ ctrl: oDesc, cells: DESC_CELLS, desc: true }); }
                 }.bind(this));
@@ -1965,13 +1991,29 @@ sap.ui.define([
                         iUsed += p.cells;
                     });
                 }
-                aParts.forEach(function (p) {
-                    p.ctrl.setLayoutData(new GridData({
-                        span: "XL" + p.cells + " L" + p.cells + " M" + p.cells + " S12"
+                // Multi-field line with no own labels and no desc beside: wrap in HBox for tight layout
+                var bTightLine = aF.length > 1 && !bOwnLabels && !aParts.some(function (p) { return p.desc; });
+                if (bTightLine) {
+                    var oHBox = new sap.m.HBox({ alignItems: "Center" });
+                    aParts.forEach(function (p) {
+                        if (!p.label) { oHBox.addItem(p.ctrl); }
+                    });
+                    oHBox.addStyleClass("mdmTightFields");
+                    var iTotalCells = aParts.reduce(function (n, p) { return n + (p.label ? 0 : p.cells); }, 0);
+                    iTotalCells = Math.min(FIELD_CELLS, Math.max(iTotalCells, aF.length * 2));
+                    oHBox.setLayoutData(new GridData({
+                        span: "XL" + iTotalCells + " L" + iTotalCells + " M" + iTotalCells + " S12"
                     }));
-                    p.ctrl.addStyleClass("mdmLayoutField mdmC" + p.cells);
-                    oGrid.addContent(p.ctrl);
-                });
+                    oGrid.addContent(oHBox);
+                } else {
+                    aParts.forEach(function (p) {
+                        p.ctrl.setLayoutData(new GridData({
+                            span: "XL" + p.cells + " L" + p.cells + " M" + p.cells + " S12"
+                        }));
+                        p.ctrl.addStyleClass("mdmLayoutField mdmC" + p.cells);
+                        oGrid.addContent(p.ctrl);
+                    });
+                }
             }.bind(this));
             oGrid.addStyleClass("mdmLw" + iLabelRem);
         },
@@ -2694,12 +2736,14 @@ sap.ui.define([
                 // valueHelpOnly=false lets the user type directly.
                 // On change we validate the typed value against the value list
                 // and show an error state if it's not a valid key.
+                var iVhLen = f.length || 40;
+                var sVhWidth = Math.min(Math.max(iVhLen * 0.65 + 2, 3), 40) + "rem";
                 var oVhInput = new Input({
                     value        : sPath,
                     editable     : true,
-                    valueHelpOnly: false,      // allow free typing
+                    valueHelpOnly: false,
                     showValueHelp: true,
-                    width        : "100%",
+                    width        : sVhWidth,
                     maxLength    : f.length || 0,
                     placeholder  : sEntitySet ? "Type or search\u2026" : "Enter value\u2026"
                 });
@@ -2751,8 +2795,11 @@ sap.ui.define([
                 return oVhInput;
             }
 
+            // Auto-size input width based on max length using character width
+            var iLen = f.length || 40;
+            var sWidth = Math.min(Math.max(iLen * 0.65 + 2, 3), 40) + "rem";
             var oInput = new Input({
-                value: sPath, editable: bEditable, width: "100%",
+                value: sPath, editable: bEditable, width: sWidth,
                 type: f.data_type === "INTEGER" || f.data_type === "DECIMAL" ? "Number" : "Text",
                 maxLength: f.length || 0
             });

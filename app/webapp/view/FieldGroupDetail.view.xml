@@ -179,6 +179,8 @@
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="{i18n>fieldGroupDetail.assignedFieldsDesc}" level="H4"/>
                                 <ToolbarSpacer/>
+                                <Button id="btnRemoveFields" text="Remove Selected" icon="sap-icon://delete" type="Reject"
+                                        press=".onRemoveSelectedFields" visible="false"/>
                                 <Button icon="sap-icon://add"
                                         text="Assign Fields"
                                         type="Emphasized"
@@ -190,23 +192,21 @@
                                    noDataText="No fields assigned to this group yet."
                                    fixedLayout="true"
                                    alternateRowColors="true"
-                                   groupHeaderFactory=".getFieldGroupHeader"
+                                   mode="{= ${view>/editMode} ? 'MultiSelect' : 'None' }"
+                                   selectionChange=".onFieldSelectionChange"
+                                   updateFinished=".onAssignedFieldsRendered"
                                    items="{
-                                       path: 'assignedFields>/items',
-                                       sorter: [
-                                           {path: 'group_key', group: true},
-                                           {path: 'field_id'}
-                                       ]
+                                       path: 'assignedFields>/items'
                                    }">
                                 <columns>
-                                    <Column width="8rem">
-                                        <Label text="{i18n>col.fieldId}" design="Bold"/>
-                                    </Column>
                                     <Column width="10rem">
                                         <Label text="Technical Name" design="Bold"/>
                                     </Column>
                                     <Column>
                                         <Label text="{i18n>col.description}" design="Bold"/>
+                                    </Column>
+                                    <Column width="8rem">
+                                        <Label text="{i18n>col.fieldId}" design="Bold"/>
                                     </Column>
                                     <Column width="6rem">
                                         <Label text="{i18n>col.dataType}" design="Bold"/>
@@ -217,23 +217,23 @@
                                     <Column width="5rem" hAlign="Center">
                                         <Label text="{i18n>lbl.status}" design="Bold"/>
                                     </Column>
-                                    <Column visible="{view>/editMode}" width="3rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem>
+                                    <ColumnListItem highlight="{= ${assignedFields>_isSeparator} ? 'Information' : 'None' }"
+                                                    class="{= ${assignedFields>_isSeparator} ? 'mdmChildSectionHeader' : '' }">
                                         <cells>
-                                            <Text text="{assignedFields>field_id}" wrapping="false" class="mdmBoldText"/>
-                                            <Text text="{assignedFields>technical_name}" wrapping="false"/>
-                                            <Text text="{assignedFields>description}" wrapping="false"/>
-                                            <Text text="{assignedFields>data_type}"   wrapping="false"/>
-                                            <Text text="{assignedFields>display_type}" wrapping="false"/>
-                                            <ObjectStatus
-                                                text="{= ${assignedFields>active} ? 'Active' : 'Inactive'}"
-                                                state="{= ${assignedFields>active} ? 'Success' : 'Error'}"/>
+                                            <Text text="{= ${assignedFields>_isSeparator} ? ${assignedFields>_separatorTitle} : ${assignedFields>technical_name} }"
+                                                  wrapping="false" class="{= ${assignedFields>_isSeparator} ? 'mdmSectionSepText' : 'mdmBoldText' }"/>
+                                            <Text text="{= ${assignedFields>_isSeparator} ? '' : ${assignedFields>description} }" wrapping="false"/>
+                                            <Text text="{= ${assignedFields>_isSeparator} ? '' : ${assignedFields>field_id} }" wrapping="false"/>
+                                            <Text text="{= ${assignedFields>_isSeparator} ? '' : ${assignedFields>data_type} }" wrapping="false"/>
+                                            <Text text="{= ${assignedFields>_isSeparator} ? '' : ${assignedFields>display_type} }" wrapping="false"/>
+                                            <Text text="{= ${assignedFields>_isSeparator} ? '' : (${assignedFields>active} ? 'Active' : 'Inactive') }" wrapping="false"/>
                                             <Button icon="sap-icon://decline"
                                                     type="Transparent"
                                                     tooltip="Remove from group"
-                                                    press=".onRemoveFieldFromGroup" visible="{view>/editMode}"/>
+                                                    visible="false"
+                                                    press=".onRemoveFieldFromGroup"/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>

@@ -51,8 +51,9 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Reference Data Table" required="true" labelFor="selVt"/>
-                                        <Input id="inVt" width="100%" editable="false" visible="{= !${view>/editMode} }"
-                                               value="{path: 'sh>/value_table', formatter: '.vtText'}"/>
+                                        <Link id="inVt" visible="{= !${view>/editMode} }"
+                                              text="{path: 'sh>/value_table', formatter: '.vtText'}"
+                                              press=".onValueTableLinkPress" class="sapUiTinyMarginTop"/>
                                         <ComboBox id="selVt" selectedKey="{sh>/value_table}" width="100%"
                                                   showSecondaryValues="true" visible="{view>/editMode}" filterSecondaryValues="true"
                                                   placeholder="Select the value table to read"
@@ -64,7 +65,7 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Active" labelFor="swActive"/>
-                                        <Switch id="swActive" state="{sh>/is_active}" enabled="{view>/isNew}" change=".onChanged"/>
+                                        <Switch id="swActive" state="{sh>/is_active}" enabled="{view>/editMode}" change=".onChanged"/>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
@@ -86,24 +87,22 @@
                                     <Column><Label text="Description" design="Bold"/></Column>
                                     <Column width="6rem"><Label text="Import" design="Bold"/></Column>
                                     <Column width="6rem"><Label text="Export" design="Bold"/></Column>
-                                    <Column width="20rem"><Label text="Ref screen field" design="Bold" required="true"/></Column>
+                                    <Column width="20rem"><Label text="Ref screen field" design="Bold"/></Column>
                                 </columns>
                                 <items>
                                     <ColumnListItem vAlign="Middle">
                                         <cells>
                                             <Text text="{sh>technical_name}" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{sh>description}" wrapping="false"/>
-                                            <CheckBox selected="{sh>is_import}" editable="{view>/editMode}" select=".onChanged"/>
-                                            <CheckBox selected="{sh>is_export}" editable="{view>/editMode}" select=".onChanged"/>
+                                            <CheckBox selected="{sh>is_import}" editable="{= ${view>/editMode} &amp;&amp; !${sh>is_export} }" select=".onChanged"/>
+                                            <CheckBox selected="{sh>is_export}" editable="{view>/editMode}" select=".onExportChanged"/>
                                             <HBox>
                                                 <Text text="{path: 'sh>ref_field', formatter: '.refText'}" wrapping="false"
                                                       visible="{= !${view>/editMode} }"/>
                                                 <Input visible="{view>/editMode}" width="100%"
-                                                       value="{sh>ref_field}" showValueHelp="true" valueHelpOnly="true"
-                                                       valueHelpRequest=".onRefValueHelp"
-                                                       valueState="{= ${view>/editMode} &amp;&amp; !${sh>ref_field} ? 'Error' : 'None' }"
-                                                       valueStateText="Reference screen field is mandatory."
-                                                       placeholder="Select the screen field"/>
+                                                       value="{sh>ref_field_text}" showValueHelp="true" valueHelpOnly="true"
+                                                       valueHelpRequest=".onRefValueHelp" enabled="{= !${sh>_refDisabled} }"
+                                                       placeholder="{= ${sh>_refDisabled} ? '' : 'Select the screen field' }"/>
                                             </HBox>
                                         </cells>
                                     </ColumnListItem>
@@ -121,17 +120,17 @@
                         <Table id="usageTable" class="sapMDMFormalTable" noDataText="Not used by any screen field yet."
                                fixedLayout="true" alternateRowColors="true" items="{usage>/items}">
                             <columns>
-                                <Column width="10rem"><Label text="Field ID" design="Bold"/></Column>
+                                <Column width="8rem"><Label text="Field ID" design="Bold"/></Column>
+                                <Column width="10rem"><Label text="Technical Name" design="Bold"/></Column>
                                 <Column><Label text="Description" design="Bold"/></Column>
-                                <Column width="9rem"><Label text="Used as" design="Bold"/></Column>
                                 <Column width="9rem"><Label text="Display Type" design="Bold"/></Column>
                             </columns>
                             <items>
-                                <ColumnListItem type="Inactive">
+                                <ColumnListItem type="Active" press=".onUsageRowPress">
                                     <cells>
-                                        <Text text="{usage>field_id}" wrapping="false"/>
+                                        <Link text="{usage>field_id}" wrapping="false" press=".onUsageLinkPress"/>
+                                        <Text text="{usage>technical_name}" wrapping="false" class="mdmBoldText"/>
                                         <Text text="{usage>description}" wrapping="false"/>
-                                        <Text text="{usage>kind}" wrapping="false"/>
                                         <Text text="{usage>display_type}" wrapping="false"/>
                                     </cells>
                                 </ColumnListItem>

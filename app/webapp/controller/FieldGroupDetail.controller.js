@@ -425,6 +425,7 @@ sap.ui.define([
             // Group labels keyed by group_id; NO_SUBGROUP_KEY is the catch-all
             // bucket for fields assigned straight to the main group.
             this._oGroupLabels = {};
+            this._oGroupNames = {};
             this._oGroupLabels[NO_SUBGROUP_KEY] = "No Sub-Group";
 
             // For a MAIN group, also include fields belonging to any of its
@@ -436,6 +437,7 @@ sap.ui.define([
             var pGroupIds;
             if (bIsMain) {
                 this._oGroupLabels[sGroupId] = oCtx.getProperty("description") || sGroupId;
+                this._oGroupNames[sGroupId] = oCtx.getProperty("technical_name") || "";
 
                 var aAllIds = [sGroupId];
                 var fnFetchLevel = function (aParentIds) {
@@ -445,12 +447,13 @@ sap.ui.define([
                     return oModel.bindList("/FieldGroups", null, null, [
                         new Filter({ filters: aParentFilters, and: false })
                     ], {
-                        $select: "group_id,description"
+                        $select: "group_id,description,technical_name"
                     }).requestContexts(0, Infinity).then(function (aCtx) {
                         if (!aCtx.length) { return; }
                         var aChildIds = aCtx.map(function (c) {
                             var sId = c.getProperty("group_id");
                             this._oGroupLabels[sId] = c.getProperty("description") || sId;
+                            this._oGroupNames[sId] = c.getProperty("technical_name") || "";
                             aAllIds.push(sId);
                             return sId;
                         }.bind(this));
@@ -486,11 +489,12 @@ sap.ui.define([
                     var sFid = c.getProperty("field_id");
                     if (oSeen[sFid]) { return; }
                     oSeen[sFid] = true;
-                    // Group by sub-group when the field has one; fields assigned
-                    // directly to the main group (no sub-group) fall into the
-                    // NO_SUBGROUP_KEY catch-all bucket.
                     var sSubGroup = c.getProperty("sub_group_group_id");
-                    var sGroupKey = sSubGroup || NO_SUBGROUP_KEY;
+                    var sMainGroup = c.getProperty("main_group_group_id");
+                    // Fields directly on the current section: no group header (sort_order 0, group_key "_SELF")
+                    // Fields on child sections: group header with child section ID and description (sort_order 1)
+                    var bSelf = (!sSubGroup && sMainGroup === sGroupId) || (sSubGroup === sGroupId);
+                    var sGroupKey = bSelf ? "0_SELF" : ("1_" + (sSubGroup || sMainGroup || NO_SUBGROUP_KEY));
                     oGroupCounts[sGroupKey] = (oGroupCounts[sGroupKey] || 0) + 1;
                     aItems.push({
                         field_id            : sFid,
@@ -499,40 +503,72 @@ sap.ui.define([
                         data_type           : c.getProperty("data_type"),
                         display_type        : c.getProperty("display_type"),
                         active              : c.getProperty("active"),
-                        main_group_group_id : c.getProperty("main_group_group_id"),
-                        sub_group_group_id  : c.getProperty("sub_group_group_id"),
-                        group_key           : sGroupKey
+                        main_group_group_id : sMainGroup,
+                        sub_group_group_id  : sSubGroup,
+                        group_key           : sGroupKey,
+                        sort_order          : bSelf ? 0 : 1
                     });
-                });
+                }.bind(this));
                 this._oGroupCounts = oGroupCounts;
-                this.getView().getModel("assignedFields").setProperty("/items", aItems);
-                this._oViewModel.setProperty("/assignedFieldCount", String(aItems.length));
+                // Sort: current section first, then child sections by group_key, then by field_id
+                aItems.sort(function (a, b) {
+                    if (a.sort_order !== b.sort_order) { return a.sort_order - b.sort_order; }
+                    if (a.group_key !== b.group_key) { return a.group_key < b.group_key ? -1 : 1; }
+                    return (a.field_id || "").localeCompare(b.field_id || "");
+                });
+                // Count fields per group_key
+                var mCnt = {};
+                aItems.forEach(function (item) { mCnt[item.group_key] = (mCnt[item.group_key] || 0) + 1; });
+                console.log("[MDM] assignedFields: " + aItems.length + " items, groups:", JSON.stringify(mCnt), "labels:", JSON.stringify(this._oGroupLabels));
+                // Insert separator rows before each child section's fields
+                var aFinal = [];
+                var sLastGroup = null;
+                var iFieldCount = 0;
+                aItems.forEach(function (item) {
+                    if (item.group_key !== sLastGroup) {
+                        sLastGroup = item.group_key;
+                        if (item.sort_order === 1) {
+                            var sSepId = item.group_key.replace(/^1_/, "");
+                            var sSepDesc = (this._oGroupLabels && this._oGroupLabels[sSepId]) || "";
+                            var iCnt = mCnt[item.group_key] || 0;
+                            aFinal.push({
+                                _isSeparator: true,
+                                _separatorTitle: sSepId + (sSepDesc ? " \u2014 " + sSepDesc : "") + " \u2014 " + iCnt + (iCnt === 1 ? " field" : " fields")
+                            });
+                        }
+                    }
+                    iFieldCount++;
+                    aFinal.push(item);
+                }.bind(this));
+                this.getView().getModel("assignedFields").setProperty("/items", aFinal);
+                this._oViewModel.setProperty("/assignedFieldCount", String(iFieldCount));
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Could not load fields: " + e.message);
             });
         },
 
-        // Renders the section header row when the Assigned Fields table is
-        // grouped by sub-group (see the 'sorter' on fieldsTable's items
-        // binding, and _loadAssignedFields above which builds group_key /
-        // _oGroupLabels / _oGroupCounts for this).
-        getFieldGroupHeader: function (oGroup) {
-            var sKey   = oGroup.key;
-            var iCount = (this._oGroupCounts && this._oGroupCounts[sKey]) || 0;
-            var sCountText = iCount + (iCount === 1 ? " field" : " fields");
-
-            var sTitle;
-            if (sKey === NO_SUBGROUP_KEY) {
-                sTitle = "No Sub-Group — " + sCountText;
-            } else {
-                var sLabel = (this._oGroupLabels && this._oGroupLabels[sKey]) || sKey;
-                // Includes the raw ID alongside the description — two
-                // different sub-groups (at different nesting depths, or
-                // just coincidentally) can share the same description, so
-                // the ID is what actually disambiguates them.
-                sTitle = sLabel + " (" + sKey + ") — " + sCountText;
-            }
-            return new GroupHeaderListItem({ title: sTitle, upperCase: false });
+        // After the assigned fields table renders, apply colspan to separator rows
+        onAssignedFieldsRendered: function () {
+            var oTable = this.byId("fieldsTable");
+            if (!oTable) { return; }
+            var aDomRef = oTable.$().find("tbody tr");
+            var aItems = oTable.getItems();
+            aItems.forEach(function (oItem, i) {
+                var oCtx = oItem.getBindingContext("assignedFields");
+                if (!oCtx || !oCtx.getProperty("_isSeparator")) { return; }
+                var oRow = aDomRef.eq(i);
+                if (!oRow.length) { return; }
+                // Apply colspan and styling
+                var aCells = oRow.find("td");
+                if (aCells.length > 1) {
+                    aCells.eq(0).attr("colspan", aCells.length).css({ "overflow": "visible", "white-space": "nowrap" });
+                    aCells.slice(1).hide();
+                }
+                // Apply child section colors — use golden yellow like BP Role parent for visibility
+                oRow[0].style.cssText = "background-color: #f5c518 !important; border-top: 2px solid #d4a800 !important; border-bottom: 1px solid #d4a800 !important;";
+                oRow.find("td").each(function () { this.style.backgroundColor = "#f5c518"; this.style.setProperty("background-color", "#f5c518", "important"); });
+                oRow.find(".mdmSectionSepText").each(function () { this.style.cssText = "color: #1d2d3e !important; font-weight: 700 !important; font-size: 0.8125rem !important;"; });
+            });
         },
 
         // ── Assign Fields to Group ───────────────────────────────────
@@ -611,6 +647,7 @@ sap.ui.define([
                     controller: this
                 }).then(function (oDialog) {
                     this._oAssignFgDialog = oDialog;
+                    oDialog.addStyleClass("sapUiSizeCompact");
                     this.getView().addDependent(oDialog);
                     fnOpen();
                 }.bind(this));
@@ -719,6 +756,97 @@ sap.ui.define([
         // main_group_group_id is this group, or because its sub_group is one
         // of this main group's sub-groups (see _loadAssignedFields) — so we
         // clear whichever FK actually matches, not always main_group blindly.
+        onFieldSelectionChange: function () {
+            var oTable = this.byId("fieldsTable");
+            var aSelected = oTable.getSelectedItems().filter(function (o) {
+                var oCtx = o.getBindingContext("assignedFields");
+                return oCtx && !oCtx.getProperty("_isSeparator");
+            });
+            this.byId("btnRemoveFields").setVisible(aSelected.length > 0);
+        },
+
+        onRemoveSelectedFields: function () {
+            var oTable = this.byId("fieldsTable");
+            var aSelected = oTable.getSelectedItems().filter(function (o) {
+                var oCtx = o.getBindingContext("assignedFields");
+                return oCtx && !oCtx.getProperty("_isSeparator");
+            });
+            if (!aSelected.length) { return; }
+            var aFields = aSelected.map(function (o) { return o.getBindingContext("assignedFields").getObject(); });
+            var oGroupCtx = this.getView().getBindingContext();
+            if (!oGroupCtx) { return; }
+            var sGroupId = oGroupCtx.getProperty("group_id");
+
+            // Check if any selected fields are assigned to a BP role
+            var oModel = this.getOwnerComponent().getModel();
+            var aFieldIds = aFields.map(function (o) { return o.field_id; });
+            var aRoleFilters = aFieldIds.map(function (id) { return new Filter("field_field_id", FilterOperator.EQ, id); });
+            oModel.bindList("/BPRoleFields", null, null,
+                [new Filter({ filters: aRoleFilters, and: false })],
+                { $select: "role_role_id,field_field_id", $$groupId: "$direct" }
+            ).requestContexts(0, 1000).then(function (aCtx) {
+                var mBlocked = {};
+                aCtx.forEach(function (c) {
+                    var fId = c.getProperty("field_field_id");
+                    var rId = c.getProperty("role_role_id");
+                    if (!mBlocked[fId]) { mBlocked[fId] = []; }
+                    if (mBlocked[fId].indexOf(rId) < 0) { mBlocked[fId].push(rId); }
+                });
+                var aBlockedFields = Object.keys(mBlocked);
+                if (aBlockedFields.length) {
+                    var that = this;
+                    var aContent = [new sap.m.Text({ text: "Remove from the BP role(s) first, then remove from the section." }).addStyleClass("sapUiSmallMarginBottom")];
+                    aBlockedFields.forEach(function (fId) {
+                        aContent.push(new sap.m.Text({ text: fId + " →" }).addStyleClass("sapUiTinyMarginTop mdmBoldText"));
+                        mBlocked[fId].forEach(function (r) {
+                            aContent.push(new sap.m.Link({ text: r, press: function () {
+                                oDlg.close();
+                                that.getOwnerComponent().getRouter().navTo("bpRoleDetail", { roleId: encodeURIComponent(r.toLowerCase()) });
+                            }}).addStyleClass("sapUiTinyMarginEnd"));
+                        });
+                    });
+                    var oDlg = new sap.m.Dialog({
+                        title: "Cannot Remove Fields",
+                        type: "Message",
+                        state: "Error",
+                        content: aContent,
+                        endButton: new sap.m.Button({ text: "Close", press: function () { oDlg.close(); } }),
+                        afterClose: function () { oDlg.destroy(); }
+                    });
+                    oDlg.addStyleClass("sapUiSizeCompact");
+                    oDlg.open();
+                    return;
+                }
+                MessageBox.confirm("Remove " + aFields.length + " field(s) from this group?", {
+                    title: "Remove Fields",
+                    onClose: function (sAction) {
+                        if (sAction !== MessageBox.Action.OK) { return; }
+                        var pChain = Promise.resolve();
+                        aFields.forEach(function (oItem) {
+                            var sFieldToClear = oItem.sub_group_group_id === sGroupId ? "sub_group_group_id" : "main_group_group_id";
+                            pChain = pChain.then(function () {
+                                return oModel.bindList("/FieldMasters", null, null, [
+                                    new Filter("field_id", FilterOperator.EQ, oItem.field_id)
+                                ], { $select: "field_id," + sFieldToClear, $$updateGroupId: "fieldGroupRemove" })
+                                    .requestContexts(0, 1).then(function (aCtxs) {
+                                        if (aCtxs.length) { aCtxs[0].setProperty(sFieldToClear, null); }
+                                        return oModel.submitBatch("fieldGroupRemove");
+                                    });
+                            });
+                        });
+                        pChain.then(function () {
+                            MessageToast.show(aFields.length + " field(s) removed.");
+                            this._loadAssignedFields();
+                            this.byId("btnRemoveFields").setVisible(false);
+                            oTable.removeSelections(true);
+                        }.bind(this)).catch(function (e) {
+                            MessageBox.error("Could not remove: " + (e.message || "Unknown error"));
+                        });
+                    }.bind(this)
+                });
+            }.bind(this));
+        },
+
         onRemoveFieldFromGroup: function (oEvent) {
             var oItem = oEvent.getSource().getBindingContext("assignedFields").getObject();
             var sFieldId = oItem.field_id;
@@ -739,15 +867,42 @@ sap.ui.define([
                 sFieldToClear = "sub_group_group_id";
             }
 
-            MessageBox.confirm(
-                "Remove \"" + sFieldId + "\" from this group?",
-                {
-                    title: "Remove Field",
-                    onClose: function (sAction) {
-                        if (sAction !== MessageBox.Action.OK) { return; }
+            // Check if field is assigned to a BP role
+            var oModel = this.getOwnerComponent().getModel();
+            oModel.bindList("/BPRoleFields", null, null,
+                [new Filter("field_field_id", FilterOperator.EQ, sFieldId)],
+                { $select: "role_role_id", $$groupId: "$direct" }
+            ).requestContexts(0, 100).then(function (aCtx) {
+                var aRoles = aCtx.map(function (c) { return c.getProperty("role_role_id"); });
+                if (aRoles.length) {
+                    var that = this;
+                    var oDialog = new sap.m.Dialog({
+                        title: "Cannot Remove Field",
+                        type: "Message",
+                        state: "Error",
+                        content: [
+                            new sap.m.Text({ text: "Field \"" + sFieldId + "\" is assigned to the following BP role(s). Remove it from the role(s) first." }).addStyleClass("sapUiSmallMarginBottom")
+                        ].concat(aRoles.map(function (r) {
+                            return new sap.m.Link({ text: r, press: function () {
+                                oDialog.close();
+                                that.getOwnerComponent().getRouter().navTo("bpRoleDetail", { roleId: encodeURIComponent(r.toLowerCase()) });
+                            }}).addStyleClass("sapUiTinyMarginEnd");
+                        })),
+                        endButton: new sap.m.Button({ text: "Close", press: function () { oDialog.close(); } }),
+                        afterClose: function () { oDialog.destroy(); }
+                    });
+                    oDialog.addStyleClass("sapUiSizeCompact");
+                    oDialog.open();
+                    return;
+                }
+                MessageBox.confirm(
+                    "Remove \"" + sFieldId + "\" from this group?",
+                    {
+                        title: "Remove Field",
+                        onClose: function (sAction) {
+                            if (sAction !== MessageBox.Action.OK) { return; }
 
-                        var oModel = this.getOwnerComponent().getModel();
-                        oModel.bindList("/FieldMasters", null, null, [
+                            oModel.bindList("/FieldMasters", null, null, [
                             new Filter("field_id", FilterOperator.EQ, sFieldId)
                         ], {
                             $select        : "field_id," + sFieldToClear,
@@ -766,8 +921,8 @@ sap.ui.define([
                             MessageBox.error("Could not remove field: " + (oErr.message || oErr));
                         });
                     }.bind(this)
-                }
-            );
+                });
+            }.bind(this));
         },
 
         // ── Change log tab ───────────────────────────────────────────
@@ -1035,6 +1190,44 @@ sap.ui.define([
         },
 
         // ── Navigation ───────────────────────────────────────────────
+        onCopySection: function () {
+            var oCtx = this.getView().getBindingContext();
+            if (!oCtx) { return; }
+            var sGroupId = oCtx.getProperty("group_id");
+            var sDesc = oCtx.getProperty("description") || "";
+            var sMdt = oCtx.getProperty("master_data_type_master_data_type_id") || "";
+            var bIsChild = !!oCtx.getProperty("parent_group_id_group_id");
+
+            MessageBox.confirm(
+                "Create a copy of section \"" + sDesc + "\"?\n\n" +
+                "All field assignments will be copied to the new section." +
+                (bIsChild ? "" : "\nChild sections will NOT be copied."),
+                {
+                    title: "Copy Section",
+                    onClose: function (sAction) {
+                        if (sAction !== MessageBox.Action.OK) { return; }
+                        this._oViewModel.setProperty("/busy", true);
+                        var oModel = this.getOwnerComponent().getModel();
+
+                        // 1. Create the new section
+                        var oOp = oModel.bindContext("/CopySection(...)");
+                        oOp.setParameter("source_group_id", sGroupId);
+                        oOp.execute("$direct").then(function () {
+                            var oRes = oOp.getBoundContext().getObject();
+                            this._oViewModel.setProperty("/busy", false);
+                            MessageToast.show("Section copied as " + oRes.group_id);
+                            this.getOwnerComponent().getRouter().navTo("fieldGroupDetail", {
+                                groupId: encodeURIComponent(oRes.group_id.toLowerCase())
+                            });
+                        }.bind(this)).catch(function (e) {
+                            this._oViewModel.setProperty("/busy", false);
+                            MessageBox.error("Copy failed: " + (e.message || "Unknown error"));
+                        }.bind(this));
+                    }.bind(this)
+                }
+            );
+        },
+
         onNavBack: function () {
             this.getOwnerComponent().getRouter().navTo("fieldGroups");
         }

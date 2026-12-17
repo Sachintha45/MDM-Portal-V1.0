@@ -132,6 +132,7 @@ sap.ui.define(
           dataTypes: [],
           masterDataTypes: [],
           mainGroups: [],
+          gridFields: [],
         });
         oLookupsModel.setSizeLimit(10000);   // the default of 100 hides search helps beyond the 100th
         this.getView().setModel(oLookupsModel, "lookups");
@@ -152,8 +153,7 @@ sap.ui.define(
             // check box next to Data Check (an Input field with a search help is still
             // stored as display type SEARCH_HELP, so the BP request screens are unchanged).
             oLookupsModel.setProperty("/displayTypesField", aTypes
-              .filter(function (t) { return t.key !== "SEARCH_HELP"; })
-              .concat([{ key: "GRID", text: "Grid" }]));
+              .filter(function (t) { return t.key !== "SEARCH_HELP"; }));
           });
 
         oModel
@@ -169,6 +169,26 @@ sap.ui.define(
                 };
               }),
             );
+          });
+
+        // Load fields marked as grid fields (for the Grid Table column picker)
+        oModel
+          .bindList("/FieldMasters", null, [new Sorter("field_id")],
+            [new Filter("is_grid_field", FilterOperator.EQ, true)],
+            { $select: "field_id,technical_name,description,data_type,length,display_type", $$groupId: "$direct" })
+          .requestContexts(0, 5000)
+          .then(function (aCtx) {
+            oLookupsModel.setProperty("/gridFields", aCtx.map(function (c) {
+              return {
+                key: c.getProperty("field_id"),
+                text: c.getProperty("technical_name") + " \u2014 " + (c.getProperty("description") || ""),
+                technical_name: c.getProperty("technical_name"),
+                description: c.getProperty("description"),
+                data_type: c.getProperty("data_type"),
+                length: c.getProperty("length"),
+                display_type: c.getProperty("display_type")
+              };
+            }));
           });
 
         oModel
@@ -430,6 +450,7 @@ sap.ui.define(
                 message_type: "ERROR",
                 active: true,
                 grid: false,
+                is_grid_field: false,
                 source_table: "",
                 source_field: "",
               });
@@ -468,6 +489,7 @@ sap.ui.define(
                 message_type: "ERROR",
                 active: true,
                 grid: false,
+                is_grid_field: false,
                 source_table: "",
                 source_field: "",
               });
@@ -497,7 +519,7 @@ sap.ui.define(
         var sTitle = oData.field_id
           ? oData.field_id +
             (oData.description ? " — " + oData.description : "")
-          : "New Field";
+          : "New Field" + (oData.description ? " — " + oData.description : "");
         oTitle.setText(sTitle);
         var oCrumb = this.byId("pageBreadcrumb");
         if (oCrumb) { oCrumb.setCurrentLocationText(oData.field_id || "New Field"); }
@@ -536,6 +558,11 @@ sap.ui.define(
 
       onFieldChange: function () {
         this._oViewModel.setProperty("/isDirty", true);
+        if (this._oViewModel.getProperty("/isNew")) {
+          var oCtx = this.getView().getBindingContext();
+          var sDesc = oCtx ? oCtx.getProperty("description") : (this.byId("inDescription").getValue() || "");
+          this._updateHeader({ field_id: "", description: sDesc });
+        }
       },
 
       // Decimals: digits only, and fewer than the Length (a 30-long decimal can have 0-29 decimals)
@@ -598,10 +625,6 @@ sap.ui.define(
         var oCtx = this.getView().getBindingContext();
         if (!oEvent.getParameter("selected")) {
           this._dropSapValidation();
-        } else if (oCtx && oCtx.getProperty("display_type") === "SEARCH_HELP") {
-          // a field uses either Data Check or Search Help, not both
-          this._dropSearchHelp();
-          MessageToast.show("Search Help unticked: a field uses either Data Check or Search Help.");
         }
         this._updateSapCheckDetail(oCtx && oCtx.getProperty("sap_check_id"));
         this.onFieldChange();
@@ -633,17 +656,17 @@ sap.ui.define(
             { $select: "search_help_id,description", $$groupId: "$direct" })
           .requestContexts(0, 5000)
           .then(function (aCtx) {
-            var aItems = [{ key: "", text: "— None —" }];
+            var aItems = [{ key: "", text: "" }];
             aCtx.forEach(function (c) {
               aItems.push({
                 key: c.getProperty("search_help_id"),
                 text:
                   c.getProperty("search_help_id") +
-                  " — " + c.getProperty("description"),
+                  " \u2014 " + c.getProperty("description"),
               });
             });
             oLookupsModel.setProperty("/searchHelps", aItems);
-            oLookupsModel.setProperty("/searchHelpsList", aItems.slice(1));   // without "None" (Add Grid Column dialog)
+            oLookupsModel.setProperty("/searchHelpsList", aItems.slice(1));   // without empty entry (Add Grid Column dialog)
             // the open field's own search help stays in the list (added if missing)
             var oCtx = this.getView().getBindingContext();
             var oData = oCtx && oCtx.getObject();
@@ -953,8 +976,8 @@ sap.ui.define(
       // Key shown in the Display Type box for a field
       _displayKeyOf: function (oCtx) {
         if (!oCtx) { return ""; }
-        if (oCtx.getProperty("grid") === true) { return "GRID"; }
         var s = oCtx.getProperty("display_type") || "";
+        if (s === "GRID_TABLE") { return "GRID_TABLE"; }
         return s === "SEARCH_HELP" ? "INPUT" : s;
       },
 
@@ -973,16 +996,8 @@ sap.ui.define(
         var oCtx = this.getView().getBindingContext();
         if (!oCtx) { return; }
         if (bOn) {
-          if (oCtx.getProperty("sap_validation") === true) {
-            oCtx.setProperty("sap_validation", false);
-            this._dropSapValidation();
-            MessageToast.show("Data Check unticked: a field uses either Data Check or Search Help.");
-          }
           oCtx.setProperty("display_type", "SEARCH_HELP");
           this._syncValueHelp();
-          // the search help itself is picked on the Search Help tab
-          this._oViewModel.setProperty("/selectedTab", "valuehelp");
-          this.byId("detailTabs").setSelectedKey("valuehelp");
         } else {
           this._dropSearchHelp();
         }
@@ -1063,8 +1078,7 @@ sap.ui.define(
 
       _applyDisplayType: function () {
         var sType = this.byId("selDisplayType").getSelectedKey();
-        var bGridSel = sType === "GRID";
-        // "Grid" sets the field's grid flag; any other choice is the display type itself.
+        var bGridTable = sType === "GRID_TABLE";
         // Input keeps a ticked Search Help (stored as SEARCH_HELP); any other type drops it.
         var oCtxDt = this.getView().getBindingContext();
         if (sType === "INPUT" && oCtxDt && oCtxDt.getProperty("display_type") === "SEARCH_HELP") {
@@ -1072,11 +1086,11 @@ sap.ui.define(
         }
         this._oViewModel.setProperty("/searchHelpOn", sType === "SEARCH_HELP");
         if (oCtxDt) {
-          if ((oCtxDt.getProperty("grid") === true) !== bGridSel) { oCtxDt.setProperty("grid", bGridSel); }
-          if (!bGridSel && (oCtxDt.getProperty("display_type") || "") !== sType) {
+          // Grid Table: set grid flag and is_grid_field automatically
+          oCtxDt.setProperty("grid", bGridTable);
+          if (bGridTable) { oCtxDt.setProperty("is_grid_field", true); }
+          if ((oCtxDt.getProperty("display_type") || "") !== sType) {
             oCtxDt.setProperty("display_type", sType);
-          } else if (bGridSel && !oCtxDt.getProperty("display_type")) {
-            oCtxDt.setProperty("display_type", "INPUT");   // not null; unused while the field is a grid
           }
         }
         if (sType !== "SEARCH_HELP") {
@@ -2304,6 +2318,19 @@ sap.ui.define(
         this._openGridColumnDialog(null);
       },
 
+      // When a grid field is picked in the Add Grid Column dialog, auto-fill its properties
+      _onGridFieldPicked: function () {
+        if (!this._oGCRefs) { return; }
+        var oNameCb = this._oGCRefs.name;
+        var sKey = oNameCb.getSelectedKey();
+        var aGridFields = this.getView().getModel("lookups").getProperty("/gridFields") || [];
+        var oField = aGridFields.filter(function (f) { return f.key === sKey; })[0];
+        if (!oField) { return; }
+        this._oGCRefs.desc.setValue(oField.description || "");
+        this._oGCRefs.dataType.setSelectedKey(oField.data_type || "");
+        this._oGCRefs.length.setValue(oField.length !== null && oField.length !== undefined ? String(oField.length) : "");
+      },
+
       // ── Grid columns of a field that is not saved yet ──────────────
       // Kept in the "pendCols" model and written together with the field.
       onPendingColumnRowPress: function (oEvent) {
@@ -2396,7 +2423,11 @@ sap.ui.define(
         var bEdit = !!oExistingCtx;
 
         if (!this._oGridColumnDialog) {
-          var oNameInput   = new Input({ placeholder: "e.g. AMOUNT, CURRENCY", maxLength: 40 });
+          var oNameInput   = new SearchComboBox({
+            width: "100%", placeholder: "Select a grid field",
+            items: { path: "lookups>/gridFields", template: new Item({ key: "{lookups>key}", text: "{lookups>text}" }) },
+            selectionChange: function () { this._onGridFieldPicked(); }.bind(this)
+          });
           var oDescInput   = new Input({ placeholder: "Display label" });
           var oDataType    = new Select({
             width: "100%", forceSelection: false,
@@ -2526,7 +2557,10 @@ sap.ui.define(
               text: "Add",
               type: "Emphasized",
               press: function () {
-                var sName    = oNameInput.getValue().trim();
+                var sFieldKey = oNameInput.getSelectedKey();
+                var aGF = this.getView().getModel("lookups").getProperty("/gridFields") || [];
+                var oGF = aGF.filter(function (f) { return f.key === sFieldKey; })[0];
+                var sName = oGF ? oGF.technical_name : oNameInput.getValue().trim();
                 var sDesc    = oDescInput.getValue().trim();
                 var sType    = oDataType.getSelectedKey();
                 var sDisplay = oDisplayType.getSelectedKey();
@@ -2660,6 +2694,7 @@ sap.ui.define(
               press: function () { this._oGridColumnDialog.close(); }.bind(this)
             })
           });
+          this._oGCRefs = { name: oNameInput, desc: oDescInput, dataType: oDataType, length: oLengthInput };
           this._oGridColumnDialog._oNameInput     = oNameInput;
           this._oGridColumnDialog._oDescInput     = oDescInput;
           this._oGridColumnDialog._oDataType      = oDataType;

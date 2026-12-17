@@ -103,7 +103,7 @@
                     items="{
                         path: '/ValueTableOverview',
                         startIndex: 0,
-                        length: 10,
+                        length: 25,
                         parameters: {
                             $count: true,
                             $orderby: 'value_table_id asc'
@@ -133,10 +133,6 @@
                             <Label text="Description" design="Bold"/></Column>
                         <Column id="colBackend"     width="9rem"  vAlign="Middle" importance="High">
                             <Label text="SAP Reference Table" design="Bold"/></Column>
-                        <Column id="colSource"      width="5rem"  vAlign="Middle" importance="High">
-                            <Label text="Source" design="Bold"/></Column>
-                        <Column id="colSearchHelps" width="8rem"  vAlign="Middle" importance="Low">
-                            <Label text="Search Helps" design="Bold"/></Column>
                         <Column id="colLoaded"      width="10rem" vAlign="Middle" importance="Medium">
                             <Label text="Last Updated" design="Bold"/></Column>
                     </columns>
@@ -147,8 +143,6 @@
                                 <Link text="{value_table_id}" press=".onLinkPress" wrapping="false"/>
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
                                 <Text text="{= ${backend_table} ? ${backend_table} : '—'}" wrapping="false"/>
-                                <Text text="{source}" wrapping="false"/>
-                                <Text text="{search_help_count}" wrapping="false"/>
                                 <Text text="{path: 'last_loaded_at', formatter: '.fmtUpload'}" wrapping="false"/>
                             </cells>
                         </ColumnListItem>

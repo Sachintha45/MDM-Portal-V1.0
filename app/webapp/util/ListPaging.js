@@ -19,7 +19,7 @@ sap.ui.define([
         this._sTableId = sTableId;
         this._iPage = 1;
         this._iPages = 1;
-        this._iSize = 10;
+        this._iSize = 25;
         this._iTotal = 0;
         this._build();
         this._hook();

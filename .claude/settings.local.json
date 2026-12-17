@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find 'C:/Users/PathumKokuhanhadige/OneDrive - Intellect Consulting/Documents/VS Projects/MDM-Portal-V1.0' -type f -name *.xml)",
+      "mcp__claude-in-chrome__tabs_context_mcp",
+      "Bash(curl -s http://localhost:4004/webapp/css/Sidebar.css)",
+      "Bash(curl -s http://localhost:4004/webapp/Component.js)",
+      "Bash(curl -s \"http://localhost:4004/odata/v4/mdmportal/FieldMasters?$top=1&$select=field_id\")",
+      "Bash(npx cds:*)",
+      "Bash(curl -s \"http://localhost:4004/odata/v4/mdmportal/FieldMasters?$top=1&$select=field_id,is_grid_field\")",
+      "Bash(curl -s http://localhost:4004/odata/v4/mdmportal/ValueTables?$top=1)",
+      "Bash(curl -s http://localhost:4004/odata/v4/mdmportal/SearchHelps?$top=1)",
+      "Bash(node -e \":*)",
+      "Bash(curl -s \"http://localhost:4004/odata/v4/mdmportal/FieldMasters?$top=5&$select=field_id,main_group_group_id,sub_group_group_id&$filter=main_group_group_id%20ne%20null\")",
+      "Bash(curl -s http://localhost:4004/webapp/controller/FieldGroupDetail.controller.js)",
+      "Bash(curl -s http://localhost:4004/webapp/view/FieldGroupDetail.view.xml)",
+      "Bash(curl -s http://localhost:4004/webapp/css/Consistency.css)",
+      "Bash(curl -s http://localhost:4004/odata/v4/mdmportal/UploadSections)",
+      "Bash(curl -s http://localhost:4004/odata/v4/mdmportal/FieldGroups)",
+      "Bash(curl -s http://localhost:4004/webapp/controller/BpRoleDetail.controller.js)",
+      "Bash(curl -s http://localhost:4004/webapp/view/BpRoleDetail.view.xml)",
+      "Bash(curl:*)"
+    ]
+  }
+}

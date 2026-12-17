@@ -20,7 +20,7 @@ const text = (s) => String(s === null || s === undefined ? '' : s).trim();
 const posInt = (s) => {
     const t = text(s);
     if (!t) { return null; }
-    return /^\d+$/.test(t) && parseInt(t, 10) > 0 ? parseInt(t, 10) : undefined;
+    return /^\d+$/.test(t) && parseInt(t, 10) >= 0 ? parseInt(t, 10) : undefined;
 };
 const yesNo = (s) => {
     const t = text(s).toUpperCase();
@@ -106,7 +106,7 @@ const layoutCols = (L) => ({
     desc_display: L.desc || 'NONE'
 });
 
-const FIELD_COLS = ['field_id', 'technical_name',
+const FIELD_COLS = ['field_id', 'technical_name', 'description',
     'main_group_group_id', 'sub_group_group_id'];
 
 /*

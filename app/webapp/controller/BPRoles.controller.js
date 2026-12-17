@@ -312,7 +312,6 @@ sap.ui.define([
                         "Technical Name"     : oCtx.getProperty("technical_name"),
                         "Description"        : oCtx.getProperty("description"),
                         "Master Data Type"   : this.formatScope(oCtx.getProperty("account_scope")),
-                        "Initial BP Required": oCtx.getProperty("initial_bp_required") ? "Yes" : "No",
                         "Sequence"           : oCtx.getProperty("sequence"),
                         "Active"             : oCtx.getProperty("active") ? "Yes" : "No"
                     };

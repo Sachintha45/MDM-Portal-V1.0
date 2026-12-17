@@ -14,7 +14,7 @@ sap.ui.define([
     var TABLES = {
         AccountGroupDetail:    ["fieldsTable"],
         BPCategoryDetail:      ["fieldsTable", "logTable"],
-        BpRoleDetail:          ["fieldsTable", "prereqTable", "prereqRolesTable", "logTable"],
+        BpRoleDetail:          ["prereqTable", "prereqRolesTable", "logTable"],
         FieldGroupDetail:      ["subGroupTable", "fieldsTable", "logTable"],
         FieldMasterDetail:     ["usageTable", "logTable"],
         ReleaseCodeDetail:     ["usersTable", "scopeTable", "usageTable", "logTable"],
@@ -62,6 +62,14 @@ sap.ui.define([
     Pager.prototype.go = function (n) { this._page = Math.min(Math.max(1, n), this._pages()); this.apply(); };
 
     Pager.prototype.apply = function () {
+        // table.data("groupsOnly"): all group headers without their rows, no paging
+        // (BP Role > Field Assignment, to drag the groups)
+        var bGroupsOnly = !!this._t.data("groupsOnly");
+        this._oBar.setVisible(!bGroupsOnly);
+        if (bGroupsOnly) {
+            this._t.getItems().forEach(function (it) { it.setVisible(it.isA("sap.m.GroupHeaderListItem")); });
+            return;
+        }
         var a = this._items(), n = a.length, pages = this._pages();
         if (this._page > pages) { this._page = pages; }
         var from = (this._page - 1) * this._size, to = from + this._size, i = 0, aHead = null, bAny = false;

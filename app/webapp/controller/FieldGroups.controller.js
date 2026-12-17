@@ -200,11 +200,13 @@ sap.ui.define([
         },
 
         _row: function (g) {
+            var bParent = !g.parent;
             return {
-                id: g.id, tech: g.tech, desc: g.desc,
-                kind: g.parent ? "child" : "parent",     // colour of the row (data-mdm-section)
+                id: g.id, idDisplay: bParent ? g.id + " (Parent Section)" : g.id,
+                tech: g.tech, desc: g.desc,
+                kind: bParent ? "parent" : "child",     // colour of the row (data-mdm-section)
                 mdtText: (this._oMdtText && this._oMdtText[g.mdt]) || g.mdt || "\u2014",   // an id that is not in the Master Data Types shows as it is
-                typeText: g.parent ? "Child Section" : "Parent Section",
+                typeText: bParent ? "Parent Section" : "Child Section",
                 parentText: g.parent || "\u2014",
                 statusText: g.active ? "Active" : "Inactive",
                 statusState: g.active ? "Success" : "Error",
@@ -386,6 +388,31 @@ sap.ui.define([
             });
         },
 
+        onCopySection: function () {
+            var aIds = this._selectedIds();
+            if (aIds.length !== 1) { return; }
+            var sId = aIds[0];
+            var oItem = this._byId(sId);
+            var sDesc = oItem.desc || sId;
+            var that = this;
+            MessageBox.confirm("Create a copy of section \"" + sDesc + "\" with its field assignments?", {
+                title: "Copy Section",
+                onClose: function (sAction) {
+                    if (sAction !== MessageBox.Action.OK) { return; }
+                    var oModel = that.getOwnerComponent().getModel();
+                    var oOp = oModel.bindContext("/CopySection(...)");
+                    oOp.setParameter("source_group_id", sId);
+                    oOp.execute("$direct").then(function () {
+                        var oRes = oOp.getBoundContext().getObject();
+                        MessageToast.show("Section copied as " + oRes.group_id);
+                        that._clearSelection(true);
+                    }).catch(function (e) {
+                        MessageBox.error("Copy failed: " + (e.message || "Unknown error"));
+                    });
+                }
+            });
+        },
+
         onBulkDelete: function () {
             var that = this;
             var aIds = this._selectedIds();
@@ -436,20 +463,12 @@ sap.ui.define([
             return aSel.length ? aSel : aIds;
         },
 
-        onDownloadData: function () {
-            this._runDownload(SectionFieldIO.downloadSections(this.getOwnerComponent().getModel(), this._downloadIds()));
-        },
-
-        onDownloadAssignments: function () {
-            this._runDownload(SectionFieldIO.downloadData(this.getOwnerComponent().getModel(), this._downloadIds()));
+        onDownloadSectionsData: function () {
+            this._runDownload(SectionFieldIO.downloadSectionsWithFields(this.getOwnerComponent().getModel(), this._downloadIds()));
         },
 
         onDownloadSectionsTemplate: function () {
-            this._runDownload(SectionFieldIO.downloadSectionsTemplate(this.getOwnerComponent().getModel()));
-        },
-
-        onDownloadTemplate: function () {
-            this._runDownload(SectionFieldIO.downloadTemplate(this.getOwnerComponent().getModel()));
+            this._runDownload(SectionFieldIO.downloadNewTemplate(this.getOwnerComponent().getModel()));
         },
 
         _runDownload: function (pDownload) {

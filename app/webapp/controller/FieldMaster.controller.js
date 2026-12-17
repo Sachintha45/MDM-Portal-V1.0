@@ -52,12 +52,9 @@ sap.ui.define([
                     { id: "colDescription", label: "Label" },
                     { id: "colFieldName",   label: "Technical Name" },
                     { id: "colDataType",    label: "Data Type" },
-                    { id: "colLength",      label: "Length", defaultHidden: true },
                     { id: "colMasterDataType", label: "Master Data Type" },
                     { id: "colDisplayType", label: "Display Type" },
                     { id: "colValueTable",  label: "Search Help" },
-                    { id: "colValidation",  label: "Validation", defaultHidden: true },
-                    { id: "colGrid",        label: "Grid", defaultHidden: true },
                     { id: "colStatus",      label: "Status" }
                 ]
             });

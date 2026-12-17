@@ -28,6 +28,12 @@ sap.ui.define([
       this.attachChange(this._onTypedChange, this);
     },
 
+    onAfterRenderingPicker: function () {
+      ComboBox.prototype.onAfterRenderingPicker.apply(this, arguments);
+      var oPicker = this.getPicker();
+      if (oPicker && oPicker.setContentMinWidth) { oPicker.setContentMinWidth("40rem"); }
+    },
+
     _onTypedChange: function () {
       var sVal = (this.getValue() || "").trim();
       if (!sVal) {
