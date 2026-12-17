@@ -98,17 +98,20 @@ module.exports = function registerValueTables(srv) {
 
     const first = (a) => (Array.isArray(a) ? a : [a]);
 
-    // ── ID generation: RD0001 / SH0001 (highest number in the DB + 1) ─────
+    // ── ID generation: RD0001 / SH0001 — reuses gaps (deleted IDs) ─────
     const RD_FORMAT = /^RD\d{4}$/;    // an ID given for a new reference data table
     async function nextId(tx, table, key, prefix, extra) {
         const rows = await tx.run(SELECT.from(table).columns(key));
-        let max = 0;
         const re = new RegExp('^' + prefix + '(\\d+)$');
+        const used = new Set();
         rows.concat(extra || []).forEach(r => {
             const m = re.exec(typeof r === 'string' ? r : r[key]);
-            if (m) { max = Math.max(max, parseInt(m[1], 10)); }
+            if (m) { used.add(parseInt(m[1], 10)); }
         });
-        return prefix + String(max + 1).padStart(4, '0');
+        // Find the first gap starting from 1
+        let n = 1;
+        while (used.has(n)) { n++; }
+        return prefix + String(n).padStart(4, '0');
     }
 
     // ── value table header rules ───────────────────────────────────────
@@ -126,7 +129,7 @@ module.exports = function registerValueTables(srv) {
             if (f in o) { const v = clean(o[f], 30); o[f] = v ? v.toUpperCase().slice(0, 30) : null; }
         });
         ['field1_desc', 'field2_desc', 'field3_desc', 'field4_desc', 'field5_desc'].forEach((f, i) => {
-            if (f in o) { const v = clean(o[f], 40); o[f] = v && v.slice(0, 40); if (o['field' + (i + 1) + '_tech_name'] === null) { o[f] = null; } }
+            if (f in o) { const v = clean(o[f], 60); o[f] = v && v.slice(0, 60); if (o['field' + (i + 1) + '_tech_name'] === null) { o[f] = null; } }
         });
         if ('description' in o) { o.description = clean(o.description, 100) && clean(o.description, 100).slice(0, 100); }
         if ('backend_table' in o) { const v = clean(o.backend_table, 60); o.backend_table = v && v.slice(0, 60); }
@@ -441,6 +444,31 @@ module.exports = function registerValueTables(srv) {
         (req.data.fileTables && req.data.fileTables.length ? req.data.fileTables : groups.map(g => ({ backend_table: g.backend, description: g.description })))
             .forEach(t => { const k = norm(t.backend_table); (mInFile[k] = mInFile[k] || new Set()).add(norm(t.description)); });
         const existing = await tx.run(SELECT.from(T.VT));
+
+        // Validate: no two reference data tables (in the file or in the DB) may share the same SAP Reference Table
+        for (const bt of Object.keys(mInFile)) {
+            if (!bt) continue;
+            // Within-file check: two descriptions for the same backend table in the file
+            if (mInFile[bt].size > 1) {
+                const descs = [...mInFile[bt]].map(d => '\u201c' + d + '\u201d').join(', ');
+                err(0, 'SAP Reference Table "' + bt + '" is used by ' + mInFile[bt].size + ' reference data tables in the file (' + descs + '). Each SAP Reference Table must belong to only one reference data table.');
+            }
+            // DB check: the file's backend table must not conflict with a different existing table
+            // In Full Upload mode, existing tables not in the file will be deleted, so skip this check
+            if (!bFull) {
+                const fileDescs = mInFile[bt];
+                const existingWithBt = existing.filter(v => norm(v.backend_table) === bt);
+                for (const ev of existingWithBt) {
+                    if (!fileDescs.has(norm(ev.description))) {
+                        err(0, 'SAP Reference Table "' + (ev.backend_table || bt) + '" is already used by existing reference data table ' + ev.value_table_id + '. Each SAP Reference Table must belong to only one reference data table.');
+                    }
+                }
+            }
+        }
+        if (errors.length) {
+            return { success: false, message: errors.length + ' error(s) found - nothing was saved.', tablesCreated: 0, tablesUpdated: 0, tablesSkipped: 0, entriesCreated: 0, entriesUpdated: 0, entriesUnchanged: 0, changedRows: [], errors: errors.slice(0, 300) };
+        }
+
         let created = 0, updated = 0, skipped = 0, eNew = 0, eUpd = 0, eSame = 0; const taken = [];
         const aChanged = [];     // first row of every table that was created or changed
         const now = new Date().toISOString();
@@ -468,10 +496,18 @@ module.exports = function registerValueTables(srv) {
                     else if (descs[k] !== v) { gerr(i, `Field${k + 1} description "${v}" differs from "${descs[k]}" used by the other rows of ${label}.`); }
                 });
             });
-            // the saved value table; fields that are not named in the file keep their name
-            const hits = findTable(existing, g.backend, g.description, names, (mInFile[norm(g.backend)] || new Set()).size);
+            // the saved value table; in Full Upload, match by SAP reference table (backend_table) first
+            let hits;
+            if (bFull && norm(g.backend)) {
+                const aBt = existing.filter(v => norm(v.backend_table) === norm(g.backend));
+                console.log(`[MDM] Full match for "${g.backend}": ${aBt.length} existing table(s) with same SAP ref table${aBt.length ? ' (' + aBt.map(v => v.value_table_id).join(', ') + ')' : ''}`);
+                hits = aBt.length >= 1 ? [aBt[0]] : [];
+            } else {
+                hits = findTable(existing, g.backend, g.description, names, (mInFile[norm(g.backend)] || new Set()).size);
+            }
             const cur = hits.length === 1 ? hits[0] : null;
-            if (cur) { techNames(cur).forEach((n, k) => { if (!names[k]) { names[k] = n; } }); }
+            // Delta: keep existing field names when file doesn't specify them; Full: replace everything
+            if (cur && !bFull) { techNames(cur).forEach((n, k) => { if (!names[k]) { names[k] = n; } }); }
             const hdr = { description: g.description, backend_table: g.backend,
                           field1_tech_name: names[0], field2_tech_name: names[1], field3_tech_name: names[2], field4_tech_name: names[3], field5_tech_name: names[4] };
             normHeader(hdr);
@@ -483,7 +519,7 @@ module.exports = function registerValueTables(srv) {
             if (hits.length > 1) { gerr(g.first, `${label} matches several value tables (${hits.map(h => h.value_table_id).join(', ')}).`); }
             // description: from the file, else the one already stored
             descs.forEach((d, k) => { hdr['field' + (k + 1) + '_desc'] = names[k] ? (d || (cur && cur['field' + (k + 1) + '_desc']) || null) : null; });
-            if (cur && !gErr.length) {
+            if (cur && !bFull && !gErr.length) {
                 const mb = await removalBlock(tx, cur, techNames(hdr));
                 if (mb) { gerr(g.first, `${cur.value_table_id}: ${mb}`); }
             }
@@ -516,6 +552,10 @@ module.exports = function registerValueTables(srv) {
                 await tx.run(UPDATE(T.VT).set(Object.assign({}, hdr, { last_loaded_at: now })).where({ value_table_id: id }));
                 Object.assign(cur, hdr);
                 await syncShNames(tx, id);
+                // Full Upload: delete ALL existing entries first, then insert fresh from the file
+                if (bFull) {
+                    await tx.run(DELETE.from(T.VE).where({ value_table_value_table_id: id }));
+                }
             } else {
                 id = await nextId(tx, T.VT, 'value_table_id', 'RD', taken);
                 taken.push(id);
@@ -524,18 +564,26 @@ module.exports = function registerValueTables(srv) {
                 created++;
             }
             if (entries.length) {
-                const vt = await loadVt(tx, id);
-                const curE = await tx.run(SELECT.from(T.VE).where({ value_table_value_table_id: id }));
-                const mCur = {}; curE.forEach(c => { mCur[keyOf(vt, c)] = c; });
-                const aNew = [];
-                for (const e of entries) {
-                    const c = mCur[keyOf(vt, e)];
-                    if (c) {
-                        const set = entryChange(c, e, bFull);
-                        if (Object.keys(set).length) { await tx.run(UPDATE(T.VE).set(set).where({ ID: c.ID })); eUpd++; } else { eSame++; }
-                    } else { aNew.push(Object.assign({ ID: cds.utils.uuid(), value_table_value_table_id: id, is_active: true }, e)); eNew++; }
+                if (bFull) {
+                    // Full Upload: insert all entries fresh (existing ones were deleted above)
+                    const aAll = entries.map(e => Object.assign({ ID: cds.utils.uuid(), value_table_value_table_id: id, is_active: true }, e));
+                    for (let k = 0; k < aAll.length; k += 200) { await tx.run(INSERT.into(T.VE).entries(aAll.slice(k, k + 200))); }
+                    eNew += aAll.length;
+                } else {
+                    // Delta Upload: merge with existing entries
+                    const vt = await loadVt(tx, id);
+                    const curE = await tx.run(SELECT.from(T.VE).where({ value_table_value_table_id: id }));
+                    const mCur = {}; curE.forEach(c => { mCur[keyOf(vt, c)] = c; });
+                    const aNew = [];
+                    for (const e of entries) {
+                        const c = mCur[keyOf(vt, e)];
+                        if (c) {
+                            const set = entryChange(c, e, false);
+                            if (Object.keys(set).length) { await tx.run(UPDATE(T.VE).set(set).where({ ID: c.ID })); eUpd++; } else { eSame++; }
+                        } else { aNew.push(Object.assign({ ID: cds.utils.uuid(), value_table_value_table_id: id, is_active: true }, e)); eNew++; }
+                    }
+                    for (let k = 0; k < aNew.length; k += 200) { await tx.run(INSERT.into(T.VE).entries(aNew.slice(k, k + 200))); }
                 }
-                for (let k = 0; k < aNew.length; k += 200) { await tx.run(INSERT.into(T.VE).entries(aNew.slice(k, k + 200))); }
             }
             if (bHeader || created + eNew + eUpd > iBefore) { aChanged.push(g.first + 1); if (cur) { updated++; } }
         }
@@ -558,57 +606,41 @@ module.exports = function registerValueTables(srv) {
         if (!rows.length) { return req.reject(400, 'The file contains no rows.'); }
         const tx = cds.tx(req);
         const all = await tx.run(SELECT.from(T.VT));
-        const tabKey = (bt, ds) => lower(clean(bt, 60)) + '\u0001' + lower(clean(ds, 100));
-        const mByKey = new Map();
-        all.forEach(v => { const k = tabKey(v.backend_table, v.description); mByKey.set(k, (mByKey.get(k) || []).concat(v)); });
 
-        // the saved table of every table of the file, with the value keys of the file
-        const mFile = new Map();        // value_table_id -> Set of value keys
-        for (const r of rows) {
-            const aHit = mByKey.get(tabKey(r.backend_table, r.description)) || [];
-            const label = `${r.backend_table || '-'} / ${r.description || '-'}`;
-            if (aHit.length !== 1) {
-                return req.reject(409, `${label}: ${aHit.length ? 'several reference data tables have this backend table and description' : 'this reference data table was not saved'}. Nothing was deleted.`);
-            }
-            const vt = aHit[0];
-            if (!mFile.has(vt.value_table_id)) { mFile.set(vt.value_table_id, new Set()); }
-            const e = { field1: r.field1, field2: r.field2, field3: r.field3, field4: r.field4, field5: r.field5 };
-            normEntry(e);
-            if (FIELDS.some(f => e[f])) { mFile.get(vt.value_table_id).add(keyOf(vt, e)); }
-        }
+        // Collect all SAP reference tables (backend_table) present in the file
+        const fileBts = new Set();
+        rows.forEach(r => { const bt = lower(clean(r.backend_table, 60)); if (bt) { fileBts.add(bt); } });
 
-        const aSh = await tx.run(SELECT.from(T.SH).columns('search_help_id', 'value_table_value_table_id'));
+        console.log(`[MDM] RemoveReferenceDataNotInFile: ${all.length} existing tables, ${fileBts.size} SAP ref tables in file`);
+        const aSh = await tx.run(SELECT.from(T.SH).columns('search_help_id', 'value_table_value_table_id', 'is_active'));
         let tablesDeleted = 0, entriesDeleted = 0; const kept = [];
         for (const vt of all) {
             const id = vt.value_table_id;
-            const cur = await tx.run(SELECT.from(T.VE).columns('ID', 'field1', 'field2', 'field3', 'field4', 'field5', 'text').where({ value_table_value_table_id: id }));
-            if (!mFile.has(id)) {
-                const aUse = aSh.filter(s => s.value_table_value_table_id === id).map(s => s.search_help_id);
-                if (aUse.length) {
-                    kept.push(`${id} (${vt.backend_table || '-'} / ${vt.description || '-'}): used by search help ${aUse.join(', ')}`);
-                    continue;
-                }
-                await tx.run(DELETE.from(T.VE).where({ value_table_value_table_id: id }));
-                await tx.run(DELETE.from(T.VT).where({ value_table_id: id }));
-                await audit(tx, req, 'ValueTable', id, 'DELETE',
-                    { 'Backend Table': vt.backend_table, 'Description': vt.description, 'Values': cur.length, 'Reason': 'Full upload: not in the file' }, null);
-                tablesDeleted++; entriesDeleted += cur.length;
+            const vtBt = lower(clean(vt.backend_table, 60));
+
+            // SAP reference table IS in the file → already replaced in UploadValueTableCombined, skip
+            if (vtBt && fileBts.has(vtBt)) { continue; }
+
+            // SAP reference table NOT in the file → delete
+            console.log(`[MDM] ${id} (${vt.backend_table || '-'}): SAP ref table not in file, checking usage...`);
+            const aUse = aSh.filter(s => s.value_table_value_table_id === id && s.is_active !== false).map(s => s.search_help_id);
+            if (aUse.length) {
+                console.log(`[MDM] ${id}: kept — used by active search help ${aUse.join(', ')}`);
+                kept.push(`${id} (${vt.backend_table || '-'} / ${vt.description || '-'}): used by active search help ${aUse.join(', ')}`);
                 continue;
             }
-            const oKeys = mFile.get(id);
-            const aGone = cur.filter(c => !oKeys.has(keyOf(vt, c)));
-            for (let i = 0; i < aGone.length; i += 200) {
-                await tx.run(DELETE.from(T.VE).where({ ID: { in: aGone.slice(i, i + 200).map(c => c.ID) } }));
-            }
-            if (aGone.length) {
-                await audit(tx, req, 'ValueTable', id, 'UPDATE', null, { 'Values deleted (Full upload, not in the file)': aGone.length });
-                entriesDeleted += aGone.length;
-            }
+            const cnt = await tx.run(SELECT.one.from(T.VE).columns('count(*) as n').where({ value_table_value_table_id: id }));
+            const nEntries = (cnt && cnt.n) || 0;
+            await tx.run(DELETE.from(T.VE).where({ value_table_value_table_id: id }));
+            await tx.run(DELETE.from(T.VT).where({ value_table_id: id }));
+            await audit(tx, req, 'ValueTable', id, 'DELETE',
+                { 'Backend Table': vt.backend_table, 'Description': vt.description, 'Values': nEntries, 'Reason': 'Full upload: SAP reference table not in the file' }, null);
+            tablesDeleted++; entriesDeleted += nEntries;
         }
         return {
             success: true, tablesDeleted, entriesDeleted, kept,
             message: `Not in the file: ${tablesDeleted} reference data table(s) and ${entriesDeleted} value(s) deleted` +
-                (kept.length ? `; ${kept.length} table(s) kept because a search help uses them.` : '.')
+                (kept.length ? `; ${kept.length} table(s) kept because an active search help uses them.` : '.')
         };
     });
 
@@ -723,20 +755,45 @@ module.exports = function registerValueTables(srv) {
             if (!names[i]) { continue; }
             const f = given[i + 1] || {};
             const row = {
-                position: i + 1, technical_name: names[i], description: clean(f.description, 40), is_import: !!f.is_import,
+                position: i + 1, technical_name: names[i], description: clean(f.description, 50), is_import: !!f.is_import,
                 is_export: !!f.is_export, ref_field_field_id: clean(f.ref_field)
             };
             if (!row.description) { return bad(`Description is mandatory for Field ${i + 1} (${names[i]}).`); }
-            if (row.description.length > 40) { return bad(`Description of Field ${i + 1} is longer than 40 characters.`); }
-            if (!row.ref_field_field_id) { return bad(`Reference screen field is mandatory for Field ${i + 1} (${names[i]}).`); }
-            if (!okRef.has(row.ref_field_field_id)) { return bad(`Reference screen field ${row.ref_field_field_id} does not exist.`); }
+            if (row.description.length > 50) { return bad(`Description of Field ${i + 1} is longer than 50 characters.`); }
             if (row.is_export) { exports++; }
             rowsOut.push(row);
         }
         if (!exports) { return bad('At least one field must have Export = Yes.'); }
+        if (exports > 1) { return bad('Only one field can have Export = Yes.'); }
+        // The export field is automatically import and does not need a ref screen field.
+        // Other fields: ref screen field is optional (the matching screen field may not exist yet);
+        // when it does exist later, the UI auto-fills it on load.
+        const allFields = await tx.run(SELECT.from(T.FM).columns('field_id', 'technical_name'));
+        const refByTech = {};
+        allFields.forEach(f => { const t = (f.technical_name || '').toUpperCase(); if (t && !refByTech[t]) { refByTech[t] = f.field_id; } });
+        for (const row of rowsOut) {
+            if (row.is_export) { row.is_import = true; row.ref_field_field_id = null; continue; }
+            // Auto-fill empty ref_field from matching screen field if available
+            if (!row.ref_field_field_id) {
+                const match = refByTech[(row.technical_name || '').toUpperCase()];
+                if (match) { row.ref_field_field_id = match; }
+            }
+            if (row.ref_field_field_id && !okRef.has(row.ref_field_field_id) && !allFields.some(f => f.field_id === row.ref_field_field_id)) {
+                return bad(`Reference screen field ${row.ref_field_field_id} does not exist.`);
+            }
+        }
 
         let id = clean(d.search_help_id);
         const isActive = d.is_active === undefined || d.is_active === null ? true : !!d.is_active;
+        // Cannot deactivate a search help that is assigned to a field
+        if (!isActive && id) {
+            const aUsedByF = await tx.run(SELECT.from(T.FM).columns('field_id').where({ search_help_search_help_id: id }));
+            const aUsedByG = await tx.run(SELECT.from(T.GC).columns('field_field_id', 'column_name').where({ search_help_search_help_id: id }));
+            if (aUsedByF.length || aUsedByG.length) {
+                const aNames = aUsedByF.map(f => f.field_id).concat(aUsedByG.map(g => g.field_field_id + '.' + g.column_name));
+                return bad(`Search help cannot be deactivated because it is assigned to: ${aNames.join(', ')}. Remove it from those fields first.`);
+            }
+        }
         const shBefore = id ? await shSnapshot(tx, id) : null;
         if (id) {
             const cur = await tx.run(SELECT.one.from(T.SH).where({ search_help_id: id }));
@@ -840,15 +897,16 @@ module.exports = function registerValueTables(srv) {
                 else { vt = hits[0]; }
             }
 
-            // The saved search help: same value table + description. Is the description a new one,
-            // it is still the same search help when the table has only this one, both in the portal
-            // and in the file (SH0001 stays the search help of T001).
+            // The saved search help: match by SAP reference table first (same backend_table on the
+            // value table), then by description. If the value table has exactly one search help
+            // and the file has exactly one for that table, reuse the same search help ID.
             let cur = null; let oldF = [];
             if (vt) {
                 const aOfVt = helps.filter(h => h.value_table_value_table_id === vt.value_table_id);
                 const aHit = aOfVt.filter(h => norm(h.description) === norm(g.description));
                 if (aHit.length > 1) { gerr(g.first, `${label} matches several search helps (${aHit.map(h => h.search_help_id).join(', ')}).`); }
-                cur = aHit[0] || (mSaved[vt.value_table_id] === 1 && mGroups[vt.value_table_id] === 1 ? aOfVt[0] : null) || null;
+                // Match: 1) exact description, 2) single search help for this SAP ref table in both portal and file
+                cur = aHit[0] || (aOfVt.length === 1 && mGroups[vt.value_table_id] === 1 ? aOfVt[0] : null) || null;
                 if (cur && mDone.has(cur.search_help_id)) {
                     gerr(g.first, `${label} is search help ${cur.search_help_id}, which is also in row ${mDone.get(cur.search_help_id).first + 1}; use the same Reference Data Table and description in all its rows.`);
                 }
@@ -878,11 +936,11 @@ module.exports = function registerValueTables(srv) {
                         const oldSame = old && norm(old.technical_name) === norm(names[k]) && !bFull ? old : null;
                         const flag = (c) => (o && o.r[c] !== undefined && o.r[c] !== null ? !!o.r[c] : !!(oldSame && oldSame[c]));
                         const row = { position: k + 1, technical_name: names[k],
-                            description: (o && clean(o.r.field_description, 40)) || (oldSame && oldSame.description) || dflt,
+                            description: (o && clean(o.r.field_description, 50)) || (oldSame && oldSame.description) || dflt,
                             is_import: flag('is_import'), is_export: flag('is_export'),
                             ref_field_field_id: (old && old.ref_field_field_id) || refByTech[norm(names[k])] || null };
                         const i = o ? o.i : g.first;
-                        if (row.description.length > 40) { gerr(i, `Description of ${names[k]} is longer than 40 characters.`); }
+                        if (row.description.length > 50) { gerr(i, `Description of ${names[k]} is longer than 50 characters.`); }
                         // The reference screen field is not part of the upload: it is
                         // maintained on the search help screen (kept on re-upload below).
                         if (row.is_export) { exports++; }
@@ -901,7 +959,9 @@ module.exports = function registerValueTables(srv) {
                 id = cur.search_help_id;
                 const shBefore = await shSnapshot(tx, id);
                 const set = changesOf(cur, { description: desc });
-                if (isActive !== null && isActive !== (cur.is_active !== false && cur.is_active !== 0)) { set.is_active = isActive; }
+                // Full Upload: reactivate deactivated search helps when their SAP ref table is in the file
+                if (bFull && (cur.is_active === false || cur.is_active === 0)) { set.is_active = true; }
+                else if (isActive !== null && isActive !== (cur.is_active !== false && cur.is_active !== 0)) { set.is_active = isActive; }
                 let bChanged = Object.keys(set).length > 0;
                 if (bChanged) { await tx.run(UPDATE(T.SH).set(set).where({ search_help_id: id })); cur.description = desc; }
                 for (const r of rowsOut) {
@@ -925,18 +985,29 @@ module.exports = function registerValueTables(srv) {
             }
             mDone.set(id, g);
         }
-        // Full: the search helps that are not in the file are deleted (kept when a screen field
-        // or grid column uses them); with any error in the file nothing is deleted
+        // Full Upload delete: for search helps NOT matched to anything in the file:
+        //  - If SAP ref table IS in the file → already matched & updated above (reused ID, reactivated)
+        //  - If SAP ref table NOT in file AND (inactive OR not assigned to a field) → delete
+        //  - If SAP ref table NOT in file AND active AND assigned to a field → keep
         let deleted = 0; const kept = [];
         if (bFull && !errors.length) {
+            const vtBtMap = {};
+            vts.forEach(v => { vtBtMap[v.value_table_id] = norm(v.backend_table); });
+
             for (const h of helps.filter(x => !mDone.has(x.search_help_id))) {
                 const id = h.search_help_id;
+                const bActive = h.is_active !== false && h.is_active !== 0;
                 const aF = await tx.run(SELECT.from(T.FM).columns('field_id').where({ search_help_search_help_id: id }));
                 const aG = await tx.run(SELECT.from(T.GC).columns('field_field_id', 'column_name').where({ search_help_search_help_id: id }));
-                if (aF.length || aG.length) {
-                    kept.push(`${id} (${h.description || '-'}): used by ${aF.map(f => f.field_id).concat(aG.map(g => g.field_field_id + '.' + g.column_name)).join(', ')}`);
+                const bAssigned = aF.length > 0 || aG.length > 0;
+
+                // Active AND assigned to a field → keep
+                if (bActive && bAssigned) {
+                    kept.push(`${id} (${h.description || '-'}): active and used by ${aF.map(f => f.field_id).concat(aG.map(g => g.field_field_id + '.' + g.column_name)).join(', ')}`);
                     continue;
                 }
+
+                // Inactive or not assigned → delete
                 const shBefore = await shSnapshot(tx, id);
                 await tx.run(DELETE.from(T.SHF).where({ search_help_search_help_id: id }));
                 await tx.run(DELETE.from(T.SH).where({ search_help_id: id }));

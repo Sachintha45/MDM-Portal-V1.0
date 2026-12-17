@@ -36,7 +36,9 @@ sap.ui.define([
                 selectedTab      : "general",
                 fieldCount       : "0",
                 prereqCount      : "0",
-                prereqRolesCount : "0"
+                prereqRolesCount : "0",
+                isCustomer       : true,
+                isVendor         : false
             });
             this.getView().setModel(this._oViewModel, "view");
             this.getView().setModel(new JSONModel({ items: [] }), "assigned");
@@ -109,11 +111,22 @@ sap.ui.define([
             return aList.length;
         },
         _getMDTKey: function () {
-            var oGroup = this.byId("selMDT");
-            var aList  = this._mdtList();
-            if (!oGroup || !aList.length) { return ""; }
-            var i = oGroup.getSelectedIndex();
-            return (i >= 0 && i < aList.length) ? aList[i].key : "";
+            var bCust = this._oViewModel.getProperty("/isCustomer");
+            var bVend = this._oViewModel.getProperty("/isVendor");
+            if (bCust && bVend) { return "BOTH"; }
+            if (bCust) { return "CUSTOMER"; }
+            if (bVend) { return "VENDOR"; }
+            return "";
+        },
+        _setScopeCheckboxes: function (sKey) {
+            this._oViewModel.setProperty("/isCustomer", sKey === "CUSTOMER" || sKey === "BOTH");
+            this._oViewModel.setProperty("/isVendor", sKey === "VENDOR" || sKey === "BOTH");
+        },
+        onBpTypeChange: function () {
+            var sKey = this._getMDTKey();
+            var oCtx = this.getView().getBindingContext();
+            if (oCtx && sKey) { oCtx.setProperty("account_scope", sKey); }
+            this.onFieldChange();
         },
 
         _onRouteMatched: function (oEvent) {
@@ -149,7 +162,7 @@ sap.ui.define([
             this.getView().bindObject({
                 path      : sPath,
                 parameters: {
-                    $select        : "role_id,technical_name,description,initial_bp_required,sequence,active,account_scope,master_data_type_master_data_type_id",
+                    $select        : "role_id,technical_name,description,sequence,active,account_scope,master_data_type_master_data_type_id",
                     $expand        : "master_data_type($select=master_data_type_id,description)",
                     $$updateGroupId: "bpRoleUpdate"
                 },
@@ -170,7 +183,7 @@ sap.ui.define([
                         oCtx.requestObject().then(function (oData) {
                             if (!oData) { return; }
                             this._refreshHeader(oData);
-                            this.byId("selMDT").setSelectedIndex(this.formatScopeIndex(oData.account_scope));
+                            this._setScopeCheckboxes(oData.account_scope);
                             // Load all three tab badge counts eagerly, right when
                             // the record loads — not lazily on tab-select.
                             this._loadAssignedFields();
@@ -216,7 +229,7 @@ sap.ui.define([
             });
             this._oCreateListBinding = oListBinding;
             this.getView().setBindingContext(oContext);
-            this.byId("selMDT").setSelectedIndex(this.formatScopeIndex("CUSTOMER"));
+            this._setScopeCheckboxes("CUSTOMER");
             this._refreshHeader({ role_id: "", description: "", active: true });
 
             // Explicitly clear the input fields to prevent stale values
@@ -403,14 +416,32 @@ sap.ui.define([
                             data_type      : c.getProperty("field/data_type")   || "",
                             main_group     : sMain,
                             sub_group      : sSub,
-                            // group_key drives the table's built-in grouping
                             group_key      : sMain + "||" + sSub,
                             group_path     : this._groupPath(sMain, sSub),
                             field_status   : c.getProperty("field_status"),
                             sequence       : c.getProperty("sequence"),
-                            is_prerequisite: !!oPrereqSet[sFid]
+                            is_prerequisite: !!oPrereqSet[sFid],
+                            _visible       : true
                         }, c.getObject(), c.getProperty("field/length"), c.getProperty("field/search_help_search_help_id"));
                     }.bind(this));
+
+                    // Insert a hidden item for each parent that has no direct fields
+                    // so the sorter creates a parent group header
+                    var mHasDirect = {};
+                    aItems.forEach(function (o) { if (o.main_group && !o.sub_group) { mHasDirect[o.main_group] = true; } });
+                    var mParentAdded = {};
+                    aItems.slice().forEach(function (o) {
+                        if (o.main_group && !mHasDirect[o.main_group] && !mParentAdded[o.main_group]) {
+                            mParentAdded[o.main_group] = true;
+                            aItems.push({
+                                field_id: "", technical_name: "", description: "",
+                                data_type: "", main_group: o.main_group, sub_group: "",
+                                group_key: o.main_group + "||", group_path: "",
+                                sequence: -9999, field_status: "OPTIONAL",
+                                _parentPlaceholder: true, _visible: true
+                            });
+                        }
+                    });
 
                     // Sort client-side: main group → sub group → sequence
                     aItems.sort(function (a, b) {
@@ -560,6 +591,7 @@ sap.ui.define([
                         group_path     : this._groupPath(sMain, sSub),
                         field_status   : o.field_status,
                         sequence       : o.sequence,
+                        _visible       : true,
                         default_value  : "",
                         read_only      : false,
                         is_prerequisite: false
@@ -647,18 +679,51 @@ sap.ui.define([
 
             oBinding.sort([
                 new Sorter("section_order",  false, function (oCtx) {
-                    // Group by main+sub — return object with key and text for the header
                     var sMain = oCtx.getProperty("main_group") || "\u2014";
                     var sSub  = oCtx.getProperty("sub_group")  || "";
                     var sKey  = oCtx.getProperty("group_key");
-                    // Count how many items share this group (approximate — UI5 passes count to factory)
+                    var bIsParent = !sSub || sSub === sMain;
+                    var sSectionId = bIsParent ? sMain : sSub;
+                    var sDesc = this._groupText(sSectionId);
+                    var sDisplay = sSectionId + (sDesc && sDesc !== sSectionId ? " \u2014 " + sDesc : "");
                     return {
                         key : sKey,
-                        text: oCtx.getProperty("main_group") ? this._groupPath(sMain, sSub) : sMain
+                        text: sDisplay
                     };
                 }.bind(this)),
                 new Sorter("sequence")
             ]);
+            // Apply colors to group headers after rendering
+            setTimeout(this._colorGroupHeaders.bind(this), 100);
+        },
+
+
+        _colorGroupHeaders: function () {
+            var oTable = this.byId("fieldsTable");
+            if (!oTable) { return; }
+            // Build set of parent group keys from data
+            var mParentKeys = {};
+            this._items().forEach(function (o) {
+                if (o.group_key && o.group_key.indexOf("||") === o.group_key.length - 2) { mParentKeys[o.group_key] = true; }
+            });
+            var aItems = oTable.getItems();
+            aItems.forEach(function (oItem) {
+                if (!oItem.isA || !oItem.isA("sap.m.GroupHeaderListItem")) { return; }
+                var oDom = oItem.getDomRef();
+                if (!oDom) { return; }
+                var sTitle = oItem.getTitle() || "";
+                var sSectionId = sTitle.split(" \u2014")[0].trim();
+                var bIsParent = !!mParentKeys[sSectionId + "||"];
+                if (bIsParent) {
+                    oDom.style.cssText = "background-color: #f5c518 !important; border-top: 2px solid #d4a800; border-bottom: 1px solid #d4a800;";
+                    var oT = oDom.querySelector(".sapMGHLITitle");
+                    if (oT) { oT.style.cssText = "color: #1d2d3e !important; font-weight: 700; font-size: 0.8125rem;"; }
+                } else {
+                    oDom.style.cssText = "background-color: #d4e6f1 !important; border-top: 2px solid #5dade2; border-bottom: 1px solid #5dade2;";
+                    var oT2 = oDom.querySelector(".sapMGHLITitle");
+                    if (oT2) { oT2.style.cssText = "color: #1d2d3e !important; font-weight: 600; font-size: 0.8125rem;"; }
+                }
+            });
         },
 
         _items: function () {
@@ -696,9 +761,23 @@ sap.ui.define([
                 var oCtx = oItem.getBindingContext("assigned");
                 return oItem.data("section") || (oCtx ? oCtx.getProperty("sub_group") || oCtx.getProperty("main_group") : "");
             };
+            var oDragged = oEvent.getParameter("draggedControl");
             var oTarget  = oEvent.getParameter("droppedControl");
-            var sSection = fnSection(oEvent.getParameter("draggedControl"));
+            var sSection = fnSection(oDragged);
             var sTarget  = fnSection(oTarget);
+            var bDraggedIsParent = oDragged && oDragged.hasStyleClass && oDragged.hasStyleClass("mdmParentGroupHeader");
+            // Prevent parent sections from being dropped onto child section headers
+            if (bDraggedIsParent) {
+                var bTargetIsChild = oTarget && oTarget.isA && oTarget.isA("sap.m.GroupHeaderListItem") && !oTarget.hasStyleClass("mdmParentGroupHeader");
+                if (bTargetIsChild) { return; }
+            }
+            // When dragging a parent header, use a child section ID so SectionOrder.move
+            // moves the whole main group (parent + all children together)
+            if (bDraggedIsParent && sSection) {
+                var aData = this._items();
+                var oChild = aData.find(function (d) { return d.main_group === sSection && d.sub_group; });
+                if (oChild) { sSection = oChild.sub_group; }
+            }
             var aRows    = this.byId("fieldsTable").getItems();
             var sEdge    = "";
             if (oEvent.getParameter("dropPosition") === "Before") {
@@ -722,16 +801,21 @@ sap.ui.define([
         createFieldGroupHeader: function (oGroup) {
             var sKey   = oGroup.key  || "";
             var iCount = oGroup.count || 0;
-            // Reconstruct display text from the key
             var aParts = sKey.split("||");
             var sMain  = aParts[0] || "\u2014";
             var sSub   = aParts[1] || "";
-            var sDisplay = aParts[0] ? this._groupPath(sMain, sSub) : sMain;
-            var sTitle   = sDisplay + (iCount ? "\u2002\u00b7\u2002" + iCount + " field" + (iCount !== 1 ? "s" : "") : "");
-            return new sap.m.GroupHeaderListItem({
+            var bIsParent = !sSub || sSub === sMain;
+            var sSectionId = bIsParent ? sMain : sSub;
+            var sDesc = this._groupText(sSectionId);
+            var sDisplay = sSectionId + (sDesc && sDesc !== sSectionId ? " \u2014 " + sDesc : "");
+            var sTitle = sDisplay + (iCount ? " \u2014 " + iCount + " field" + (iCount !== 1 ? "s" : "") : "");
+            var sCls = bIsParent ? "mdmParentGroupHeader" : "mdmChildGroupHeader";
+            var oHeader = new sap.m.GroupHeaderListItem({
                 title    : sTitle,
                 upperCase: false
             }).data("section", sSub || aParts[0]);
+            oHeader.addStyleClass(sCls);
+            return oHeader;
         },
 
         // ── Prerequisite Fields tab ──────────────────────────────────
@@ -846,6 +930,55 @@ sap.ui.define([
                         keys      : { role_role_id: this._roleId(), field_field_id: sFieldId },
                         reload    : this._loadAssignedFields.bind(this)
                     });
+                }.bind(this)
+            });
+        },
+
+        onFieldSelectionChange: function () {
+            var oTable = this.byId("fieldsTable");
+            var aSelected = oTable.getSelectedItems().filter(function (o) {
+                return !o.isA("sap.m.GroupHeaderListItem") && o.getBindingContext("assigned");
+            });
+            this.byId("btnRemoveSelected").setVisible(aSelected.length > 0);
+        },
+
+        onRemoveSelectedFields: function () {
+            var oTable = this.byId("fieldsTable");
+            var aSelected = oTable.getSelectedItems().filter(function (o) {
+                return !o.isA("sap.m.GroupHeaderListItem") && o.getBindingContext("assigned");
+            });
+            if (!aSelected.length) { return; }
+            var aFieldIds = aSelected.map(function (o) {
+                return o.getBindingContext("assigned").getProperty("field_id");
+            }).filter(Boolean);
+            var bIsNew = this._oViewModel.getProperty("/isNew");
+            MessageBox.confirm("Remove " + aFieldIds.length + " field(s) from this role?", {
+                title: "Remove Fields",
+                onClose: function (sAction) {
+                    if (sAction !== MessageBox.Action.OK) { return; }
+                    if (bIsNew) {
+                        aFieldIds.forEach(function (sId) {
+                            var oRow = this._items().find(function (o) { return o.field_id === sId; });
+                            if (oRow) { this._removeStagedField(oRow); }
+                        }.bind(this));
+                        return;
+                    }
+                    var sRoleId = this._roleId();
+                    var pChain = Promise.resolve();
+                    aFieldIds.forEach(function (sId) {
+                        pChain = pChain.then(function () {
+                            return this._deleteJunctionRow({
+                                collection: "/BPRoleFields",
+                                keys: { role_role_id: sRoleId, field_field_id: sId },
+                                reload: null
+                            });
+                        }.bind(this));
+                    }.bind(this));
+                    pChain.then(function () {
+                        this._loadAssignedFields();
+                        this.byId("btnRemoveSelected").setVisible(false);
+                        oTable.removeSelections(true);
+                    }.bind(this));
                 }.bind(this)
             });
         },
@@ -1286,7 +1419,7 @@ sap.ui.define([
                 this._oViewModel.setProperty("/isNew",   true);
                 this._oViewModel.setProperty("/editMode", true);
                 this._oViewModel.setProperty("/isDirty", true);
-                this.byId("selMDT").setSelectedIndex(this.formatScopeIndex(oData.account_scope || "CUSTOMER"));
+                this._setScopeCheckboxes(oData.account_scope || "CUSTOMER");
                 this._refreshHeader({ role_id: "", description: oData.description + " (Copy)", active: false });
                 this.byId("detailTabs").setSelectedKey("general");
                 MessageToast.show("Role copied — enter a new Technical Name and press Save.");

@@ -195,7 +195,7 @@
                         parameters: {
                             $count: true,
                             $expand: 'master_data_type($select=description),main_group($expand=master_data_type($select=description)),sub_group',
-                           $select: 'field_id,technical_name,description,data_type,length,display_type,search_help_code,validation_code,active,grid,master_data_type_master_data_type_id,master_data_type,main_group_group_id,sub_group_group_id,main_group,sub_group'
+                           $select: 'field_id,technical_name,description,data_type,length,display_type,search_help_code,validation_code,active,grid,is_grid_field,master_data_type_master_data_type_id,master_data_type,main_group_group_id,sub_group_group_id,main_group,sub_group'
                         }
                     }"
                     noDataText="{i18n>fieldMaster.noData}"
@@ -259,11 +259,6 @@
                                 importance="Medium">
                             <Label text="{i18n>col.dataType}" design="Bold"/>
                         </Column>
-                        <Column id="colLength"
-                                width="4rem" vAlign="Middle" hAlign="End"
-                                importance="Low">
-                            <Label text="{i18n>col.length}" design="Bold"/>
-                        </Column>
                         <Column id="colMasterDataType"
                                 width="9rem" vAlign="Middle" importance="Low">
                             <Label text="{i18n>filter.masterDataType}" design="Bold"/>
@@ -276,16 +271,6 @@
                                 width="6rem" vAlign="Middle" hAlign="Center"
                                 importance="Low">
                             <Label text="Search Help" design="Bold"/>
-                        </Column>
-                        <Column id="colValidation"
-                                width="5rem" vAlign="Middle" hAlign="Center"
-                                importance="Low">
-                            <Label text="{i18n>col.validation}" design="Bold"/>
-                        </Column>
-                        <Column id="colGrid"
-                                width="4rem" vAlign="Middle" hAlign="Center"
-                                importance="Low">
-                            <Label text="{i18n>col.grid}" design="Bold"/>
                         </Column>
                         <Column id="colStatus"
                                 width="5rem" vAlign="Middle" hAlign="Center"
@@ -314,9 +299,6 @@
                                 <Text text="{= ${data_type} ? ${data_type} : '—'}"
                                       wrapping="false"/>
 
-                                <Text text="{= ${length} ? ${length} : '—'}"
-                                      wrapping="false"/>
-
                                 <Text text="{= ${master_data_type/description} ? ${master_data_type/description} : (${main_group/master_data_type/description} ? ${main_group/master_data_type/description} : '—')}"
                                       wrapping="false"/>
 
@@ -336,12 +318,6 @@
                                 }" wrapping="false"/>
 
                                 <Text text="{= ${search_help_code} ? ${search_help_code} : '—'}"
-                                      wrapping="false"/>
-
-                                <Text text="{= ${validation_code} ? ${validation_code} : '—'}"
-                                      wrapping="false"/>
-
-                                <Text text="{path: 'grid', formatter: '.formatGridText'}"
                                       wrapping="false"/>
 
                                 <!--

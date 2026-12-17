@@ -790,6 +790,10 @@ html body .sapMDMFormalTable .sapMCbBg {
 }
 html body .sapMDMFormalTable .sapMCbMark { font-size: 0.75rem !important; }
 html body .sapMDMFormalTable .sapMCbHoverable:hover .sapMCbBg { border-radius: 0.1875rem; }
+/* Hide the small icon/label that appears under the selection checkbox */
+html body .sapMDMFormalTable .sapMListTblSelCol .sapMCbLabel { display: none !important; }
+html body .sapMDMFormalTable .sapMLIBSelectM > .sapUiIcon,
+html body .sapMDMFormalTable .sapMLIBSelectSI { display: none !important; }
 html body .sapMDMFieldMasterPage [id$="addFieldBtn"] {
     height: 1.75rem !important; min-height: 1.75rem !important;
     min-width: 0 !important; padding: 0 0.5rem !important;

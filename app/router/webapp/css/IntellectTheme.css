@@ -790,6 +790,10 @@ html body .sapMDMFormalTable .sapMCbBg {
 }
 html body .sapMDMFormalTable .sapMCbMark { font-size: 0.75rem !important; }
 html body .sapMDMFormalTable .sapMCbHoverable:hover .sapMCbBg { border-radius: 0.1875rem; }
+/* Hide the small icon/label that appears under the selection checkbox */
+html body .sapMDMFormalTable .sapMListTblSelCol .sapMCbLabel { display: none !important; }
+html body .sapMDMFormalTable .sapMLIBSelectM > .sapUiIcon,
+html body .sapMDMFormalTable .sapMLIBSelectSI { display: none !important; }
 html body .sapMDMFieldMasterPage [id$="addFieldBtn"] {
     height: 1.75rem !important; min-height: 1.75rem !important;
     min-width: 0 !important; padding: 0 0.5rem !important;
@@ -1286,6 +1290,14 @@ html body .sapMDMFieldMasterPage .sapFDynamicPageHeader .mdmFilterReserve { marg
 html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner { width: auto !important; overflow: visible !important; white-space: nowrap !important; }
 /* the standard focus frame stays; the button has enough side padding that it does not touch the icon or text */
 html body .sapMDMFieldMasterPage .mdmTitleActions .sapMBtn .sapMBtnInner { padding: 0 0.625rem !important; }
+/* Menu buttons (e.g. Download): UI5 draws the dropdown arrow as .sapMBtnInner::after,
+   absolutely on the right inside a 2rem right padding. The header buttons cut that
+   padding, so the arrow landed on the label: put it in the flex row after the text. */
+html body .sapMDMFieldMasterPage .mdmTitleActions .sapMMenuBtn .sapMBtnInner::after {
+    position: static !important; order: 99; flex: 0 0 auto;
+    height: auto !important; line-height: 1 !important;
+    padding: 0 !important; margin-left: 0.375rem !important;
+}
 /* Placeholders: smaller than the typed value, in every view */
 html body .sapMInputBaseInner::placeholder,
 html body .sapMInputBaseInner::-webkit-input-placeholder,
@@ -1297,3 +1309,18 @@ html body .mdmGridFieldSection { border-top: none; padding-top: 0; margin-left: 
 html body .mdmGridFieldLabelCol { padding: 0.5rem 0.5rem 0 0; box-sizing: border-box; }
 html body .mdmGridFieldLabelCol .sapMLabel { font-size: 0.875rem; font-weight: 400; text-align: right; white-space: normal; }
 html body .mdmGridFieldBody { padding-left: 0.5rem; box-sizing: border-box; }
+
+/* Create BP form rows: the fields sit 1 cm closer to their label; a long label wraps
+   before it reaches the field. On a phone the label is above the field: no shift. */
+@media (min-width: 600px) {
+    html body .mdmLayoutField { position: relative; left: -1cm; }
+    html body .mdmLayoutLabel { box-sizing: border-box; padding-right: 1cm; }
+    /* description beside the field: 0.375rem from the input instead of the 1rem grid gap */
+    html body .mdmLayoutField.mdmLayoutDesc { left: calc(-1cm - 0.625rem); }
+}
+html body .sapMText.mdmLayoutDesc { font-size: 1rem !important; }
+
+/* BP Role > Field Assignment, Edit mode: the group headers can be dragged */
+html body .mdmSectionDrag .sapMGHLI { cursor: grab; }
+html body .mdmSectionDrag .sapMGHLI:active { cursor: grabbing; }
+html body .mdmSectionDrag .sapMGHLITitle::before { content: "\2195"; margin-right: 0.5rem; font-weight: 400; opacity: 0.7; }

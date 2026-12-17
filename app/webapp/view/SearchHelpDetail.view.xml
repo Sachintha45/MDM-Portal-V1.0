@@ -64,7 +64,7 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Active" labelFor="swActive"/>
-                                        <Switch id="swActive" state="{sh>/is_active}" enabled="{view>/isNew}" change=".onChanged"/>
+                                        <Switch id="swActive" state="{sh>/is_active}" enabled="{view>/editMode}" change=".onChanged"/>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
@@ -86,24 +86,22 @@
                                     <Column><Label text="Description" design="Bold"/></Column>
                                     <Column width="6rem"><Label text="Import" design="Bold"/></Column>
                                     <Column width="6rem"><Label text="Export" design="Bold"/></Column>
-                                    <Column width="20rem"><Label text="Ref screen field" design="Bold" required="true"/></Column>
+                                    <Column width="20rem"><Label text="Ref screen field" design="Bold"/></Column>
                                 </columns>
                                 <items>
                                     <ColumnListItem vAlign="Middle">
                                         <cells>
                                             <Text text="{sh>technical_name}" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{sh>description}" wrapping="false"/>
-                                            <CheckBox selected="{sh>is_import}" editable="{view>/editMode}" select=".onChanged"/>
-                                            <CheckBox selected="{sh>is_export}" editable="{view>/editMode}" select=".onChanged"/>
+                                            <CheckBox selected="{sh>is_import}" editable="{= ${view>/editMode} &amp;&amp; !${sh>is_export} }" select=".onChanged"/>
+                                            <CheckBox selected="{sh>is_export}" editable="{view>/editMode}" select=".onExportChanged"/>
                                             <HBox>
                                                 <Text text="{path: 'sh>ref_field', formatter: '.refText'}" wrapping="false"
                                                       visible="{= !${view>/editMode} }"/>
                                                 <Input visible="{view>/editMode}" width="100%"
-                                                       value="{sh>ref_field}" showValueHelp="true" valueHelpOnly="true"
-                                                       valueHelpRequest=".onRefValueHelp"
-                                                       valueState="{= ${view>/editMode} &amp;&amp; !${sh>ref_field} ? 'Error' : 'None' }"
-                                                       valueStateText="Reference screen field is mandatory."
-                                                       placeholder="Select the screen field"/>
+                                                       value="{sh>ref_field_text}" showValueHelp="true" valueHelpOnly="true"
+                                                       valueHelpRequest=".onRefValueHelp" enabled="{= !${sh>_refDisabled} }"
+                                                       placeholder="{= ${sh>_refDisabled} ? '' : 'Select the screen field' }"/>
                                             </HBox>
                                         </cells>
                                     </ColumnListItem>

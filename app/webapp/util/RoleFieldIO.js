@@ -14,10 +14,10 @@ sap.ui.define([
     // has one row without a field. The data download adds Field ID / Field Label /
     // Field Status at the end for reference; the upload ignores them, so a downloaded
     // file can be changed and uploaded again.
-    var HEAD = ["BP Role ID", "SAP Role Name", "Description", "BP Type", "BP number required", "Sequence no",
-        "Technical Field Name", "Line Number", "Line label", "Position",
-        "Description field position (None/Beside)", "Required"];
-    var WIDTHS = [12, 14, 34, 16, 18, 12, 22, 12, 26, 10, 20, 10];
+    var HEAD = ["BP Role ID", "SAP Role Name", "Description", "BP Type", "Sequence No",
+        "Technical Field Name", "Line Number", "Line Label", "Position",
+        "Description Field Position", "Required"];
+    var WIDTHS = [12, 14, 34, 16, 12, 22, 12, 26, 10, 20, 10];
     var readAll = SectionFieldIO._readAll, cell = SectionFieldIO._cell, stamp = SectionFieldIO._stamp;
     var TEMPLATE = "Use the template (Download > Download Template (Role Field Assignment)).";
     var yn = function (b) { return b ? "Yes" : "No"; };
@@ -26,31 +26,30 @@ sap.ui.define([
     var RoleFieldIO = {
 
         _loadRoles: function (oModel) {
-            return readAll(oModel, "/BPRoles", ["role_id", "technical_name", "description", "sequence", "bp_type", "bp_number_required"],
+            return readAll(oModel, "/BPRoles", ["role_id", "technical_name", "description", "sequence", "bp_type"],
                 [new Sorter("sequence"), new Sorter("role_id")]);
         },
 
         // the role columns of a row
         _roleCells: function (r) {
-            return [r.role_id, r.technical_name || "", r.description || "", r.bp_type || "", yn(r.bp_number_required),
+            return [r.role_id, r.technical_name || "", r.description || "", r.bp_type || "",
                 r.sequence === null || r.sequence === undefined ? "" : r.sequence];
         },
 
         // reference sheet: every BP role with its values, and how to fill the upload sheet
         _rolesSheet: function (X, aRoles) {
-            var aoa = [HEAD.slice(0, 6)];
+            var aoa = [HEAD.slice(0, 5)];
             aRoles.forEach(function (r) { aoa.push(RoleFieldIO._roleCells(r)); });
             aoa.push([]);
             [
-                "BP Role ID: an existing ID updates that role (filled cells only; empty cells keep their value). An unknown ID, or an empty one with a new SAP Role Name, creates a new BP role (SAP Role Name and Description required).",
+                "BP Role ID: an existing ID updates that role. An unknown ID or empty one with a new SAP Role Name creates a new BP role.",
                 "SAP Role Name: the S/4HANA BP role (e.g. FLCU00), at most 10 characters.",
-                "BP number required / Required: Yes or No.  Sequence no: a whole number greater than 0.",
-                "Technical Field Name: one row per field of the role (repeat the role columns); the Field ID also works. A new field is added as Optional (Required Yes: Required). For a field already in the role the filled cells are updated and empty cells keep their value; Required No makes a Required field Optional.",
-                "Screen layout, per section of the field: fields with the same Line Number share one row of the screen, in the order of their Position (empty: the next free one). Line label: given on one field of the line (or the same on all) it is the label of the whole line; different labels are each shown in front of their own field; empty: the field labels joined with \" / \".",
-                "The input length on the screen is the field's Max Length (Maintain Fields).  Description field position: None or Beside (the description of the value beside the input)."
+                "BP Type: Customer, Vendor, or Both. Sequence No: a whole number greater than 0.",
+                "Technical Field Name: one row per field of the role (repeat the role columns). Required: Yes or No.",
+                "Description Field Position: None or Beside (the description of the value beside the input)."
             ].forEach(function (t) { aoa.push([t]); });
             var ws = X.utils.aoa_to_sheet(aoa);
-            ws["!cols"] = WIDTHS.slice(0, 6).map(function (w) { return { wch: w }; });
+            ws["!cols"] = WIDTHS.slice(0, 5).map(function (w) { return { wch: w }; });
             return ws;
         },
 
@@ -168,7 +167,7 @@ sap.ui.define([
             var aOut = [];
             aoa.slice(1).forEach(function (r, idx) {
                 var o = { role_id: cell(r, col.id), sap_role_name: cell(r, col.tech), description: cell(r, col.desc),
-                          bp_type: cell(r, col.type), bp_number_required: cell(r, col.bpno), role_sequence: cell(r, col.seq),
+                          bp_type: cell(r, col.type), role_sequence: cell(r, col.seq),
                           field: cell(r, iField), field_sequence: cell(r, col.fseq),
                           line_number: cell(r, col.line), line_label: cell(r, col.label), line_position: cell(r, col.pos),
                           desc_display: cell(r, col.dsc), required: cell(r, col.req),

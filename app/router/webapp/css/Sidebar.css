@@ -539,7 +539,7 @@ html.sap-desktop .sapMLnk.sapMLnk:not(.sapMLnkDsbl):focus,
 
 /* Row states */
 .sapMDMFormalTable .sapMLIB:not(.sapMLIBSelected):hover {
-    background-color: #f3f7ff !important;
+    background-color: #a8d4f5 !important;
     cursor: pointer;
 }
 .sapMDMFormalTable .sapMLIBSelected {
@@ -554,7 +554,7 @@ html.sap-desktop .sapMLnk.sapMLnk:not(.sapMLnkDsbl):focus,
    instead of falling back to the theme's default darker blue. ─────── */
 .sapMLIB:not(.sapMLIBSelected):hover,
 .sapMListTblRow:not(.sapMLIBSelected):hover {
-    background-color: #f3f7ff !important;
+    background-color: #a8d4f5 !important;
     cursor: pointer;
 }
 .sapMLIBSelected,

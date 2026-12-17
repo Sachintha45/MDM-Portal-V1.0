@@ -100,9 +100,9 @@ sap.ui.define([
                             var aoa = null;
                             for (var k = 0; k < wb.SheetNames.length && !aoa; k++) {
                                 var a = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[k]], { header: 1, raw: false, defval: "", blankrows: false });
-                                if (a.length && a[0].some(function (h) { return /backend/i.test(String(h)); })) { aoa = a; }
+                                if (a.length && a[0].some(function (h) { return /backend|sap\s*reference/i.test(String(h)); })) { aoa = a; }
                             }
-                            if (!aoa) { throw new Error("No sheet with a \"Backend table\" column found. Use the template (Download Template)."); }
+                            if (!aoa) { throw new Error("No sheet with a \"SAP Reference Table\" column found. Use the template (Download Template)."); }
                             resolve(ValueTableIO._combinedRows(aoa));
                         } catch (ex) { reject(ex); }
                     };
@@ -121,13 +121,13 @@ sap.ui.define([
                 if (md) { col.d[+md[1] - 1] = i; }
                 else if (m) { col.n[+m[1] - 1] = i; }
                 else if (mv) { col.v[+mv[1] - 1] = i; }
-                else if (/^backendtable$|^backend$/.test(s)) { col.backend = i; }
+                else if (/^backendtable$|^backend$|^sapreferencetable$/.test(s)) { col.backend = i; }
                 else if (/^description$/.test(s)) { col.desc = i; }
                 else if (/^text$/.test(s)) { col.text = i; }
                 else if (/^(active|isactive)$/.test(s)) { col.active = i; }
             });
             if (col.backend < 0 || col.desc < 0 || col.v[0] < 0) {
-                throw new Error("Columns \"Backend table\", \"Description\" and \"Field1 value\" are required. Use the template (Download Template).");
+                throw new Error("Columns \"SAP Reference Table\", \"Description\" and \"Field1 value\" are required. Use the template (Download Template).");
             }
             var cell = function (r, i) { return i < 0 || r[i] === undefined || r[i] === null ? "" : String(r[i]).trim(); };
             var aOut = []; var prev = null;
@@ -156,7 +156,7 @@ sap.ui.define([
         },
 
         // Column order of the combined file (upload, template and download)
-        _combinedHead: ["Backend table", "Description", "Field1 name", "Field1 description", "Field2 name", "Field2 description",
+        _combinedHead: ["SAP Reference Table", "Description", "Field1 name", "Field1 description", "Field2 name", "Field2 description",
             "Field3 name", "Field3 description", "Field4 name", "Field4 description", "Field5 name", "Field5 description",
             "Field1 value", "Field2 value", "Field3 value", "Field4 value", "Field5 value", "Text"],
 
@@ -394,6 +394,12 @@ sap.ui.define([
                         oTot.errors.push({ row: iFrom + e.row, sheetRow: r ? r._sheetRow : iFrom + e.row, message: e.message });
                     });
                     return send(iFrom + CHUNK);
+                }).catch(function (e) {
+                    var sMsg = (e && e.message) || "Unknown error";
+                    if (e && e.error && e.error.message) { sMsg = e.error.message; }
+                    else if (e && e.cause && e.cause.message) { sMsg += " — " + e.cause.message; }
+                    console.error("[MDM] Upload chunk failed (rows " + (iFrom + 1) + "-" + (iFrom + aPart.length) + "):", e);
+                    throw new Error("Upload failed at rows " + (iFrom + 1) + "–" + (iFrom + aPart.length) + ": " + sMsg);
                 });
             };
             return send(0).then(function () {
@@ -409,8 +415,10 @@ sap.ui.define([
                 if (!bFull) { return oTot; }
                 if (oTot.errors.length) {
                     oTot.message += " Full Upload: nothing was deleted because the file has errors.";
+                    console.warn("[MDM] Full Upload: skipping delete step because of " + oTot.errors.length + " error(s):", oTot.errors.slice(0, 5));
                     return oTot;
                 }
+                console.info("[MDM] Full Upload: calling RemoveReferenceDataNotInFile with " + aRows.length + " rows");
                 var oDel = oModel.bindContext("/RemoveReferenceDataNotInFile(...)");
                 oDel.setParameter("rows", aRows.map(function (r) {
                     return { backend_table: r.backend_table, description: r.description,
@@ -467,7 +475,7 @@ sap.ui.define([
             var col = { vt: -1, desc: -1, pos: -1, tech: -1, fdesc: -1, imp: -1, exp: -1, active: -1 };
             aoa[0].forEach(function (h, i) {
                 var s = String(h || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-                if (/^valuetable(id)?$|^backendtable$|^referencedatatable(id)?$/.test(s)) { col.vt = i; }
+                if (/^valuetable(id)?$|^backendtable$|^referencedatatable(id)?$|^sapreferencetable$/.test(s)) { col.vt = i; }
                 else if (/^(searchhelp)?(description|desc)$/.test(s)) { col.desc = i; }
                 else if (/^(field|fieldno|fieldnumber|fieldseq|fieldsequence|seq|position)$/.test(s)) { col.pos = i; }
                 else if (/^(technicalname|techname|fieldtechnicalname)$/.test(s)) { col.tech = i; }
@@ -477,7 +485,7 @@ sap.ui.define([
                 else if (/^(active|isactive)$/.test(s)) { col.active = i; }
             });
             if (col.vt < 0 || col.desc < 0 || col.tech < 0) {
-                throw new Error("Columns \"Reference Data Table\", \"Search Help Description\" and \"Field Technical name\" are required.");
+                throw new Error("Columns \"SAP Reference Table\", \"Search Help Description\" and \"Field Technical name\" are required.");
             }
             var cell = function (r, i) { return i < 0 || r[i] === undefined || r[i] === null ? "" : String(r[i]).trim(); };
             var yes = function (s) { return /^(yes|y|true|1|x)$/i.test(s); };
@@ -505,7 +513,7 @@ sap.ui.define([
         },
 
         // Column order of the search help file (upload, format and download)
-        _searchHelpHead: ["Reference Data Table", "Search Help Description", "Field Technical name", "Import", "Export", "Active"],
+        _searchHelpHead: ["SAP Reference Table", "Search Help Description", "Field Technical name", "Import", "Export", "Active"],
 
         // search helps and their fields in the upload layout (selected ones, or all)
         downloadSearchHelps: function (oModel, aIds) {
@@ -516,17 +524,22 @@ sap.ui.define([
             };
             return Promise.all([
                 get("/SearchHelps", ["search_help_id", "description", "value_table_value_table_id", "is_active"]),
-                get("/SearchHelpFields", ["search_help_search_help_id", "position", "technical_name", "is_import", "is_export"])
+                get("/SearchHelpFields", ["search_help_search_help_id", "position", "technical_name", "is_import", "is_export"]),
+                get("/ValueTables", ["value_table_id", "backend_table"])
             ]).then(function (a) {
                 var aSh = a[0], mF = {};
+                // Map value table ID to SAP reference table (backend_table)
+                var mVtBt = {};
+                a[2].forEach(function (v) { mVtBt[v.value_table_id] = v.backend_table || ""; });
                 if (aIds && aIds.length) { aSh = aSh.filter(function (h) { return aIds.indexOf(h.search_help_id) >= 0; }); }
                 a[1].forEach(function (f) { (mF[f.search_help_search_help_id] = mF[f.search_help_search_help_id] || []).push(f); });
                 aSh.sort(function (x, y) { return String(x.search_help_id).localeCompare(String(y.search_help_id)); });
                 var aoa = [that._searchHelpHead.slice()];
                 aSh.forEach(function (h) {
+                    var sBt = mVtBt[h.value_table_value_table_id] || h.value_table_value_table_id;
                     (mF[h.search_help_id] || []).sort(function (x, y) { return x.position - y.position; }).forEach(function (f) {
-                        aoa.push([h.value_table_value_table_id, h.description, f.technical_name || "",
-                            f.is_import ? "Yes" : "No", f.is_export ? "Yes" : "No", h.is_active === false ? "No" : "Yes"]);
+                        aoa.push([sBt, h.description, f.technical_name || "",
+                            f.is_import ? "X" : "", f.is_export ? "X" : "", h.is_active === false ? "No" : "Yes"]);
                     });
                 });
                 var d = new Date(), p2 = function (n) { return (n < 10 ? "0" : "") + n; };

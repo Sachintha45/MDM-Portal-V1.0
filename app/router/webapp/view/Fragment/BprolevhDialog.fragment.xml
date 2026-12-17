@@ -8,7 +8,7 @@
             contentHeight="36rem"
             draggable="true"
             resizable="true"
-            class="sapUiNoContentPadding">
+            class="sapUiNoContentPadding sapUiSizeCompact">
 
         <subHeader>
             <Bar>
@@ -39,7 +39,7 @@
                         <Label text="Role ID" design="Bold"/>
                     </Column>
                     <Column width="8rem">
-                        <Label text="Technical Name" design="Bold"/>
+                        <Label text="SAP Role Name" design="Bold"/>
                     </Column>
                     <Column>
                         <Label text="Description" design="Bold"/>

@@ -62,13 +62,15 @@
                             <l:Grid defaultSpan="L12 M12 S12" hSpacing="2" class="sapUiSmallMarginTop">
                                 <l:content>
                                     <VBox>
-                                        <Label text="BP Type" required="true" labelFor="selMDT"/>
-                                        <RadioButtonGroup id="selMDT" columns="3" width="100%"
-                                                          select=".onFieldChange" editable="{view>/editMode}">
-                                            <RadioButton text="Customer"/>
-                                            <RadioButton text="Vendor"/>
-                                            <RadioButton text="Both"/>
-                                        </RadioButtonGroup>
+                                        <Label text="BP Type" required="true"/>
+                                        <HBox>
+                                            <CheckBox id="cbCustomer" text="Customer"
+                                                      selected="{view>/isCustomer}"
+                                                      select=".onBpTypeChange" editable="{view>/editMode}"/>
+                                            <CheckBox id="cbVendor" text="Vendor" class="sapUiSmallMarginBegin"
+                                                      selected="{view>/isVendor}"
+                                                      select=".onBpTypeChange" editable="{view>/editMode}"/>
+                                        </HBox>
                                     </VBox>
                                 </l:content>
                             </l:Grid>
@@ -89,16 +91,6 @@
                                 </l:content>
                             </l:Grid>
 
-                            <l:Grid defaultSpan="L6 M6 S12" hSpacing="2" class="sapUiSmallMarginTop">
-                                <l:content>
-                                    <VBox>
-                                        <Label text="Initial BP Required" labelFor="swInitBP"/>
-                                        <Switch id="swInitBP" state="{initial_bp_required}"
-                                                customTextOn="Yes" customTextOff="No"
-                                                change=".onFieldChange" enabled="{view>/editMode}"/>
-                                    </VBox>
-                                </l:content>
-                            </l:Grid>
 
                           
                         </content></Panel>
@@ -116,6 +108,8 @@
                                 <ToggleButton text="Groups Only" icon="sap-icon://collapse-all" pressed="{view>/groupsOnly}"
                                         tooltip="Show all groups without their fields, to drag them into order"
                                         press=".onGroupsOnly" visible="{= ${view>/editMode} &amp;&amp; ${view>/fieldCount} !== '0' }"/>
+                                <Button id="btnRemoveSelected" text="Remove Selected" icon="sap-icon://delete" type="Reject"
+                                        press=".onRemoveSelectedFields" visible="false"/>
                                 <Button text="Assign Fields" icon="sap-icon://add" type="Emphasized"
                                         press=".onAssignFields" visible="{view>/editMode}"/>
                             </Toolbar></headerToolbar><content>
@@ -124,6 +118,8 @@
                                    fixedLayout="true"
                                    alternateRowColors="false"
                                    showSeparators="Inner"
+                                   mode="{= ${view>/editMode} ? 'MultiSelect' : 'None' }"
+                                   selectionChange=".onFieldSelectionChange"
                                    items="{
                                        path: 'assigned>/items',
                                        groupHeaderFactory: '.createFieldGroupHeader',
@@ -151,9 +147,9 @@
                                     <Column visible="{view>/editMode}" width="5rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem>
+                                    <ColumnListItem class="{= ${assigned>_parentPlaceholder} ? 'mdmHiddenRow' : '' }">
                                         <cells>
-                                            <Text text="{= ${assigned>technical_name} || ${assigned>field_id} }" wrapping="false" class="mdmBoldText"/>
+                                            <Text text="{= ${assigned>_parentPlaceholder} ? '' : (${assigned>technical_name} || ${assigned>field_id}) }" wrapping="false" class="mdmBoldText"/>
                                             <Text text="{assigned>description}" wrapping="false"/>
                                             <HBox justifyContent="Center">
                                                 <Text text="{assigned>line_number}" visible="{= !${view>/editMode} }"/>
@@ -191,14 +187,7 @@
                                                     <core:Item key="SUPPRESS" text="Suppress"/>
                                                 </Select>
                                             </HBox>
-                                            <HBox justifyContent="End">
-                                                <Button icon="sap-icon://edit" type="Transparent"
-                                                        tooltip="Default value and read-only setting of this field"
-                                                        press=".onFieldRowPress" visible="{view>/editMode}"/>
-                                                <Button icon="sap-icon://decline" type="Transparent"
-                                                        tooltip="Remove from this role"
-                                                        press=".onRemoveAssignedField" visible="{view>/editMode}"/>
-                                            </HBox>
+                                            <Text text=""/>
                                         </cells>
                                     </ColumnListItem>
                                 </items>

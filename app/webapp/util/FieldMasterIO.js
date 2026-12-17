@@ -13,8 +13,8 @@ sap.ui.define([
     // "Search Help Description") column is accepted.
     // The data download adds Field ID and Master Data Type in front (the upload only uses the
     // Field ID for a technical name that is in several sections), so a downloaded file can be changed and uploaded again.
-    var HEAD = ["Technical Name", "Label", "Description", "Display Type", "Data Type", "Max Length", "Min Length", "Backend table ID"];
-    var WIDTHS = [22, 40, 50, 16, 14, 12, 12, 24];
+    var HEAD = ["Technical Name", "Label", "Description", "Display Type", "Data Type", "Max Length", "Min Length", "SAP Reference Table", "Grid Field"];
+    var WIDTHS = [22, 40, 50, 16, 14, 12, 12, 24, 10];
 
     var cell = function (r, i) { return i < 0 || r[i] === undefined || r[i] === null ? "" : String(r[i]).trim(); };
 
@@ -51,7 +51,7 @@ sap.ui.define([
             return Promise.all([
                 ValueTableIO.loadXlsx(),
                 get("/FieldMasters", ["field_id", "technical_name", "description", "display_type", "data_type",
-                    "length", "min_length", "master_data_type_master_data_type_id", "long_description", "source_table"], [new Sorter("field_id")]),
+                    "length", "min_length", "master_data_type_master_data_type_id", "long_description", "source_table", "grid", "is_grid_field"], [new Sorter("field_id")]),
                 get("/MasterDataTypes", ["master_data_type_id", "description"]),
                 this._typeLists(oModel)
             ]).then(function (a) {
@@ -60,13 +60,14 @@ sap.ui.define([
                 if (aIds && aIds.length) { aFields = aFields.filter(function (f) { return aIds.indexOf(f.field_id) >= 0; }); }
                 aFields.sort(function (x, y) { return String(x.field_id).localeCompare(String(y.field_id)); });
                 var aoa = [["Field ID", "Master Data Type"].concat(HEAD)].concat(aFields.map(function (f) {
-                    // a Search Help field is an Input field with "Search Help" ticked (as on the screen)
                     var bSh = f.display_type === "SEARCH_HELP";
+                    var sDisp = bSh ? "Input" : (f.display_type || "");
                     return [f.field_id, mMdt[f.master_data_type_master_data_type_id] || f.master_data_type_master_data_type_id || "",
-                        f.technical_name || "", f.description || "", f.long_description || "", bSh ? "INPUT" : (f.display_type || ""), f.data_type || "",
+                        f.technical_name || "", f.description || "", f.long_description || "", sDisp, f.data_type || "",
                         f.length === null || f.length === undefined ? "" : f.length,
                         f.min_length === null || f.min_length === undefined ? "" : f.min_length,
-                        f.source_table || ""];
+                        f.source_table || "",
+                        f.is_grid_field ? "X" : ""];
                 }));
                 var wb = X.utils.book_new();
                 var ws = X.utils.aoa_to_sheet(aoa);
@@ -134,20 +135,21 @@ sap.ui.define([
         },
 
         _rows: function (aoa) {
-            var col = { id: -1, tech: -1, desc: -1, long: -1, table: -1, disp: -1, type: -1, max: -1, min: -1, sh: -1, shd: -1 };
+            var col = { id: -1, tech: -1, desc: -1, long: -1, table: -1, disp: -1, type: -1, max: -1, min: -1, sh: -1, shd: -1, gridField: -1 };
             aoa[0].forEach(function (h, i) {
                 var s = String(h || "").toLowerCase().replace(/[^a-z0-9]/g, "");
                 if (s === "fieldid") { col.id = i; }
                 else if (/^(technicalname|techname|fieldname)$/.test(s)) { col.tech = i; }
                 else if (/^(label|labeldescription|fieldlabel|text)$/.test(s)) { col.desc = i; }
                 else if (/^(description|decription|fielddescription)$/.test(s)) { col.long = i; }
-                else if (/^(backendtable|backendtableid)$/.test(s)) { col.table = i; }
+                else if (/^(backendtable|backendtableid|sapreferencetable)$/.test(s)) { col.table = i; }
                 else if (/^displaytype$/.test(s)) { col.disp = i; }
                 else if (/^datatype$/.test(s)) { col.type = i; }
                 else if (/^(maxlength|maxlen|length)$/.test(s)) { col.max = i; }
                 else if (/^(minlength|minlen)$/.test(s)) { col.min = i; }
                 else if (/^(searchhelp|searchhelpid)$/.test(s)) { col.sh = i; }
                 else if (/^(searchhelpdescription|searchhelpdesc|searchhelptext|searchhelpname)$/.test(s)) { col.shd = i; }
+                else if (/^gridfield$/.test(s)) { col.gridField = i; }
             });
             // an older file may name the label column "Description"
             if (col.desc < 0 && col.long >= 0) { col.desc = col.long; col.long = -1; }
@@ -170,7 +172,9 @@ sap.ui.define([
                     long_description: col.long < 0 ? null : cell(r, col.long), source_table: col.table < 0 ? null : cell(r, col.table),
                     // null = no Search Help column in the file (an older template): search helps stay as they are
                     search_help: col.sh < 0 ? null : cell(r, col.sh),
-                    search_help_desc: col.shd < 0 ? null : cell(r, col.shd), _sheetRow: idx + 2
+                    search_help_desc: col.shd < 0 ? null : cell(r, col.shd),
+                    is_grid_field: col.gridField < 0 ? null : /^(x|yes|y|true|1)$/i.test(cell(r, col.gridField)),
+                    _sheetRow: idx + 2
                 };
                 if (!o.technical_name && !o.description && !o.display_type && !o.data_type && !o.length && !o.min_length &&
                     !o.search_help && !o.search_help_desc && !o.long_description && !o.source_table) { return; }   // blank line

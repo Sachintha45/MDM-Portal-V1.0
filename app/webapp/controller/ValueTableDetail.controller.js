@@ -97,11 +97,11 @@ sap.ui.define([
                             if (!oData) { return; }
                             this._refreshHeader(oData);
                             this._loadUsage();
-                            this._loadEntries();
                         }.bind(this));
                     }.bind(this)
                 }
             });
+            this._loadEntries();
         },
 
         _createNew: function (sCopyFrom) {
@@ -251,7 +251,7 @@ sap.ui.define([
             for (var i = 0; i < aF.length; i++) {
                 var n = (aF[i].tech || "").trim().toUpperCase(); var d = (aF[i].desc || "").trim();
                 if (!n) { MessageBox.error("Field " + (i + 1) + ": enter the technical name."); return null; }
-                if (d.length > 40) { MessageBox.error("Field " + (i + 1) + ": the description is longer than 40 characters."); return null; }
+                if (d.length > 60) { MessageBox.error("Field " + (i + 1) + ": the description is longer than 60 characters."); return null; }
                 if (mSeen[n]) { MessageBox.error("Technical name " + n + " is used twice."); return null; }
                 mSeen[n] = true; aN.push(n); aD.push(d);
             }
@@ -306,31 +306,11 @@ sap.ui.define([
             return new Filter({ filters: a, and: true });
         },
 
-        _pageSize: function () { return parseInt(this._oViewModel.getProperty("/pageSize"), 10) || 10; },
-
-        // the table shows one page: startIndex / length are applied to the list binding before it is read
-        _applyPage: function () {
-            var oInfo = this.byId("entriesTable").getBindingInfo("items");
-            if (oInfo) { oInfo.startIndex = ((this._iPage || 1) - 1) * this._pageSize(); oInfo.length = this._pageSize(); }
-        },
-
-        _syncPager: function () {
-            var m = this._oViewModel; var n = this._pageSize(); var t = this._iTotal || 0;
-            this._iPages = Math.max(1, Math.ceil(t / n));
-            var iFrom = t ? (this._iPage - 1) * n + 1 : 0;
-            m.setProperty("/pageRange", iFrom + "–" + Math.min(this._iPage * n, t) + " of " + t);
-            m.setProperty("/pageText", "Page " + this._iPage + " of " + this._iPages);
-            m.setProperty("/canPrev", this._iPage > 1);
-            m.setProperty("/canNext", this._iPage < this._iPages);
-        },
-
         // A new value table has no values: empty the table so the previous table's values are not shown
         _clearEntries: function () {
             this.getView().getModel("staged").setProperty("/items", []);
-            this._iPage = 1; this._iTotal = 0;
             this._oViewModel.setProperty("/valuesTitle", "Data Sets");
             this._oViewModel.setProperty("/entryCount", "0");
-            this._syncPager();
             var oB = this.byId("entriesTable").getBinding("items");
             if (!oB) { return; }
             oB.filter(new Filter("value_table_value_table_id", FilterOperator.EQ, "\u0000none"));
@@ -340,37 +320,16 @@ sap.ui.define([
         _loadEntries: function () {
             var oB = this.byId("entriesTable").getBinding("items");
             if (!oB || !this._sId) { return; }
-            this._iPage = 1;
-            this._applyPage();
             oB.attachEventOnce("dataReceived", this._onEntriesReceived, this);
             oB.filter(this._entryFilter());
-            if (oB.isSuspended()) { oB.resume(); }
+            if (oB.isSuspended()) { oB.resume(); } else { oB.refresh(); }
         },
 
         _refreshEntries: function () {
             var oB = this.byId("entriesTable").getBinding("items");
             if (!oB) { return; }
-            this._applyPage();
             oB.attachEventOnce("dataReceived", this._onEntriesReceived, this);
             oB.refresh();
-        },
-
-        _goPage: function (i) {
-            i = Math.min(Math.max(1, i), this._iPages || 1);
-            if (i === this._iPage) { return; }
-            this._iPage = i;
-            this._refreshEntries();
-            this._syncPager();
-        },
-        onPageFirst: function () { this._goPage(1); },
-        onPagePrev: function () { this._goPage(this._iPage - 1); },
-        onPageNext: function () { this._goPage(this._iPage + 1); },
-        onPageLast: function () { this._goPage(this._iPages); },
-        onPageSize: function (oEvent) {
-            this._oViewModel.setProperty("/pageSize", oEvent.getSource().getSelectedKey());
-            this._iPage = 1;
-            this._refreshEntries();
-            this._syncPager();
         },
 
         _onEntriesReceived: function () {
@@ -381,10 +340,6 @@ sap.ui.define([
                     this._iTotal = n || 0;
                     this._oViewModel.setProperty("/valuesTitle", "Data Sets (" + this._iTotal + ")");
                     this._oViewModel.setProperty("/entryCount", String(this._iTotal));
-                    // rows were deleted from the last page: step back
-                    var iPages = Math.max(1, Math.ceil(this._iTotal / this._pageSize()));
-                    if (this._iPage > iPages) { this._iPage = iPages; this._refreshEntries(); }
-                    this._syncPager();
                 }.bind(this));
             }
         },
@@ -405,7 +360,7 @@ sap.ui.define([
                 var v = (e["field" + (i + 1)] || "").trim();
                 if (names[i] && !v) { return "Field " + (i + 1) + " (" + names[i] + ") is mandatory."; }
                 if (!names[i] && v) { return "Field " + (i + 1) + " has no technical name; define it on the General tab first."; }
-                if (v.length > 40) { return "Field " + (i + 1) + " is longer than 40 characters."; }
+                if (v.length > 60) { return "Field " + (i + 1) + " is longer than 60 characters."; }
             }
             if ((e.text || "").length > 120) { return "Text is longer than 120 characters."; }
             return null;

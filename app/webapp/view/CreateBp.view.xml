@@ -28,7 +28,15 @@
                    class="mdmDenseBlock mdmHeaderPanel">
                 <headerToolbar>
                     <OverflowToolbar style="Clear">
-                        <Title text="Business Partner Details" level="H5"/>
+                        <SegmentedButton id="selCategory"
+                                selectedKey="{rt>/categoryId}" selectionChange=".onCategoryChange"
+                                enabled="{= ${rt>/flow} === 'CREATE' }"
+                                items="{path: 'cat>/items'}">
+                            <items>
+                                <SegmentedButtonItem key="{cat>key}" text="{cat>text}"/>
+                            </items>
+                        </SegmentedButton>
+                        <ToolbarSpacer/>
                         <Text class="mdmHeaderSummary" maxLines="1" wrapping="false"
                               text="{parts: ['rt>/catDisp', 'rt>/roleDisp', 'rt>/bpAgDisp'], formatter: '.fmtHeaderSummary'}"/>
                     </OverflowToolbar>
@@ -43,17 +51,6 @@
                                showValueHelp="true" valueHelpOnly="true" valueHelpRequest=".onExtendSearch"
                                editable="{= !${rt>/crId} }"
                                value="{rt>/extendBp}"/>
-                    </VBox>
-                    <VBox width="50%">
-                        <Label text="BP Category" required="true" labelFor="selCategory"/>
-                        <!-- Change / Extend: the category of the searched BP, not changeable -->
-                        <mdm:SearchComboBox id="selCategory" width="100%"
-                                editable="{= ${rt>/flow} === 'CREATE' }"
-                                placeholder="{= ${rt>/flow} === 'CREATE' ? '' : 'Filled from the searched BP' }"
-                                selectedKey="{rt>/categoryId}" selectionChange=".onCategoryChange"
-                                items="{path: 'cat>/items'}">
-                            <core:Item key="{cat>key}" text="{cat>text}"/>
-                        </mdm:SearchComboBox>
                     </VBox>
                 </HBox>
 
@@ -77,10 +74,11 @@
                                     : 'BP ' + ${rt>/extendBp} + ': its current S/4HANA data is filled in. Add roles, or a new company code / sales area / purchasing organization under Prerequisites, and submit to extend the BP in S/4HANA.' }"/>
 
                 <!-- ── BP Roles + Account Group block ─────────────────── -->
-                <VBox id="rolesBlock" visible="{rt>/started}">
-                    <Label text="BP Roles" required="true" labelFor="inRolesDisplay"/>
+                <VBox id="rolesBlock" visible="{rt>/started}" class="sapUiSmallMarginTop">
+                    <HBox alignItems="Center" width="100%">
+                        <Label text="BP Roles" required="true" labelFor="inRolesDisplay" class="sapUiSmallMarginEnd" wrapping="false" width="7rem"/>
                     <!-- Change BP: only the roles the BP already has, none can be added -->
-                    <MultiInput id="inRolesDisplay" width="100%" class="mdmRolesInput"
+                    <MultiInput id="inRolesDisplay" class="mdmRolesInput"
                                 placeholder="{= ${rt>/flow} === 'CHANGE' ? 'The roles of the BP' : 'Click to select BP roles...' }"
                                 editable="{= ${rt>/flow} !== 'CHANGE' }"
                                 showValueHelp="true"
@@ -88,42 +86,35 @@
                                 tokens="{rt>/roleTokens}"
                                 valueHelpRequest=".onBpRoleValueHelp"
                                 tokenUpdate=".onBpRoleTokenUpdate">
+                        <layoutData><FlexItemData growFactor="1"/></layoutData>
                         <tokens>
                             <Token key="{rt>key}" text="{rt>text}"
                                    editable="{= !${rt>isPrereq} }"/>
                         </tokens>
                     </MultiInput>
+                    </HBox>
 
-                    <HBox alignItems="End">
-                        <VBox width="25%" class="sapUiTinyMarginEnd">
-                            <Label text="BP Account Group" required="true" labelFor="selBpAg"/>
-                            <Input id="selBpAg" width="100%"
-                                   placeholder="Click to select account group..."
-                                   value="{rt>/bpAgDisp}"
-                                   editable="true"
-                                   showValueHelp="true"
-                                   valueHelpOnly="true"
-                                   valueHelpRequest=".onBpAgValueHelp"/>
-                        </VBox>
-                        <VBox width="25%" class="sapUiTinyMarginEnd">
-                            <Label text="BP Number" labelFor="inBpNumber"/>
-                            <Input id="inBpNumber" width="100%" value="{rt>/bpNumber}"
-                                   editable="{rt>/bpNumberEditable}"
-                                   placeholder="{rt>/bpNumberPlaceholder}"/>
-                        </VBox>
-                        <VBox width="25%" class="sapUiTinyMarginEnd">
-                            <Label text="Number Range" labelFor="inNumberRange"/>
-                            <Input id="inNumberRange" width="100%" value="{rt>/numberRange}"
-                                   editable="false"/>
-                        </VBox>
-                        <VBox width="25%">
-                            <Label text="Priority" labelFor="selPriority"/>
-                            <Select id="selPriority" width="100%"
-                                    selectedKey="{rt>/priority}">
-                                <core:Item key="NORMAL" text="Normal"/>
-                                <core:Item key="HIGH"   text="High"/>
-                            </Select>
-                        </VBox>
+                    <HBox alignItems="Center" class="sapUiTinyMarginTop" width="100%">
+                        <Label text="Account Group" required="true" labelFor="selBpAg" class="sapUiSmallMarginEnd" wrapping="false" width="7rem"/>
+                        <Input id="selBpAg"
+                               placeholder="Click to select..."
+                               value="{rt>/bpAgDisp}"
+                               editable="true"
+                               showValueHelp="true"
+                               valueHelpOnly="true"
+                               valueHelpRequest=".onBpAgValueHelp">
+                            <layoutData><FlexItemData growFactor="1"/></layoutData>
+                        </Input>
+                        <Label text="BP Number" labelFor="inBpNumber" class="sapUiSmallMarginBegin sapUiSmallMarginEnd" wrapping="false"/>
+                        <Input id="inBpNumber" value="{rt>/bpNumber}" width="10rem"
+                               editable="{rt>/bpNumberEditable}"
+                               placeholder="{rt>/bpNumberPlaceholder}"/>
+                        <Label text="Priority" labelFor="selPriority" class="sapUiSmallMarginBegin sapUiSmallMarginEnd" wrapping="false"/>
+                        <Select id="selPriority" width="8rem"
+                                selectedKey="{rt>/priority}">
+                            <core:Item key="NORMAL" text="Normal"/>
+                            <core:Item key="HIGH"   text="High"/>
+                        </Select>
                     </HBox>
 
                     <!-- BP Number status — only relevant when this account group uses

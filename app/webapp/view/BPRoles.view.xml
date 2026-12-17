@@ -38,23 +38,21 @@
                 <f:actions>
                     <OverflowToolbar style="Clear" class="mdmTitleActions">
                         <MenuButton id="exportBtn" text="Download" icon="sap-icon://download"
-                                    tooltip="Download the roles, their field assignment, or the empty upload template">
+                                    tooltip="Download roles with field assignments or the empty upload template">
                             <menu>
                                 <Menu>
                                     <MenuItem text="Download Data" icon="sap-icon://excel-attachment"
-                                            tooltip="The roles in the list, one row per role" press=".onExport"/>
-                                    <MenuItem text="Download Data with Field Assignments" icon="sap-icon://excel-attachment"
-                                            tooltip="The checked roles (all roles in the list if none is checked) with their fields, one row per field, in the upload layout"
+                                            tooltip="Roles with their field assignments in the upload layout"
                                             press=".onDownloadAssignments"/>
-                                    <MenuItem text="Download Template (Role Field Assignment)" icon="sap-icon://document"
-                                            tooltip="Empty upload file: BP Role ID, SAP Role Name, Description, BP Type, BP number required, Sequence no, Technical Field Name, Line Number, Line label, Position, Description field position, Required — with a list of the BP roles"
+                                    <MenuItem text="Download Template" icon="sap-icon://document"
+                                            tooltip="Empty upload file with column headers"
                                             press=".onDownloadTemplate"/>
                                 </Menu>
                             </menu>
                             <layoutData><OverflowToolbarLayoutData priority="NeverOverflow"/></layoutData>
                         </MenuButton>
-                        <MenuButton id="uploadAssignBtn" class="mdmUploadBtn" text="Upload Field Assignment" icon="sap-icon://upload"
-                                    tooltip="Create / update BP roles and their fields from an Excel file (BP Role ID, SAP Role Name, Description, BP Type, BP number required, Sequence no, Technical Field Name, Line Number, Line label, Position, Description field position, Required). Choose Delta or Full Upload, then select the file">
+                        <MenuButton id="uploadAssignBtn" class="mdmUploadBtn" text="Upload" icon="sap-icon://upload"
+                                    tooltip="Upload BP roles and field assignments from an Excel file">
                             <menu>
                                 <Menu>
                                     <MenuItem text="Delta Upload" icon="sap-icon://add-document"
@@ -126,7 +124,7 @@
                         parameters: {
                             $count: true,
                             $expand: 'master_data_type($select=master_data_type_id,description)',
-                            $select: 'role_id,technical_name,description,initial_bp_required,sequence,active,account_scope,master_data_type_master_data_type_id',
+                            $select: 'role_id,technical_name,description,sequence,active,account_scope,master_data_type_master_data_type_id',
                             $orderby: 'sequence asc,role_id asc'
                         }
                     }"
@@ -161,8 +159,6 @@
                             <Label text="Description" design="Bold"/></Column>
                         <Column id="colMDT"       width="8rem"  vAlign="Middle" importance="Medium">
                             <Label text="BP Type" design="Bold"/></Column>
-                        <Column id="colInitBP"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Medium">
-                            <Label text="Initial BP Required" design="Bold"/></Column>
                         <Column id="colPrereq"    width="7rem"  vAlign="Middle" hAlign="Center" importance="Low" visible="false">
                             <Label text="Prerequisite Fields" design="Bold"/></Column>
                         <Column id="colAssigned"  width="6rem"  vAlign="Middle" hAlign="Center" importance="Medium" visible="false">
@@ -179,9 +175,6 @@
                                 <Text text="{technical_name}" wrapping="false"/>
                                 <Text text="{description}" wrapping="false" maxLines="1"/>
                                 <Text text="{path: 'account_scope', formatter: '.formatScope'}" wrapping="false"/>
-                                <ObjectStatus
-                                    text="{path: 'initial_bp_required', formatter: '.formatYesNo'}"
-                                    state="{path: 'initial_bp_required', formatter: '.formatYesNoState'}"/>
                                 <ObjectStatus
                                     text="{parts: [{path: 'role_id'}, {path: 'ui>/prereqCounts'}], formatter: '.formatCount'}"
                                     state="None"/>

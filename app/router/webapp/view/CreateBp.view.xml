@@ -8,25 +8,35 @@
     controllerName="mdm.portal.controller.CreateBp"
     displayBlock="true">
 
-    <Page id="createBpPage" busy="{rt>/busy}" busyIndicatorDelay="0"
+    <Page id="createBpPage" class="mdmDenseBp" busy="{rt>/busy}" busyIndicatorDelay="0"
           showNavButton="true" navButtonPress=".onCancel">
 
         <customHeader>
             <Bar>
                 <contentLeft>
                     <Button icon="sap-icon://nav-back" type="Transparent" press=".onCancel"/>
-                    <Title id="pageTitle" text="Create Business Partner" level="H4"/>
+                    <Title id="pageTitle" level="H4"
+                           text="{= ${rt>/flow} === 'CHANGE' ? 'Change Business Partner' : ${rt>/flow} === 'EXTEND' ? 'Extend Business Partner' : 'Create Business Partner' }"/>
                 </contentLeft>
             </Bar>
         </customHeader>
 
         <content>
-            <!-- ── STEP 0: Create (pick category) OR Extend (pick BP) ─── -->
+            <!-- ── STEP 0: Create BP picks a category; Change BP / Extend BP
+                 search the existing BP first, its category is then filled in ── -->
             <Panel id="pnlBpHeader" expandable="true" expanded="true" width="auto"
-                   class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop mdmHeaderPanel">
+                   class="mdmDenseBlock mdmHeaderPanel">
                 <headerToolbar>
                     <OverflowToolbar style="Clear">
-                        <Title text="Business Partner Details" level="H5"/>
+                        <SegmentedButton id="selCategory"
+                                selectedKey="{rt>/categoryId}" selectionChange=".onCategoryChange"
+                                enabled="{= ${rt>/flow} === 'CREATE' }"
+                                items="{path: 'cat>/items'}">
+                            <items>
+                                <SegmentedButtonItem key="{cat>key}" text="{cat>text}"/>
+                            </items>
+                        </SegmentedButton>
+                        <ToolbarSpacer/>
                         <Text class="mdmHeaderSummary" maxLines="1" wrapping="false"
                               text="{parts: ['rt>/catDisp', 'rt>/roleDisp', 'rt>/bpAgDisp'], formatter: '.fmtHeaderSummary'}"/>
                     </OverflowToolbar>
@@ -34,35 +44,23 @@
                 <content>
                 <VBox>
                 <HBox alignItems="End">
-                    <VBox width="42%">
-                        <Label text="BP Category" required="true" labelFor="selCategory"/>
-                        <mdm:SearchComboBox id="selCategory" width="100%"
-                                selectedKey="{rt>/categoryId}" selectionChange=".onCategoryChange"
-                                items="{path: 'cat>/items'}">
-                            <core:Item key="{cat>key}" text="{cat>text}"/>
-                        </mdm:SearchComboBox>
-                    </VBox>
-
-                    <VBox width="16%" alignItems="Center">
-                        <Text text="— OR —"
-                              class="mdmLabelXs"/>
-                    </VBox>
-
-                    <VBox width="42%">
-                        <Label text="Existing Business Partner" labelFor="inExtendBp"/>
-                        <Input id="inExtendBp" width="100%" placeholder="Search an existing BP to change or extend…"
-                               showValueHelp="true" valueHelpRequest=".onExtendSearch"
+                    <VBox width="50%" class="sapUiSmallMarginEnd" visible="{= ${rt>/flow} !== 'CREATE' }">
+                        <Label text="Business Partner" required="true" labelFor="inExtendBp"/>
+                        <Input id="inExtendBp" width="100%"
+                               placeholder="{= ${rt>/flow} === 'CHANGE' ? 'Search the BP to change…' : 'Search the BP to extend…' }"
+                               showValueHelp="true" valueHelpOnly="true" valueHelpRequest=".onExtendSearch"
+                               editable="{= !${rt>/crId} }"
                                value="{rt>/extendBp}"/>
                     </VBox>
                 </HBox>
 
-                <!-- ── Correcting a failed posting: why S/4HANA rejected it ── -->
+                <!-- ── Editing a submitted request: why, and what saving does ── -->
                 <MessageStrip id="msPostingError"
-                              visible="{= !!${rt>/resubmit} }"
-                              type="Error"
+                              visible="{= !!${rt>/editNote} }"
+                              type="{rt>/editNoteType}"
                               showIcon="true"
                               class="sapUiSmallMarginTop"
-                              text="{= 'Posting to S/4HANA failed: ' + (${rt>/postingError} || 'no error details recorded') + '. Correct the data and resubmit — the request will go through approval again.' }"/>
+                              text="{rt>/editNote}"/>
 
                 <!-- ── EXTEND mode context strip ─────────────────────── -->
                 <MessageStrip id="msExtendCtx"
@@ -71,59 +69,52 @@
                               showIcon="true"
                               showCloseButton="true"
                               class="sapUiSmallMarginTop"
-                              text="{= 'Existing BP: ' + ${rt>/extendBp} + '. Its current S/4HANA data is pre-filled — change any field and submit to update the BP in S/4HANA. Add a role or a new combination under Prerequisites to extend it.'}"/>
+                              text="{= ${rt>/flow} === 'CHANGE'
+                                    ? 'BP ' + ${rt>/extendBp} + ': its current S/4HANA data is filled in. Change the fields you need and submit to update the BP in S/4HANA. Roles cannot be added here, use Extend BP for that.'
+                                    : 'BP ' + ${rt>/extendBp} + ': its current S/4HANA data is filled in. Add roles, or a new company code / sales area / purchasing organization under Prerequisites, and submit to extend the BP in S/4HANA.' }"/>
 
                 <!-- ── BP Roles + Account Group block ─────────────────── -->
                 <VBox id="rolesBlock" visible="{rt>/started}" class="sapUiSmallMarginTop">
-                    <Label text="BP Roles" required="true" labelFor="inRolesDisplay"
-                           class="sapUiTinyMarginBottom"/>
-                    <MultiInput id="inRolesDisplay" width="100%" class="mdmRolesInput"
-                                placeholder="Click to select BP roles..."
-                                editable="true"
+                    <HBox alignItems="Center" width="100%">
+                        <Label text="BP Roles" required="true" labelFor="inRolesDisplay" class="sapUiSmallMarginEnd" wrapping="false" width="7rem"/>
+                    <!-- Change BP: only the roles the BP already has, none can be added -->
+                    <MultiInput id="inRolesDisplay" class="mdmRolesInput"
+                                placeholder="{= ${rt>/flow} === 'CHANGE' ? 'The roles of the BP' : 'Click to select BP roles...' }"
+                                editable="{= ${rt>/flow} !== 'CHANGE' }"
                                 showValueHelp="true"
                                 valueHelpOnly="true"
                                 tokens="{rt>/roleTokens}"
                                 valueHelpRequest=".onBpRoleValueHelp"
                                 tokenUpdate=".onBpRoleTokenUpdate">
+                        <layoutData><FlexItemData growFactor="1"/></layoutData>
                         <tokens>
                             <Token key="{rt>key}" text="{rt>text}"
                                    editable="{= !${rt>isPrereq} }"/>
                         </tokens>
                     </MultiInput>
-
-                    <HBox alignItems="End" class="sapUiSmallMarginTop">
-                        <VBox width="33%" class="sapUiTinyMarginEnd">
-                            <Label text="BP Account Group" required="true" labelFor="selBpAg"/>
-                            <Input id="selBpAg" width="100%"
-                                   placeholder="Click to select account group..."
-                                   value="{rt>/bpAgDisp}"
-                                   editable="true"
-                                   showValueHelp="true"
-                                   valueHelpOnly="true"
-                                   valueHelpRequest=".onBpAgValueHelp"/>
-                        </VBox>
-                        <VBox width="33%" class="sapUiTinyMarginEnd">
-                            <Label text="BP Number" labelFor="inBpNumber"/>
-                            <Input id="inBpNumber" width="100%" value="{rt>/bpNumber}"
-                                   editable="{rt>/bpNumberEditable}"
-                                   placeholder="{rt>/bpNumberPlaceholder}"/>
-                        </VBox>
-                        <VBox width="33%">
-                            <Label text="Number Range" labelFor="inNumberRange"/>
-                            <Input id="inNumberRange" width="100%" value="{rt>/numberRange}"
-                                   editable="false"/>
-                        </VBox>
                     </HBox>
 
-                    <HBox alignItems="End" class="sapUiSmallMarginTop">
-                        <VBox width="33%" class="sapUiTinyMarginEnd">
-                            <Label text="Priority" labelFor="selPriority"/>
-                            <Select id="selPriority" width="100%"
-                                    selectedKey="{rt>/priority}">
-                                <core:Item key="NORMAL" text="Normal"/>
-                                <core:Item key="HIGH"   text="High"/>
-                            </Select>
-                        </VBox>
+                    <HBox alignItems="Center" class="sapUiTinyMarginTop" width="100%">
+                        <Label text="Account Group" required="true" labelFor="selBpAg" class="sapUiSmallMarginEnd" wrapping="false" width="7rem"/>
+                        <Input id="selBpAg"
+                               placeholder="Click to select..."
+                               value="{rt>/bpAgDisp}"
+                               editable="true"
+                               showValueHelp="true"
+                               valueHelpOnly="true"
+                               valueHelpRequest=".onBpAgValueHelp">
+                            <layoutData><FlexItemData growFactor="1"/></layoutData>
+                        </Input>
+                        <Label text="BP Number" labelFor="inBpNumber" class="sapUiSmallMarginBegin sapUiSmallMarginEnd" wrapping="false"/>
+                        <Input id="inBpNumber" value="{rt>/bpNumber}" width="10rem"
+                               editable="{rt>/bpNumberEditable}"
+                               placeholder="{rt>/bpNumberPlaceholder}"/>
+                        <Label text="Priority" labelFor="selPriority" class="sapUiSmallMarginBegin sapUiSmallMarginEnd" wrapping="false"/>
+                        <Select id="selPriority" width="8rem"
+                                selectedKey="{rt>/priority}">
+                            <core:Item key="NORMAL" text="Normal"/>
+                            <core:Item key="HIGH"   text="High"/>
+                        </Select>
                     </HBox>
 
                     <!-- BP Number status — only relevant when this account group uses
@@ -142,20 +133,24 @@
 
             <!-- ── Empty state (no roles yet) ─────────────────────────── -->
             <IllustratedMessage id="cbpEmpty" visible="{= !${rt>/hasRoles} }"
-                                illustrationType="sapIllus-AddDimensions"
-                                title="Select a BP Role to begin"
-                                description="Pick a category and one or more BP roles above. The portal generates the input form from the field configuration assigned to those roles."/>
+                                illustrationType="{= ${rt>/flow} === 'CREATE' ? 'sapIllus-AddDimensions' : 'sapIllus-SearchFolder' }"
+                                title="{= ${rt>/flow} === 'CREATE' ? 'Select a BP Role to begin' : 'Search a Business Partner to begin' }"
+                                description="{= ${rt>/flow} === 'CREATE'
+                                    ? 'Pick a category and one or more BP roles above. The portal generates the input form from the field configuration assigned to those roles.'
+                                    : ${rt>/flow} === 'CHANGE'
+                                        ? 'Search the BP above. Its roles and all of its data are filled in for you to change.'
+                                        : 'Search the BP above. Its roles and data are filled in; then add the new roles or combinations.' }"/>
 
             <!-- ── Active Role switcher — only shown when a selected role has
                  auto-pulled prerequisite roles (wireframe: hidden for single role) ── -->
-            <VBox visible="{rt>/hasRoles}" class="sapUiMediumMarginBeginEnd sapUiSmallMarginTop sapUiTinyMarginBottom">
-                <Label id="cbpRoleBarLabel" text="ACTIVE ROLE" class="sapUiTinyMarginBottom mdmRoleBarLabel"/>
+            <VBox visible="{rt>/hasRoles}" class="mdmDenseBlock">
+                <Label id="cbpRoleBarLabel" text="ACTIVE ROLE" class="mdmRoleBarLabel"/>
                 <SegmentedButton id="cbpRoleBar" width="100%" select=".onActiveRoleChange"/>
             </VBox>
 
             <!-- ── Dynamic tabs (built in controller from selected roles) ── -->
-            <IconTabBar id="cbpTabs" visible="{rt>/hasRoles}" expanded="true"
-                        class="sapUiMediumMarginBeginEnd sapUiResponsiveContentPadding">
+            <IconTabBar id="cbpTabs" headerMode="Inline" visible="{rt>/hasRoles}" expanded="true"
+                        class="mdmDenseBlock sapUiNoContentPadding">
                 <items/>
             </IconTabBar>
         </content>
@@ -164,12 +159,12 @@
             <OverflowToolbar>
                 <ToolbarSpacer/>
                 <Button id="btnCancel"     text="Cancel"          type="Default"     press=".onCancel"/>
-                <!-- Hidden while correcting a failed posting: that request can
-                     only be resubmitted (see SaveBPChangeRequest) -->
+                <!-- Hidden once a request was submitted: it can only be
+                     changed or resubmitted (see SaveBPChangeRequest) -->
                 <Button id="btnSaveDraft"  text="Save Draft"      icon="sap-icon://save"
                         type="Transparent" press=".onSaveDraft"   enabled="{rt>/started}"
-                        visible="{= !${rt>/resubmit} }"/>
-                <Button id="btnSaveCreate" text="{= ${rt>/resubmit} ? 'Save &amp; Resubmit' : 'Save &amp; Create' }"
+                        visible="{= !${rt>/resubmit} &amp;&amp; !${rt>/inApproval} }"/>
+                <Button id="btnSaveCreate" text="{= ${rt>/inApproval} ? 'Save Changes' : ${rt>/resubmit} ? 'Save &amp; Resubmit' : ${rt>/flow} === 'CREATE' ? 'Save &amp; Create' : 'Save &amp; Submit' }"
                         type="Emphasized"
                         press=".onSaveCreate" enabled="{rt>/canSave}"/>
             </OverflowToolbar>

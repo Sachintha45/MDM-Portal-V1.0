@@ -203,30 +203,23 @@ const uploadSections = async (srv, req) => {
     const mById = new Map(aGroups.map(g => [g.group_id.toUpperCase(), g]));
     const aFields = await SELECT.from('mdm.portal.FieldMaster')
         .columns('field_id', 'technical_name', 'main_group_group_id', 'sub_group_group_id');
-    const mFieldById = new Map(aFields.map(f => [f.field_id.toUpperCase(), f]));
 
     const errors = [];
 
     // ── 1. group the rows into sections ─────────────────────────────────
-    // key: the Section ID / own key, else Master Data Type + Parent + Label
     const aSec = []; const mSec = new Map();
     rows.forEach((r, i) => {
-        const o = { id: text(r.section_id), mdt: text(r.master_data_type), label: text(r.label),
-            parent: text(r.parent_section), field: text(r.field), row: i + 1 };
-        if (!o.id && !o.mdt && !o.label && !o.parent && !o.field) { return; }
-        const k = o.id ? 'ID|' + o.id.toUpperCase() : 'NEW|' + norm(o.mdt) + '|' + norm(o.parent) + '|' + norm(o.label);
+        const o = { id: text(r.section_id), label: text(r.label), mdt: text(r.master_data_type),
+            type: text(r.section_type), parent: text(r.parent_section), field: text(r.field), row: i + 1 };
+        if (!o.id && !o.label && !o.mdt && !o.type && !o.parent && !o.field) { return; }
+        // Key: Section ID if given, else MDT + Label
+        const k = o.id ? 'ID|' + o.id.toUpperCase() : 'NEW|' + norm(o.mdt) + '|' + norm(o.label);
         let s = mSec.get(k);
         if (!s) {
-            s = { key: k, id: o.id, mdtIn: o.mdt, label: o.label, parentIn: o.parent, row: o.row, fields: [] };
+            s = { key: k, id: o.id, mdtIn: o.mdt, label: o.label, typeIn: o.type, parentIn: o.parent, row: o.row, fields: [] };
             mSec.set(k, s); aSec.push(s);
         } else {
-            // repeated rows of one section must agree on its columns
-            const diff = (a, b) => a && b && norm(a) !== norm(b);
-            if (diff(o.mdt, s.mdtIn) || diff(o.label, s.label) || diff(o.parent, s.parentIn)) {
-                errors.push({ row: o.row, message: `Section ${o.id || o.label} is also in row ${s.row} with a different ` +
-                    'Master Data Type, Label or Parent Section.' });
-            }
-            s.mdtIn = s.mdtIn || o.mdt; s.label = s.label || o.label; s.parentIn = s.parentIn || o.parent;
+            s.mdtIn = s.mdtIn || o.mdt; s.label = s.label || o.label; s.typeIn = s.typeIn || o.type; s.parentIn = s.parentIn || o.parent;
         }
         if (o.field) { s.fields.push({ value: o.field, row: o.row }); }
     });
@@ -235,122 +228,139 @@ const uploadSections = async (srv, req) => {
     // ── 2. check each section ───────────────────────────────────────────
     aSec.forEach(s => {
         const err = (m) => errors.push({ row: s.row, message: m });
-        s.existing = s.id ? mById.get(s.id.toUpperCase()) || null : null;
+        // Section type: Parent Section or Child Section
+        const bChild = /^(child|childsection|sub|subsection)$/i.test(s.typeIn.replace(/\s+/g, ''));
+
+        if (s.id) {
+            // Section ID provided: check if it exists in the system
+            s.existing = mById.get(s.id.toUpperCase()) || null;
+            // If not found, treat as a new section (the ID is used as a temporary key for parent-child linking)
+            s.tempId = s.id;  // keep the file's ID for parent-child resolution
+        }
         if (s.existing) {
             s.mdt = family(s.existing.master_data_type_master_data_type_id);
-            const oIn = s.mdtIn ? mMdt[norm(s.mdtIn)] : null;
-            if (s.mdtIn && !oIn) { err(`Master Data Type "${s.mdtIn}" is not known. Use one of: ${aMdt.map(m => m.description).join(', ')}.`); }
-            else if (oIn && oIn.master_data_type_id !== s.mdt) {
-                err(`Section ${s.existing.group_id} belongs to Master Data Type "${s.existing.master_data_type_master_data_type_id}"; ` +
-                    'the upload does not change the Master Data Type of a section.');
-            }
             s.mdtStored = s.existing.master_data_type_master_data_type_id;
             s.label = s.label || s.existing.description;
+            s.isChild = bChild;
         } else {
             const oIn = mMdt[norm(s.mdtIn)];
-            if (!s.mdtIn) { err('Master Data Type is required for a new section.'); }
-            else if (!oIn) { err(`Master Data Type "${s.mdtIn}" is not known. Use one of: ${aMdt.map(m => m.description).join(', ')}.`); }
-            else { s.mdt = oIn.master_data_type_id; s.mdtStored = oIn.master_data_type_id; }
-            if (!s.label) { err('Label is required for a new section.'); }
+            if (!s.mdtIn) { return err('Master Data Type is required for a new section.'); }
+            if (!oIn) { return err(`Master Data Type "${s.mdtIn}" is not known. Use one of: ${aMdt.map(m => m.description).join(', ')}.`); }
+            s.mdt = oIn.master_data_type_id; s.mdtStored = oIn.master_data_type_id;
+            if (!s.label) { return err('Section Label is required for a new section.'); }
+            s.isChild = bChild;
         }
-        if (s.label && s.label.length > 100) { err('Label is longer than 100 characters.'); }
+        if (s.label && s.label.length > 100) { err('Section Label is longer than 100 characters.'); }
     });
 
-    // ── 3. resolve the parents (existing sections or sections of the file) ──
-    const mFileKey = new Map();          // Section ID / own key (upper case) → file section
-    aSec.forEach(s => { if (s.id) { mFileKey.set(s.id.toUpperCase(), s); } });
+    // ── 3. resolve parents for child sections ───────────────────────────
+    // Map file sections by their ID (or tempId) for parent-child linking
+    const mFileKey = new Map();
+    aSec.forEach(s => { if (s.id || s.tempId) { mFileKey.set((s.id || s.tempId).toUpperCase(), s); } });
     aSec.forEach(s => {
+        s.parentId = null; s.parentSec = null;
+        if (!s.isChild) { return; }
         const err = (m) => errors.push({ row: s.row, message: m });
-        s.parentSec = null; s.parentId = null;
-        if (!s.parentIn) {
-            // empty cell: a new section is a parent section; an existing one keeps its parent
-            // (Full: becomes a parent section)
-            if (s.existing && !bFull) { s.parentId = s.existing.parent_group_id_group_id || null; }
-            return;
+        // Parent Section column provided: match by Section ID or label
+        if (s.parentIn) {
+            const sIn = s.parentIn.toUpperCase();
+            // Match by Section ID or temp ID in file (for parent-child linking within the file)
+            const oFile = mFileKey.get(sIn);
+            if (oFile && oFile !== s && !oFile.isChild) { s.parentSec = oFile; return; }
+            // Match by existing Section ID in DB
+            const oDb = mById.get(sIn);
+            if (oDb && !oDb.parent_group_id_group_id) { s.parentId = oDb.group_id; return; }
+            // Match by label in file
+            const aFileHit = aSec.filter(x => x !== s && !x.isChild && norm(x.label) === norm(s.parentIn) && x.mdt === s.mdt);
+            if (aFileHit.length === 1) { s.parentSec = aFileHit[0]; return; }
+            // Match by label in DB
+            const aDbHit = aGroups.filter(g => !g.parent_group_id_group_id && family(g.master_data_type_master_data_type_id) === s.mdt
+                && norm(g.description) === norm(s.parentIn));
+            if (aDbHit.length === 1) { s.parentId = aDbHit[0].group_id; return; }
+            return err(`Parent Section "${s.parentIn}" not found. Use an existing Section ID or label of a parent section.`);
         }
-        const sIn = s.parentIn.toUpperCase();
-        const oFile = mFileKey.get(sIn);
-        if (oFile && oFile !== s) { s.parentSec = oFile; return; }
-        const oDb = mById.get(sIn);
-        if (oDb) { s.parentId = oDb.group_id; return; }
-        // by label: a section of the file, else an existing parent section of the same type
-        const aFileHit = aSec.filter(x => x !== s && !x.parentIn && norm(x.label) === norm(s.parentIn) && x.mdt === s.mdt);
-        if (aFileHit.length === 1) { s.parentSec = aFileHit[0]; return; }
-        const aDbHit = aGroups.filter(g => !g.parent_group_id_group_id && family(g.master_data_type_master_data_type_id) === s.mdt
-            && norm(g.description) === norm(s.parentIn));
-        if (aDbHit.length === 1) { s.parentId = aDbHit[0].group_id; return; }
-        if (aFileHit.length + aDbHit.length > 1) {
-            return err(`Parent Section "${s.parentIn}" fits several sections; put the Section ID in the cell instead.`);
+        // No parent column: keep existing parent if updating, otherwise find one
+        if (s.existing && s.existing.parent_group_id_group_id) {
+            s.parentId = s.existing.parent_group_id_group_id; return;
         }
-        err(`Parent Section "${s.parentIn}" does not exist (use a Section ID, the label of a parent section, or a key from this file).`);
-    });
-    // parent loops inside the file
-    aSec.forEach(s => {
-        const seen = new Set([s]);
-        for (let p = s.parentSec; p; p = p.parentSec) {
-            if (seen.has(p)) { errors.push({ row: s.row, message: `Section ${s.id || s.label} is its own parent (loop in Parent Section).` }); break; }
-            seen.add(p);
-        }
+        // Auto-find: single parent section of same MDT in file or DB
+        const aParent = aSec.filter(x => x !== s && !x.isChild && x.mdt === s.mdt);
+        if (aParent.length === 1) { s.parentSec = aParent[0]; return; }
+        const aDbParent = aGroups.filter(g => !g.parent_group_id_group_id && family(g.master_data_type_master_data_type_id) === s.mdt);
+        if (aDbParent.length === 1) { s.parentId = aDbParent[0].group_id; return; }
+        err(`Child section "${s.label}" needs a Parent Section. Specify it in the Parent Section column.`);
     });
 
-    // a row without a known Section ID is the saved section with the same Master Data Type,
-    // Parent Section and Label (not one that another row of the file already names by its ID)
-    if (!errors.length) {
-        const oClaimed = new Set(aSec.filter(s => s.existing).map(s => s.existing.group_id));
-        const oSeen = new Set();
-        const match = (s) => {
-            if (oSeen.has(s)) { return; }
-            oSeen.add(s);
-            if (s.parentSec) { match(s.parentSec); }
-            if (s.existing || (s.parentSec && !s.parentSec.existing)) { return; }
-            const sPar = s.parentSec ? s.parentSec.existing.group_id : s.parentId || null;
-            let aHit = aGroups.filter(g => (g.parent_group_id_group_id || null) === sPar && !oClaimed.has(g.group_id)
-                && family(g.master_data_type_master_data_type_id) === s.mdt && norm(g.description) === norm(s.label));
-            // the same label under Business Partner and an older Customer section: the first one
-            if (aHit.length > 1) { aHit = aHit.filter(g => g.master_data_type_master_data_type_id === s.mdtStored); }
-            if (aHit.length !== 1) { return; }
-            s.existing = aHit[0]; s.mdtStored = s.existing.master_data_type_master_data_type_id;
-            s.label = s.existing.description;
-            oClaimed.add(s.existing.group_id);
-        };
-        aSec.forEach(match);
-    }
-
-    // ── 4. fields and the section(s) each goes to ──────────────────────
-    const mFieldPlan = new Map();        // field_id → { field, places: [{ sec, row }] }
+    // ── 4. resolve fields (Technical Field Name) ────────────────────────
+    const mFieldPlan = new Map();
     aSec.forEach(s => s.fields.forEach(f => {
         const err = (m) => errors.push({ row: f.row, message: m });
-        let oF = mFieldById.get(f.value.toUpperCase());
-        if (!oF) {
-            const aT = aFields.filter(x => text(x.technical_name).toUpperCase() === f.value.toUpperCase());
-            if (aT.length === 1) { oF = aT[0]; }
-            else if (aT.length > 1) { return err(`Field "${f.value}" fits ${aT.length} fields (${aT.map(x => x.field_id).join(', ')}); use the Field ID.`); }
-            else { return err(`Field "${f.value}" does not exist (Field ID).`); }
+        const aT = aFields.filter(x => text(x.technical_name).toUpperCase() === f.value.toUpperCase());
+        if (aT.length === 1) {
+            if (!mFieldPlan.has(aT[0].field_id)) { mFieldPlan.set(aT[0].field_id, { field: aT[0], places: [] }); }
+            mFieldPlan.get(aT[0].field_id).places.push({ sec: s, row: f.row });
+        } else if (aT.length > 1) {
+            err(`Technical Field Name "${f.value}" matches ${aT.length} fields (${aT.map(x => x.field_id).join(', ')}).`);
+        } else {
+            err(`Technical Field Name "${f.value}" does not exist.`);
         }
-        if (!mFieldPlan.has(oF.field_id)) { mFieldPlan.set(oF.field_id, { field: oF, places: [] }); }
-        const aPl = mFieldPlan.get(oF.field_id).places;
-        if (!aPl.some(p => p.sec === s)) { aPl.push({ sec: s, row: f.row }); }
     }));
     if (errors.length) { return rejected(errors, { created: 0, updated: 0, unchanged: 0, assigned: 0, deleted: 0, kept: [] }); }
 
-    // ── 5. save: parents before children, all in this transaction ───────
+    // ── 5. Full Upload: delete all field assignments, delete sections not assigned to roles ──
     const { FieldGroups } = srv.entities;
+    let deleted = 0; const kept = [];
+    if (bFull) {
+        // Clear all field assignments (main_group, sub_group)
+        await UPDATE('mdm.portal.FieldMaster')
+            .set({ main_group_group_id: null, sub_group_group_id: null })
+            .where('main_group_group_id is not null or sub_group_group_id is not null');
+
+        // Delete sections not in the file and not assigned to a role
+        const oInFile = new Set(aSec.filter(s => s.existing).map(s => s.existing.group_id));
+        // Also keep sections whose ID is provided in the file (even if not yet existing)
+        aSec.filter(s => s.id).forEach(s => oInFile.add(s.id.toUpperCase()));
+        const aRoleSections = await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id').where('1=1');
+        const aRoleIds = new Set((await SELECT.from('mdm.portal.BPRole').columns('role_id')).map(r => r.role_id));
+        // Sections used by existing roles (through BPRoleSection or BPRoleField)
+        const aUsedByRole = new Set();
+        (await SELECT.from('mdm.portal.BPRoleSection').columns('section_id', 'role_role_id'))
+            .filter(x => aRoleIds.has(x.role_role_id))
+            .forEach(x => aUsedByRole.add(x.section_id));
+
+        const aNow = await SELECT.from('mdm.portal.FieldGroup').columns('group_id', 'description', 'parent_group_id_group_id');
+        for (const g of aNow) {
+            if (oInFile.has(g.group_id) || oInFile.has(g.group_id.toUpperCase())) { continue; }
+            if (aUsedByRole.has(g.group_id)) {
+                kept.push(`${g.group_id} (${g.description}): assigned to a role`);
+                continue;
+            }
+            try {
+                await deleteByKey(srv, FieldGroups, { group_id: g.group_id });
+                deleted++;
+            } catch (e) {
+                kept.push(`${g.group_id} (${g.description}): ${e.message}`);
+            }
+        }
+    }
+
+    // ── 6. save sections: parents first ─────────────────────────────────
     const mNextSeq = {};
     const nextSeq = (sParent, sMdt) => {
         const k = (sParent || '#') + '|' + sMdt;
         if (mNextSeq[k] === undefined) {
-            mNextSeq[k] = aGroups.filter(g => (g.parent_group_id_group_id || null) === (sParent || null)
-                && (sParent || family(g.master_data_type_master_data_type_id) === family(sMdt)))
-                .reduce((n, g) => Math.max(n, g.sequence || 0), 0);
+            const aNow = aGroups.filter(g => (g.parent_group_id_group_id || null) === (sParent || null)
+                && (sParent || family(g.master_data_type_master_data_type_id) === family(sMdt)));
+            mNextSeq[k] = aNow.reduce((n, g) => Math.max(n, g.sequence || 0), 0);
         }
         return ++mNextSeq[k];
     };
-    let created = 0, updated = 0, unchanged = 0, assigned = 0, copied = 0;
+    let created = 0, updated = 0, unchanged = 0, assigned = 0;
     const done = new Set();
     const save = async (s) => {
         if (done.has(s)) { return; }
         if (s.parentSec) { await save(s.parentSec); s.parentId = s.parentSec.groupId; }
-        const sParent = s.parentId || null;
+        const sParent = s.isChild ? (s.parentId || null) : null;
         if (s.existing) {
             s.groupId = s.existing.group_id;
             const set = {};
@@ -363,7 +373,6 @@ const uploadSections = async (srv, req) => {
                 description: s.label, master_data_type_master_data_type_id: s.mdtStored,
                 parent_group_id_group_id: sParent, sequence: nextSeq(sParent, s.mdtStored), active: true
             }));
-            // the generated ID: the label is unique at its level
             const aNew = await SELECT.from('mdm.portal.FieldGroup').columns('group_id', 'description')
                 .where({ master_data_type_master_data_type_id: s.mdtStored, parent_group_id_group_id: sParent });
             const oNew = aNew.find(g => norm(g.description) === norm(s.label));
@@ -374,63 +383,35 @@ const uploadSections = async (srv, req) => {
         done.add(s);
     };
     try {
-        for (const s of aSec) {
-            try { await save(s); }
-            catch (e) { e.message = `Row ${s.row} (section ${s.id || s.label}): ${e.message}`; throw e; }
-        }
-        // fields: a parent section → main group; a child section → its parent as main group
+        // Save parent sections first, then child sections
+        for (const s of aSec.filter(x => !x.isChild)) { await save(s); }
+        for (const s of aSec.filter(x => x.isChild)) { await save(s); }
+
+        // ── 7. assign fields to sections ────────────────────────────────
         for (const p of mFieldPlan.values()) {
-            const aPlaces = p.places.map(x => {
-                const sId = x.sec.groupId, sPar = x.sec.parentId || null;
-                return { main: sPar || sId, sub: sPar ? sId : null, row: x.row };
-            });
-            const sTech = text(p.field.technical_name).toUpperCase();
-            const aSame = sTech ? aFields.filter(x => text(x.technical_name).toUpperCase() === sTech) : [p.field];
-            // the field itself moves when none of its sections in the file is where it is now
-            const bStays = aPlaces.some(x => isAt(p.field, x));
-            const res = await savePlaces(srv, aSame, bStays ? [] : [p.field], p.field, aPlaces);
-            assigned += res.moved; copied += res.copied;
+            for (const place of p.places) {
+                const sId = place.sec.groupId;
+                const sPar = place.sec.parentId || null;
+                const sMain = sPar || sId;
+                const sSub = sPar ? sId : null;
+                // Check if already assigned (Delta: don't touch existing)
+                if (!bFull) {
+                    const cur = aFields.find(f => f.field_id === p.field.field_id);
+                    if (cur && cur.main_group_group_id === sMain && (cur.sub_group_group_id || null) === sSub) {
+                        continue; // already assigned here
+                    }
+                }
+                await UPDATE('mdm.portal.FieldMaster')
+                    .set({ main_group_group_id: sMain, sub_group_group_id: sSub })
+                    .where({ field_id: p.field.field_id });
+                assigned++;
+            }
         }
     } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
 
-    // ── 6. Full: sections of the file's Master Data Types that are not in the file ──
-    let deleted = 0; const kept = [];
-    if (bFull) {
-        const oInFile = new Set(aSec.map(s => s.groupId));
-        const oFam = new Set(aSec.map(s => s.mdt).filter(Boolean));
-        const aNow = await SELECT.from('mdm.portal.FieldGroup').columns('group_id', 'description', 'parent_group_id_group_id', 'master_data_type_master_data_type_id');
-        const aFm = await SELECT.from('mdm.portal.FieldMaster').columns('field_id', 'main_group_group_id', 'sub_group_group_id');
-        const mFields = new Map();
-        aFm.forEach(f => [f.main_group_group_id, f.sub_group_group_id].filter(Boolean)
-            .forEach(g => mFields.set(g, (mFields.get(g) || new Set()).add(f.field_id))));
-        let aLeft = aNow.filter(g => oFam.has(family(g.master_data_type_master_data_type_id)) && !oInFile.has(g.group_id));
-        const oGone = new Set();
-        // children first: a section goes when no field is in it and none of its sub sections stays
-        for (let bAgain = true; bAgain;) {
-            bAgain = false;
-            for (const g of aLeft) {
-                if (mFields.has(g.group_id)) { continue; }
-                if (aNow.some(c => c.parent_group_id_group_id === g.group_id && !oGone.has(c.group_id))) { continue; }
-                try {
-                    await DELETE.from('mdm.portal.BPRoleSection').where({ section_id: g.group_id });
-                    await deleteByKey(srv, FieldGroups, { group_id: g.group_id });     // the Sections screen's delete checks run
-                } catch (e) { return req.reject(e.status || 400, `Section ${g.group_id} (not in the file) could not be deleted: ${e.message} Nothing was saved.`); }
-                oGone.add(g.group_id); deleted++; bAgain = true;
-            }
-            aLeft = aLeft.filter(g => !oGone.has(g.group_id));
-        }
-        aLeft.forEach(g => {
-            const oF = mFields.get(g.group_id);
-            kept.push(`${g.group_id} (${g.description}): ` + (oF
-                ? `fields ${[...oF].slice(0, 10).join(', ')}${oF.size > 10 ? ', …' : ''} are in it`
-                : 'a sub section of it is kept'));
-        });
-    }
-
     const sMsg = `${created} section(s) created, ${updated} updated, ${unchanged} unchanged` +
-        (bFull ? `, ${deleted} deleted (not in the file)${kept.length ? `, ${kept.length} not in the file kept because they are in use` : ''}` : '') +
-        (mFieldPlan.size ? `; ${assigned} field(s) assigned to their section` : '') +
-        (copied ? `, ${copied} also added to a further section (copy)` : '') + '.';
+        (bFull ? `, ${deleted} deleted (not in the file)${kept.length ? `, ${kept.length} kept (in use)` : ''}` : '') +
+        `; ${assigned} field(s) assigned.`;
     console.log(`[UploadSections] ${sMsg}`);
     return { success: true, message: sMsg, created, updated, unchanged, assigned, deleted, kept, errors: [] };
 };
@@ -495,7 +476,7 @@ const uploadRoleFields = async (srv, req) => {
         if (!o.id && !o.tech) { return err('BP Role ID or SAP Role Name is required.'); }
         if (o.bpNo === undefined) { err(`BP number required "${text(r.bp_number_required)}" must be Yes or No.`); }
         if (o.req === undefined) { err(`Required "${text(r.required)}" must be Yes or No.`); }
-        if (o.seq === undefined) { err(`Sequence no "${text(r.role_sequence)}" must be a whole number greater than 0.`); }
+        if (o.seq === undefined) { err(`Sequence no "${text(r.role_sequence)}" must be a whole number (0 or greater).`); }
         if (o.fseq === undefined) { err(`Field Sequence Number "${text(r.field_sequence)}" must be a whole number greater than 0.`); }
         if (o.tech.length > 10) { err(`SAP Role Name "${o.tech}" is longer than 10 characters.`); }
         if (o.id.length > 10) { err(`BP Role ID "${o.id}" is longer than 10 characters.`); }
@@ -573,7 +554,10 @@ const uploadRoleFields = async (srv, req) => {
             const F = f.layout;
             // a new line without a Position: the next free position on it (checkRoleLayout)
             const bNewLine = F.line && F.line !== B.line;
-            f.final = { line: F.line || B.line, pos: F.pos || (bNewLine ? null : B.pos), label: F.label || B.label,
+            // Default line label: from file, then stored, then field's description (label)
+            var oF2 = mField.get(f.fieldId);
+            var sDefaultLabel = oF2 ? (oF2.description || null) : null;
+            f.final = { line: F.line || B.line, pos: F.pos || (bNewLine ? null : B.pos), label: F.label || B.label || sDefaultLabel,
                 desc: F.desc || B.desc };
             aItems.push({ fieldId: f.fieldId, layout: f.final, row: f.row });
         });
@@ -652,6 +636,29 @@ const uploadRoleFields = async (srv, req) => {
                 catch (e) { e.message = `Field ${l.field_field_id} of BP role ${l.role_role_id} (not in the file) could not be removed: ${e.message}`; throw e; }
                 deleted++;
             }
+            // Full: delete roles whose SAP Role Name is not in the file
+            const oFileTechNames = new Set();
+            aRoleSec.forEach(s => { if (s.tech) { oFileTechNames.add(s.tech.toUpperCase()); } });
+            console.log('[UploadRoleFields] Full: SAP Role Names in file:', [...oFileTechNames].join(', '));
+            const aNowRoles = await SELECT.from('mdm.portal.BPRole').columns('role_id', 'technical_name');
+            console.log('[UploadRoleFields] Full: existing roles:', aNowRoles.map(r => r.role_id + '/' + r.technical_name).join(', '));
+            let rolesDeleted = 0;
+            const keptRoles = [];
+            for (const r of aNowRoles) {
+                const sTech = (r.technical_name || '').toUpperCase();
+                if (oFileTechNames.has(sTech)) { continue; }
+                // Delete field assignments first
+                await DELETE.from('mdm.portal.BPRoleField').where({ role_role_id: r.role_id });
+                await DELETE.from('mdm.portal.BPRolePrereqField').where({ role_role_id: r.role_id });
+                await DELETE.from('mdm.portal.BPRoleSection').where({ role_role_id: r.role_id });
+                try {
+                    await deleteByKey(srv, srv.entities.BPRoles, { role_id: r.role_id });
+                    rolesDeleted++;
+                } catch (e) {
+                    keptRoles.push(`${r.role_id} (${r.technical_name}): ${e.message}`);
+                }
+            }
+            if (rolesDeleted) { console.log(`[UploadRoleFields] Full: ${rolesDeleted} role(s) deleted (SAP Role Name not in file)`); }
         }
     } catch (e) { return req.reject(e.status || 400, `${e.message} Nothing was saved.`); }
 
@@ -662,6 +669,59 @@ const uploadRoleFields = async (srv, req) => {
 };
 
 module.exports = (srv) => {
+    // Copy a section with its field assignments (child sections are NOT copied)
+    srv.on('CopySection', async (req) => {
+        const sSourceId = text(req.data.source_group_id);
+        if (!sSourceId) { return req.reject(400, 'Source section ID is required.'); }
+
+        const oSource = await SELECT.one.from('mdm.portal.FieldGroup').where({ group_id: sSourceId });
+        if (!oSource) { return req.reject(404, `Section "${sSourceId}" not found.`); }
+
+        const { FieldGroups } = srv.entities;
+
+        // Create the new section with "Copy of" description
+        const sNewDesc = 'Copy of ' + (oSource.description || sSourceId);
+        await srv.run(INSERT.into(FieldGroups).entries({
+            description: sNewDesc,
+            master_data_type_master_data_type_id: oSource.master_data_type_master_data_type_id,
+            parent_group_id_group_id: oSource.parent_group_id_group_id,
+            sequence: (oSource.sequence || 0) + 1,
+            active: true
+        }));
+
+        // Find the newly created section
+        const aNew = await SELECT.from('mdm.portal.FieldGroup').columns('group_id', 'description')
+            .where({
+                master_data_type_master_data_type_id: oSource.master_data_type_master_data_type_id,
+                parent_group_id_group_id: oSource.parent_group_id_group_id || null
+            });
+        const oNew = aNew.find(g => g.description === sNewDesc);
+        if (!oNew) { return req.reject(500, 'The copied section could not be found after creation.'); }
+
+        // Copy field assignments using copyField (creates new field records in the new section)
+        const bIsChild = !!oSource.parent_group_id_group_id;
+        const sField = bIsChild ? 'sub_group_group_id' : 'main_group_group_id';
+        const aFields = await SELECT.from('mdm.portal.FieldMaster').columns('field_id')
+            .where({ [sField]: sSourceId });
+
+        const oPlace = bIsChild
+            ? { main: oSource.parent_group_id_group_id, sub: oNew.group_id }
+            : { main: oNew.group_id, sub: null };
+
+        let iCopied = 0;
+        for (const f of aFields) {
+            try {
+                await copyField(srv, f.field_id, oPlace);
+                iCopied++;
+            } catch (e) {
+                console.error(`[CopySection] Could not copy field ${f.field_id}:`, e.message);
+            }
+        }
+
+        console.log(`[CopySection] Copied ${sSourceId} -> ${oNew.group_id} (${iCopied} fields)`);
+        return { group_id: oNew.group_id, description: sNewDesc };
+    });
+
     srv.on('UploadSections', (req) => uploadSections(srv, req));
 
     srv.on('UploadSectionFields', async (req) => {

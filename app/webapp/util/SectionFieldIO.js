@@ -13,10 +13,9 @@ sap.ui.define([
     var HEAD = ["Master Data Type", "Parent Section", "Sub Section", "Field Name"];
     var WIDTHS = [18, 32, 32, 24];
 
-    // Excel upload of the sections themselves (create / update), one row per section
-    // or one row per field of a section: Section ID | Master Data Type | Label | Parent Section | Field ID
-    var SEC_HEAD = ["Section ID", "Master Data Type", "Label", "Parent Section", "Field ID"];
-    var SEC_WIDTHS = [14, 20, 34, 22, 14];
+    // Excel upload of the sections: Section ID | Section Label | Master Data Type | Section Type | Parent Section | Technical Field Name
+    var SEC_HEAD = ["Section ID", "Section Label", "Master Data Type", "Section Type", "Parent Section", "Technical Field Name"];
+    var SEC_WIDTHS = [14, 34, 20, 16, 20, 24];
 
     var cell = function (r, i) { return i < 0 || r[i] === undefined || r[i] === null ? "" : String(r[i]).trim(); };
 
@@ -110,7 +109,59 @@ sap.ui.define([
             return ws;
         },
 
-        // ── Downloads ─────────────────────────────────────────────────
+        // ── Downloads (new format) ───────────────────────────────────
+        // Template: empty file with the new column headers
+        downloadNewTemplate: function (oModel) {
+            return ValueTableIO.loadXlsx().then(function (X) {
+                var wb = X.utils.book_new();
+                var ws = X.utils.aoa_to_sheet([SEC_HEAD]);
+                ws["!cols"] = SEC_WIDTHS.map(function (w) { return { wch: w }; });
+                X.utils.book_append_sheet(wb, ws, "Sections");
+                X.writeFile(wb, "Sections_Upload_Template.xlsx");
+            });
+        },
+
+        // Data: sections with their field assignments in the new format
+        downloadSectionsWithFields: function (oModel, aSectionIds) {
+            return Promise.all([
+                ValueTableIO.loadXlsx(), this._load(oModel),
+                readAll(oModel, "/FieldMasters", ["field_id", "technical_name", "description",
+                    "main_group_group_id", "sub_group_group_id"], [new Sorter("field_id")])
+            ]).then(function (a) {
+                var X = a[0], o = a[1], aFields = a[2];
+                var mG = {};
+                o.groups.forEach(function (g) { mG[g.group_id] = g; });
+                var mIn = {};
+                aFields.forEach(function (f) {
+                    var sAt = f.sub_group_group_id || f.main_group_group_id;
+                    if (sAt) { (mIn[sAt] = mIn[sAt] || []).push(f); }
+                });
+                var aIds = aSectionIds && aSectionIds.length ? aSectionIds : o.groups.map(function (g) { return g.group_id; });
+                var aoa = [SEC_HEAD];
+                aIds.forEach(function (sId) {
+                    var g = mG[sId];
+                    if (!g) { return; }
+                    var sType = g.parent_group_id_group_id ? "Child Section" : "Parent Section";
+                    var sMdt = o.mdtText(g.master_data_type_master_data_type_id);
+                    var sParent = g.parent_group_id_group_id || "";
+                    var aF = mIn[sId] || [];
+                    if (!aF.length) {
+                        aoa.push([g.group_id, g.description || "", sMdt, sType, sParent, ""]);
+                        return;
+                    }
+                    aF.forEach(function (f) {
+                        aoa.push([g.group_id, g.description || "", sMdt, sType, sParent, f.technical_name || ""]);
+                    });
+                });
+                var wb = X.utils.book_new();
+                var ws = X.utils.aoa_to_sheet(aoa);
+                ws["!cols"] = SEC_WIDTHS.map(function (w) { return { wch: w }; });
+                X.utils.book_append_sheet(wb, ws, "Sections");
+                X.writeFile(wb, "Sections_Download_" + stamp() + ".xlsx");
+            });
+        },
+
+        // ── Downloads (old format, kept for compatibility) ───────────
         downloadTemplate: function (oModel) {
             return Promise.all([ValueTableIO.loadXlsx(), this._load(oModel)]).then(function (a) {
                 var X = a[0];
@@ -284,7 +335,8 @@ sap.ui.define([
                             for (var k = 0; k < wb.SheetNames.length && !aoa; k++) {
                                 var a = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[k]], { header: 1, raw: false, defval: "", blankrows: true });
                                 var aH = a.length ? a[0].map(function (h) { return String(h || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }) : [];
-                                if (aH.indexOf("sectionid") >= 0 && (aH.indexOf("label") >= 0 || aH.indexOf("description") >= 0)) { aoa = a; }
+                                if ((aH.indexOf("sectionlabel") >= 0 || aH.indexOf("label") >= 0 || aH.indexOf("description") >= 0) &&
+                                    (aH.indexOf("masterdatatype") >= 0 || aH.indexOf("mdt") >= 0)) { aoa = a; }
                             }
                             if (!aoa) { throw new Error("No sheet with \"Section ID\" and \"Label\" columns found. Use the template (Download Section > Download Template (Sections))."); }
                             resolve(SectionFieldIO._sectionRows(aoa));
@@ -296,30 +348,34 @@ sap.ui.define([
         },
 
         _sectionRows: function (aoa) {
-            var col = { id: -1, mdt: -1, label: -1, parent: -1, parentId: -1, field: -1 };
+            var col = { id: -1, mdt: -1, label: -1, type: -1, parent: -1, field: -1 };
             aoa[0].forEach(function (h, i) {
                 var s = String(h || "").toLowerCase().replace(/[^a-z0-9]/g, "");
                 if (s === "sectionid") { col.id = i; }
+                else if (/^(sectionlabel|label|description)$/.test(s)) { col.label = i; }
                 else if (/^(masterdatatype|mdt)$/.test(s)) { col.mdt = i; }
-                else if (s === "label" || (s === "description" && col.label < 0)) { col.label = i; }
-                else if (s === "parentsectionid") { col.parentId = i; }
-                else if (/^(parentsection|parent)$/.test(s)) { col.parent = i; }
-                else if (/^(fieldid|field)$/.test(s)) { col.field = i; }
+                else if (/^(sectiontype|type)$/.test(s)) { col.type = i; }
+                else if (/^(parentsection|parent|parentsectionid)$/.test(s)) { col.parent = i; }
+                else if (/^(technicalfieldname|fieldname|field|fieldid|technicalname)$/.test(s)) { col.field = i; }
             });
-            // a data download has both "Parent Section ID" and "Parent Section" (label): the ID wins
-            if (col.parentId >= 0) { col.parent = col.parentId; }
             var aMissing = [];
-            if (col.id < 0) { aMissing.push("Section ID"); }
+            if (col.label < 0) { aMissing.push("Section Label"); }
             if (col.mdt < 0) { aMissing.push("Master Data Type"); }
-            if (col.label < 0) { aMissing.push("Label"); }
             if (aMissing.length) {
-                throw new Error("Column(s) missing in the file: " + aMissing.join(", ") + ". Use the template (Download Section > Download Template (Sections)).");
+                throw new Error("Column(s) missing in the file: " + aMissing.join(", ") + ". Use the template.");
             }
             var aOut = [];
             aoa.slice(1).forEach(function (r, idx) {
-                var o = { section_id: cell(r, col.id), master_data_type: cell(r, col.mdt), label: cell(r, col.label),
-                          parent_section: cell(r, col.parent), field: cell(r, col.field), _sheetRow: idx + 2 };
-                if (!o.section_id && !o.master_data_type && !o.label && !o.parent_section && !o.field) { return; }   // blank line
+                var o = {
+                    section_id: cell(r, col.id),
+                    label: cell(r, col.label),
+                    master_data_type: cell(r, col.mdt),
+                    section_type: cell(r, col.type),
+                    parent_section: cell(r, col.parent),
+                    field: cell(r, col.field),
+                    _sheetRow: idx + 2
+                };
+                if (!o.section_id && !o.label && !o.master_data_type && !o.section_type && !o.parent_section && !o.field) { return; }
                 aOut.push(o);
             });
             if (!aOut.length) { throw new Error("The file contains no rows."); }
@@ -328,11 +384,10 @@ sap.ui.define([
 
         confirmSectionsUpload: function (aRows, fnGo) {
             ValueTableIO.confirmRows("Upload Sections", aRows.length + " row(s) found in the file. " +
-                "Rows with an existing Section ID, or the Label of an existing section at the same place, update that section; the others create new sections (their Section ID is generated). " +
-                "A Field ID puts that field into the row's section. " +
+                "Delta: Section ID empty = new section; Section ID provided = update existing. New field assignments are added, existing ones are not touched. " +
                 "The file is checked first: if any row has an error, nothing is saved.", fnGo,
-                "The sections of the Master Data Types in the file that are not in the file are deleted, and an empty Parent Section makes a section a parent section. " +
-                "A section that still has fields in it is kept.");
+                "Full Upload: all existing sections not assigned to a role are deleted. Field assignments are replaced from the file. " +
+                "Section ID provided + exists = reuse ID; Section ID empty = new ID generated.");
         },
 
         uploadSections: function (oModel, aRows, bFull) {
@@ -340,7 +395,7 @@ sap.ui.define([
             oOp.setParameter("mode", bFull ? "FULL" : "DELTA");
             oOp.setParameter("rows", aRows.map(function (r) {
                 return { section_id: r.section_id, master_data_type: r.master_data_type, label: r.label,
-                         parent_section: r.parent_section, field: r.field };
+                         section_type: r.section_type, parent_section: r.parent_section, field: r.field };
             }));
             return oOp.execute("$direct").then(function () {
                 var oRes = oOp.getBoundContext().getObject();

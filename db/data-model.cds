@@ -54,7 +54,7 @@ entity MetaObjectClass {
 }
 
 type MasterDataObjectClass  : String(20) @assert.range enum { BP; MATERIAL; };
-type DisplayType            : String(20) @assert.range enum { INPUT; DROPDOWN; SEARCH_HELP; CHECKBOX; DATEPICKER; };
+type DisplayType            : String(20) @assert.range enum { INPUT; DROPDOWN; SEARCH_HELP; CHECKBOX; DATEPICKER; GRID_TABLE; };
 type DataType               : String(20) @assert.range enum { STRING; INTEGER; DECIMAL; DATE; BOOLEAN; };
 type FieldStatus            : String(10) @assert.range enum { REQUIRED; OPTIONAL; SUPPRESS; };
 // search help fields on the BP screens: the value description shown beside the input or not
@@ -126,11 +126,11 @@ entity ValueTable : managed {
         field3_tech_name  : String(30);
         field4_tech_name  : String(30);
         field5_tech_name  : String(30);
-        field1_desc       : String(40);
-        field2_desc       : String(40);
-        field3_desc       : String(40);
-        field4_desc       : String(40);
-        field5_desc       : String(40);
+        field1_desc       : String(60);
+        field2_desc       : String(60);
+        field3_desc       : String(60);
+        field4_desc       : String(60);
+        field5_desc       : String(60);
         is_active         : Boolean not null default true;
         last_loaded_at    : Timestamp;
         entries           : Composition of many ValueTableEntry on entries.value_table = $self;
@@ -165,7 +165,7 @@ entity SearchHelpField : managed {
     key search_help    : Association to SearchHelp;
     key position       : Integer;                    // 1..5
         technical_name : String(30);                 // copied from the value table
-        description    : String(40);
+        description    : String(50);
         is_import      : Boolean not null default false;  // value of the ref screen field narrows the list
         is_export      : Boolean not null default false;  // selected value is written back to the ref screen field
         ref_field      : Association to FieldMaster;      // screen field (Screen Setup > Fields)
@@ -212,6 +212,7 @@ entity FieldMaster : managed {
         source_field    : String(40);
         active          : Boolean      not null default true;
         grid            : Boolean      not null default false;
+        is_grid_field   : Boolean      not null default false;  // can be added as a column in a Grid-type field
         grid_columns    : Composition of many GridColumn on grid_columns.field_field_id = $self.field_id;
 }
 

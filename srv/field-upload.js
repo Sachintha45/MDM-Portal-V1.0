@@ -61,8 +61,13 @@ module.exports = (srv) => {
         const sDisplayList = [...new Set(Object.values(mDisplay))].join(', ');
         const sDataList = [...new Set(Object.values(mData))].join(', ');
 
+        // Value tables (reference data) indexed by SAP reference table (backend_table)
+        const aVtAll = await SELECT.from('mdm.portal.ValueTable').columns('value_table_id', 'backend_table');
+        const mVtByBt = new Map();
+        aVtAll.forEach(v => { const k = norm(v.backend_table); if (k) { mVtByBt.set(k, (mVtByBt.get(k) || []).concat(v)); } });
+
         // Search helps by ID (case ignored) and by description (case and extra spaces ignored)
-        const aShAll = await SELECT.from('mdm.portal.SearchHelp').columns('search_help_id', 'description', 'is_active');
+        const aShAll = await SELECT.from('mdm.portal.SearchHelp').columns('search_help_id', 'description', 'is_active', 'value_table_value_table_id');
         const mSh = new Map(aShAll.map(h => [text(h.search_help_id).toUpperCase(), h]));
         const shDesc = (s) => text(s).toLowerCase().replace(/\s+/g, ' ');
         const mShByDesc = new Map();
@@ -197,7 +202,12 @@ module.exports = (srv) => {
 
             if (aErr.length) { aErr.forEach(m => errors.push({ row: iRow, message: m })); return; }
 
-            const oVals = { description: sDesc, display_type: sDispCode, data_type: sTypeCode, length: iMax, min_length: iMin };
+            const bGridTable = sDispCode === 'GRID_TABLE';
+            const bGridField = r.is_grid_field === true || bGridTable;
+            const oVals = { description: sDesc, display_type: sDispCode, data_type: sTypeCode, length: iMax, min_length: iMin, grid: bGridTable };
+            // is_grid_field: from the Grid Field column (X), or auto-set for Grid Table fields; null = column not in file
+            if (r.is_grid_field !== null && r.is_grid_field !== undefined) { oVals.is_grid_field = bGridField; }
+            else if (bGridTable) { oVals.is_grid_field = true; }
             if (sShId) {
                 // "Search Help" ticked: Input field with this search help, Data Check off
                 Object.assign(oVals, { display_type: 'SEARCH_HELP', search_help_search_help_id: sShId,
@@ -209,6 +219,19 @@ module.exports = (srv) => {
                 // "Search Help" ticked (the download lists it as INPUT), so it stays one
                 oVals.display_type = 'SEARCH_HELP';
             }
+            // Auto-assign search help: if the field has a SAP reference table and there is a
+            // reference data table with the same backend_table that has an active search help,
+            // make the field a search help field
+            if (!oVals.search_help_search_help_id && sTable && sDispCode === 'INPUT') {
+                const aVt = mVtByBt.get(norm(sTable)) || [];
+                if (aVt.length) {
+                    const vtId = aVt[0].value_table_id;
+                    const oActiveSh = aShAll.filter(h => h.value_table_value_table_id === vtId && h.is_active !== false)[0];
+                    if (oActiveSh) {
+                        Object.assign(oVals, { display_type: 'SEARCH_HELP', search_help_search_help_id: oActiveSh.search_help_id });
+                    }
+                }
+            }
             // empty cell: Delta keeps the saved value, Full clears it
             if (oCur && iMin === null && !(bFull && hasCol(r.min_length))) { delete oVals.min_length; }
             if (sLong) { oVals.long_description = sLong; } else if (bFull && oCur && hasCol(r.long_description)) { oVals.long_description = null; }
@@ -219,7 +242,7 @@ module.exports = (srv) => {
                     master_data_type_master_data_type_id: oMdt.master_data_type_id,
                     decimals: null, sap_validation: false, sap_check_id: null,
                     validation_mode: 'RULE', validation_trigger: 'FIELD', message_type: 'ERROR',
-                    active: true, grid: false, source_table: '', source_field: ''
+                    active: true, grid: false, is_grid_field: false, source_table: '', source_field: ''
                 }, oVals) });
                 return;
             }
@@ -257,33 +280,60 @@ module.exports = (srv) => {
             }
         }
 
-        // ── 3. Full: the fields of this Master Data Type that are not in the file ──
+        // ── 3. Full: ALL fields not in the file are deleted (not just the chosen Master Data Type) ──
         let deleted = 0; const kept = [];
         if (bFull) {
+            // Fields in the file: matched by ID or by technical name
             const oInFile = new Set(plan.filter(p => p.id).map(p => p.id));
-            const aGone = aExisting.filter(f => f.master_data_type_master_data_type_id === oMdt.master_data_type_id && !oInFile.has(f.field_id));
+            const oTechInFile = new Set(plan.map(p => p.tech));
+            // Also keep newly created fields (no existing ID yet, matched by tech name)
+            const aGone = aExisting.filter(f => !oInFile.has(f.field_id) && !oTechInFile.has(text(f.technical_name).toUpperCase()));
             const aIds = aGone.map(f => f.field_id);
-            // same rules as deleting a field on screen: not while a BP role or a search help uses it
+            // Check which fields are still used by existing BP roles or search helps
+            const existingRoles = new Set((await SELECT.from('mdm.portal.BPRole').columns('role_id')).map(r => r.role_id));
+            const existingShIds = new Set((await SELECT.from('mdm.portal.SearchHelp').columns('search_help_id')).map(r => r.search_help_id));
             const mUsed = new Map();
             const use = (id, s) => mUsed.set(id, [...new Set((mUsed.get(id) || []).concat(s))]);
             for (let i = 0; i < aIds.length; i += 500) {
                 const aPart = aIds.slice(i, i + 500);
                 (await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id', 'field_field_id').where({ field_field_id: { in: aPart } }))
+                    .filter(x => existingRoles.has(x.role_role_id))
                     .forEach(x => use(x.field_field_id, `BP role ${x.role_role_id}`));
                 (await SELECT.from('mdm.portal.BPRolePrereqField').columns('role_role_id', 'field_field_id').where({ field_field_id: { in: aPart } }))
+                    .filter(x => existingRoles.has(x.role_role_id))
                     .forEach(x => use(x.field_field_id, `BP role ${x.role_role_id} (prerequisite)`));
                 (await SELECT.from('mdm.portal.SearchHelpField').columns('search_help_search_help_id', 'ref_field_field_id').where({ ref_field_field_id: { in: aPart } }))
+                    .filter(x => existingShIds.has(x.search_help_search_help_id))
                     .forEach(x => use(x.ref_field_field_id, `search help ${x.search_help_search_help_id}`));
+                // Clean up orphan role-field references for deleted roles
+                const aOrphanRoleRefs = (await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id', 'field_field_id').where({ field_field_id: { in: aPart } }))
+                    .filter(x => !existingRoles.has(x.role_role_id));
+                for (const x of aOrphanRoleRefs) {
+                    await DELETE.from('mdm.portal.BPRoleField').where({ field_field_id: x.field_field_id, role_role_id: x.role_role_id });
+                }
+                const aOrphanPrereqRefs = (await SELECT.from('mdm.portal.BPRolePrereqField').columns('role_role_id', 'field_field_id').where({ field_field_id: { in: aPart } }))
+                    .filter(x => !existingRoles.has(x.role_role_id));
+                for (const x of aOrphanPrereqRefs) {
+                    await DELETE.from('mdm.portal.BPRolePrereqField').where({ field_field_id: x.field_field_id, role_role_id: x.role_role_id });
+                }
+                const aOrphanShRefs = (await SELECT.from('mdm.portal.SearchHelpField').columns('search_help_search_help_id', 'ref_field_field_id').where({ ref_field_field_id: { in: aPart } }))
+                    .filter(x => !existingShIds.has(x.search_help_search_help_id));
+                for (const x of aOrphanShRefs) {
+                    await DELETE.from('mdm.portal.SearchHelpField').where({ ref_field_field_id: x.ref_field_field_id, search_help_search_help_id: x.search_help_search_help_id });
+                }
             }
+            console.log(`[MDM] Full Upload: ${aGone.length} field(s) not in file, ${mUsed.size} in use`);
             for (const f of aGone) {
                 if (mUsed.has(f.field_id)) { kept.push(`${f.field_id} (${f.technical_name}): used by ${mUsed.get(f.field_id).join(', ')}`); continue; }
                 try {
+                    await DELETE.from('mdm.portal.FieldOption').where({ field_field_id: f.field_id });
                     await DELETE.from('mdm.portal.GridColumnOption').where({ field_field_id: f.field_id });
                     await DELETE.from('mdm.portal.GridColumn').where({ field_field_id: f.field_id });
-                    await deleteByKey(srv, FieldMasters, { field_id: f.field_id });     // the delete checks of the field screen run
+                    await deleteByKey(srv, FieldMasters, { field_id: f.field_id });
                     deleted++;
                 } catch (e) {
-                    return req.reject(e.status || e.code || 400, `Field ${f.field_id} (not in the file) could not be deleted: ${e.message} Nothing was saved.`);
+                    console.error(`[MDM] Could not delete field ${f.field_id}:`, e.message);
+                    kept.push(`${f.field_id} (${f.technical_name}): ${e.message}`);
                 }
             }
         }
