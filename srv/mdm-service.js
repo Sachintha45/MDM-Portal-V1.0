@@ -2060,6 +2060,23 @@ class MDMPortalService extends cds.ApplicationService {
             await DELETE.from('mdm.portal.GridColumn').where({ field_field_id: sFieldId });
         });
 
+        // When a field's section is being cleared, block if it's assigned to a BP role
+        this.before('UPDATE', 'FieldMasters', async (req) => {
+            const o = req.data;
+            if (!o) { return; }
+            const sFieldId = o.field_id || (req.params && req.params[0] && (req.params[0].field_id || req.params[0]));
+            if (!sFieldId) { return; }
+            const bMainCleared = 'main_group_group_id' in o && (o.main_group_group_id === null || o.main_group_group_id === '');
+            const bSubCleared = 'sub_group_group_id' in o && (o.sub_group_group_id === null || o.sub_group_group_id === '');
+            if (!bMainCleared && !bSubCleared) { return; }
+            const aRoles = await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id').where({ field_field_id: sFieldId });
+            const existingRoles = new Set((await SELECT.from('mdm.portal.BPRole').columns('role_id')).map(r => r.role_id));
+            const aActiveRoles = [...new Set(aRoles.filter(r => existingRoles.has(r.role_role_id)).map(r => r.role_role_id))];
+            if (aActiveRoles.length) {
+                return req.reject(409, `Field "${sFieldId}" is assigned to BP role(s): ${aActiveRoles.join(', ')}. Remove it from those roles first, then remove it from the section.`);
+            }
+        });
+
         function auditKeyFields(cfg) {
             return Array.isArray(cfg.key) ? cfg.key : [cfg.key];
         }

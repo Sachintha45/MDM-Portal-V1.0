@@ -51,8 +51,9 @@
                                     </VBox>
                                     <VBox>
                                         <Label text="Reference Data Table" required="true" labelFor="selVt"/>
-                                        <Input id="inVt" width="100%" editable="false" visible="{= !${view>/editMode} }"
-                                               value="{path: 'sh>/value_table', formatter: '.vtText'}"/>
+                                        <Link id="inVt" visible="{= !${view>/editMode} }"
+                                              text="{path: 'sh>/value_table', formatter: '.vtText'}"
+                                              press=".onValueTableLinkPress" class="sapUiTinyMarginTop"/>
                                         <ComboBox id="selVt" selectedKey="{sh>/value_table}" width="100%"
                                                   showSecondaryValues="true" visible="{view>/editMode}" filterSecondaryValues="true"
                                                   placeholder="Select the value table to read"
@@ -119,17 +120,17 @@
                         <Table id="usageTable" class="sapMDMFormalTable" noDataText="Not used by any screen field yet."
                                fixedLayout="true" alternateRowColors="true" items="{usage>/items}">
                             <columns>
-                                <Column width="10rem"><Label text="Field ID" design="Bold"/></Column>
+                                <Column width="8rem"><Label text="Field ID" design="Bold"/></Column>
+                                <Column width="10rem"><Label text="Technical Name" design="Bold"/></Column>
                                 <Column><Label text="Description" design="Bold"/></Column>
-                                <Column width="9rem"><Label text="Used as" design="Bold"/></Column>
                                 <Column width="9rem"><Label text="Display Type" design="Bold"/></Column>
                             </columns>
                             <items>
-                                <ColumnListItem type="Inactive">
+                                <ColumnListItem type="Active" press=".onUsageRowPress">
                                     <cells>
-                                        <Text text="{usage>field_id}" wrapping="false"/>
+                                        <Link text="{usage>field_id}" wrapping="false" press=".onUsageLinkPress"/>
+                                        <Text text="{usage>technical_name}" wrapping="false" class="mdmBoldText"/>
                                         <Text text="{usage>description}" wrapping="false"/>
-                                        <Text text="{usage>kind}" wrapping="false"/>
                                         <Text text="{usage>display_type}" wrapping="false"/>
                                     </cells>
                                 </ColumnListItem>

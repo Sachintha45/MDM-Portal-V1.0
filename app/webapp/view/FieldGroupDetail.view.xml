@@ -278,8 +278,6 @@
         <footer>
             <OverflowToolbar>
                 <ToolbarSpacer/>
-                <Button id="btnCopy" text="Copy Section" icon="sap-icon://copy" type="Default" press=".onCopySection"
-                        visible="{= !${view>/editMode} &amp;&amp; !${view>/isNew} }"/>
                 <Button id="btnEdit" text="Edit" type="Emphasized" press=".onEdit" visible="{= !${view>/editMode} &amp;&amp; ['usage','changelog','history'].indexOf(${view>/selectedTab}) &lt; 0 }"/>
                 <Button id="btnCancel" text="{i18n>btn.cancel}" type="Default" press=".onCancel" visible="{view>/editMode}"/>
                 <Button id="btnSave"   text="{i18n>btn.save}"   type="Emphasized" press=".onSave" visible="{view>/editMode}"/>

@@ -18,7 +18,8 @@
       "Bash(curl -s http://localhost:4004/odata/v4/mdmportal/UploadSections)",
       "Bash(curl -s http://localhost:4004/odata/v4/mdmportal/FieldGroups)",
       "Bash(curl -s http://localhost:4004/webapp/controller/BpRoleDetail.controller.js)",
-      "Bash(curl -s http://localhost:4004/webapp/view/BpRoleDetail.view.xml)"
+      "Bash(curl -s http://localhost:4004/webapp/view/BpRoleDetail.view.xml)",
+      "Bash(curl:*)"
     ]
   }
 }

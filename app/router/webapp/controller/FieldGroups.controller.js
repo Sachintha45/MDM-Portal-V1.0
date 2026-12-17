@@ -327,7 +327,6 @@ sap.ui.define([
             var aIds = this._selectedIds();
             var bInactive = aIds.some(function (id) { return !this._byId(id).active; }, this);
             this.byId("bulkActivateBtn").setVisible(bInactive);
-            this.byId("bulkCopyBtn").setVisible(aIds.length === 1);
             this.byId("bulkDeleteBtn").setVisible(aIds.length > 0);
             this.byId("bulkSeparator").setVisible(aIds.length > 0);
         },

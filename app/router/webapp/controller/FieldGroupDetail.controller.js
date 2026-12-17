@@ -777,34 +777,74 @@ sap.ui.define([
             if (!oGroupCtx) { return; }
             var sGroupId = oGroupCtx.getProperty("group_id");
 
-            MessageBox.confirm("Remove " + aFields.length + " field(s) from this group?", {
-                title: "Remove Fields",
-                onClose: function (sAction) {
-                    if (sAction !== MessageBox.Action.OK) { return; }
-                    var oModel = this.getOwnerComponent().getModel();
-                    var pChain = Promise.resolve();
-                    aFields.forEach(function (oItem) {
-                        var sFieldToClear = oItem.main_group_group_id === sGroupId ? "main_group_group_id" : "sub_group_group_id";
-                        pChain = pChain.then(function () {
-                            return oModel.bindList("/FieldMasters", null, null, [
-                                new Filter("field_id", FilterOperator.EQ, oItem.field_id)
-                            ], { $select: "field_id," + sFieldToClear, $$updateGroupId: "fieldGroupRemove" })
-                                .requestContexts(0, 1).then(function (aCtxs) {
-                                    if (aCtxs.length) { aCtxs[0].setProperty(sFieldToClear, null); }
-                                    return oModel.submitBatch("fieldGroupRemove");
-                                });
+            // Check if any selected fields are assigned to a BP role
+            var oModel = this.getOwnerComponent().getModel();
+            var aFieldIds = aFields.map(function (o) { return o.field_id; });
+            var aRoleFilters = aFieldIds.map(function (id) { return new Filter("field_field_id", FilterOperator.EQ, id); });
+            oModel.bindList("/BPRoleFields", null, null,
+                [new Filter({ filters: aRoleFilters, and: false })],
+                { $select: "role_role_id,field_field_id", $$groupId: "$direct" }
+            ).requestContexts(0, 1000).then(function (aCtx) {
+                var mBlocked = {};
+                aCtx.forEach(function (c) {
+                    var fId = c.getProperty("field_field_id");
+                    var rId = c.getProperty("role_role_id");
+                    if (!mBlocked[fId]) { mBlocked[fId] = []; }
+                    if (mBlocked[fId].indexOf(rId) < 0) { mBlocked[fId].push(rId); }
+                });
+                var aBlockedFields = Object.keys(mBlocked);
+                if (aBlockedFields.length) {
+                    var that = this;
+                    var aContent = [new sap.m.Text({ text: "Remove from the BP role(s) first, then remove from the section." }).addStyleClass("sapUiSmallMarginBottom")];
+                    aBlockedFields.forEach(function (fId) {
+                        aContent.push(new sap.m.Text({ text: fId + " →" }).addStyleClass("sapUiTinyMarginTop mdmBoldText"));
+                        mBlocked[fId].forEach(function (r) {
+                            aContent.push(new sap.m.Link({ text: r, press: function () {
+                                oDlg.close();
+                                that.getOwnerComponent().getRouter().navTo("bpRoleDetail", { roleId: encodeURIComponent(r.toLowerCase()) });
+                            }}).addStyleClass("sapUiTinyMarginEnd"));
                         });
                     });
-                    pChain.then(function () {
-                        MessageToast.show(aFields.length + " field(s) removed.");
-                        this._loadAssignedFields();
-                        this.byId("btnRemoveFields").setVisible(false);
-                        oTable.removeSelections(true);
-                    }.bind(this)).catch(function (e) {
-                        MessageBox.error("Could not remove: " + (e.message || "Unknown error"));
+                    var oDlg = new sap.m.Dialog({
+                        title: "Cannot Remove Fields",
+                        type: "Message",
+                        state: "Error",
+                        content: aContent,
+                        endButton: new sap.m.Button({ text: "Close", press: function () { oDlg.close(); } }),
+                        afterClose: function () { oDlg.destroy(); }
                     });
-                }.bind(this)
-            });
+                    oDlg.addStyleClass("sapUiSizeCompact");
+                    oDlg.open();
+                    return;
+                }
+                MessageBox.confirm("Remove " + aFields.length + " field(s) from this group?", {
+                    title: "Remove Fields",
+                    onClose: function (sAction) {
+                        if (sAction !== MessageBox.Action.OK) { return; }
+                        var pChain = Promise.resolve();
+                        aFields.forEach(function (oItem) {
+                            var sFieldToClear = oItem.sub_group_group_id === sGroupId ? "sub_group_group_id" : "main_group_group_id";
+                            pChain = pChain.then(function () {
+                                return oModel.bindList("/FieldMasters", null, null, [
+                                    new Filter("field_id", FilterOperator.EQ, oItem.field_id)
+                                ], { $select: "field_id," + sFieldToClear, $$updateGroupId: "fieldGroupRemove" })
+                                    .requestContexts(0, 1).then(function (aCtxs) {
+                                        if (aCtxs.length) { aCtxs[0].setProperty(sFieldToClear, null); }
+                                        return oModel.submitBatch("fieldGroupRemove");
+                                    });
+                            });
+                        });
+                        pChain.then(function () {
+                            MessageToast.show(aFields.length + " field(s) removed.");
+                            this._loadAssignedFields();
+                            this.byId("btnRemoveFields").setVisible(false);
+                            oTable.removeSelections(true);
+                        }.bind(this)).catch(function (e) {
+                            MessageBox.error("Could not remove: " + (e.message || "Unknown error"));
+                        });
+                    }.bind(this)
+                });
+            }.bind(this));
         },
 
         onRemoveFieldFromGroup: function (oEvent) {
@@ -827,15 +867,42 @@ sap.ui.define([
                 sFieldToClear = "sub_group_group_id";
             }
 
-            MessageBox.confirm(
-                "Remove \"" + sFieldId + "\" from this group?",
-                {
-                    title: "Remove Field",
-                    onClose: function (sAction) {
-                        if (sAction !== MessageBox.Action.OK) { return; }
+            // Check if field is assigned to a BP role
+            var oModel = this.getOwnerComponent().getModel();
+            oModel.bindList("/BPRoleFields", null, null,
+                [new Filter("field_field_id", FilterOperator.EQ, sFieldId)],
+                { $select: "role_role_id", $$groupId: "$direct" }
+            ).requestContexts(0, 100).then(function (aCtx) {
+                var aRoles = aCtx.map(function (c) { return c.getProperty("role_role_id"); });
+                if (aRoles.length) {
+                    var that = this;
+                    var oDialog = new sap.m.Dialog({
+                        title: "Cannot Remove Field",
+                        type: "Message",
+                        state: "Error",
+                        content: [
+                            new sap.m.Text({ text: "Field \"" + sFieldId + "\" is assigned to the following BP role(s). Remove it from the role(s) first." }).addStyleClass("sapUiSmallMarginBottom")
+                        ].concat(aRoles.map(function (r) {
+                            return new sap.m.Link({ text: r, press: function () {
+                                oDialog.close();
+                                that.getOwnerComponent().getRouter().navTo("bpRoleDetail", { roleId: encodeURIComponent(r.toLowerCase()) });
+                            }}).addStyleClass("sapUiTinyMarginEnd");
+                        })),
+                        endButton: new sap.m.Button({ text: "Close", press: function () { oDialog.close(); } }),
+                        afterClose: function () { oDialog.destroy(); }
+                    });
+                    oDialog.addStyleClass("sapUiSizeCompact");
+                    oDialog.open();
+                    return;
+                }
+                MessageBox.confirm(
+                    "Remove \"" + sFieldId + "\" from this group?",
+                    {
+                        title: "Remove Field",
+                        onClose: function (sAction) {
+                            if (sAction !== MessageBox.Action.OK) { return; }
 
-                        var oModel = this.getOwnerComponent().getModel();
-                        oModel.bindList("/FieldMasters", null, null, [
+                            oModel.bindList("/FieldMasters", null, null, [
                             new Filter("field_id", FilterOperator.EQ, sFieldId)
                         ], {
                             $select        : "field_id," + sFieldToClear,
@@ -854,8 +921,8 @@ sap.ui.define([
                             MessageBox.error("Could not remove field: " + (oErr.message || oErr));
                         });
                     }.bind(this)
-                }
-            );
+                });
+            }.bind(this));
         },
 
         // ── Change log tab ───────────────────────────────────────────

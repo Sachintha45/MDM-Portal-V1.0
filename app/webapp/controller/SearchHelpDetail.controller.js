@@ -199,8 +199,8 @@ sap.ui.define([
         _loadUsage: function (sId) {
             var oM = this._model();
             var pF = oM.bindList("/FieldMasters", null, [new Sorter("field_id")], [new Filter("search_help_search_help_id", FilterOperator.EQ, sId)],
-                { $$groupId: "$direct", $select: "field_id,description,display_type" }).requestContexts(0, 500)
-                .then(function (a) { return a.map(function (c) { return { field_id: c.getProperty("field_id"), description: c.getProperty("description"), display_type: c.getProperty("display_type"), kind: "Field" }; }); });
+                { $$groupId: "$direct", $select: "field_id,technical_name,description,display_type" }).requestContexts(0, 500)
+                .then(function (a) { return a.map(function (c) { return { field_id: c.getProperty("field_id"), technical_name: c.getProperty("technical_name") || "", description: c.getProperty("description"), display_type: c.getProperty("display_type") }; }); });
             var pG = oM.bindList("/GridColumns", null, [new Sorter("field_field_id")], [new Filter("search_help_search_help_id", FilterOperator.EQ, sId)],
                 { $$groupId: "$direct", $select: "field_field_id,column_name,description,display_type" }).requestContexts(0, 500)
                 .then(function (a) { return a.map(function (c) { return { field_id: c.getProperty("field_field_id"), description: c.getProperty("column_name") + " — " + c.getProperty("description"), display_type: c.getProperty("display_type"), kind: "Grid column" }; }); });
@@ -211,6 +211,10 @@ sap.ui.define([
             }.bind(this)).catch(function () { /* decorative */ });
         },
 
+        onUsageLinkPress: function (oEvent) {
+            var o = oEvent.getSource().getBindingContext("usage").getObject();
+            this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(o.field_id) });
+        },
         onUsageRowPress: function (oEvent) {
             var o = oEvent.getSource().getBindingContext("usage").getObject();
             this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(o.field_id) });
@@ -395,6 +399,13 @@ sap.ui.define([
             return o && o.description ? sId + " — " + o.description : sId;
         },
 
+        onValueTableLinkPress: function () {
+            var sVt = this._oSh.getProperty("/value_table");
+            if (sVt) {
+                this.getOwnerComponent().getRouter().navTo("valueTableDetail", { valueTableId: encodeURIComponent(sVt) });
+            }
+        },
+
         onEdit: function () { this._oView.setProperty("/editMode", true); },
 
         // Reference screen field: show the technical name (the field_id is stored internally)
@@ -550,6 +561,13 @@ sap.ui.define([
             } else { fnGo(); }
         },
 
-        onNavBack: function () { this.getOwnerComponent().getRouter().navTo("searchHelps"); }
+        onNavBack: function () {
+            var oHistory = sap.ui.core.routing.History.getInstance();
+            if (oHistory.getPreviousHash() !== undefined) {
+                window.history.go(-1);
+            } else {
+                this.getOwnerComponent().getRouter().navTo("searchHelps");
+            }
+        }
     });
 });

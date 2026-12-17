@@ -498,13 +498,14 @@ sap.ui.define([
                     return { key: c.getProperty("category_id"), text: c.getProperty("description") };
                 });
                 this.getView().getModel("cat").setProperty("/items", aItems);
-                // Set default category display text if Organization is selected
+                // Set default category display text
                 var sCurCat = this._oRt.getProperty("/categoryId");
                 if (sCurCat) {
                     var oCat = aItems.find(function (c) { return c.key === sCurCat; });
                     if (oCat) {
                         this._oRt.setProperty("/catDisp", oCat.text);
                         this._oRt.setProperty("/started", true);
+                        this._oRt.setProperty("/subtitle", "New BP \u00b7 select roles to generate the form");
                     }
                 }
             }.bind(this)).catch(this._loadError("categories"));
@@ -581,7 +582,14 @@ sap.ui.define([
 
             // An existing request is only filled in once these are there:
             // its category, number range and role texts are read from them
-            this._pLookups = Promise.all([pCat, pRoles, pAg]);
+            this._pLookups = Promise.all([pCat, pRoles, pAg]).then(function () {
+                // After all lookups loaded: apply default category if set
+                var sCat = this._oRt.getProperty("/categoryId");
+                if (sCat && !this._oRt.getProperty("/crId")) {
+                    this._refreshConfigStatus();
+                    this._recomputeCanSave();
+                }
+            }.bind(this));
 
             // Field Groups (for tab labels / icons)
             // Explicit $select: the model uses autoExpandSelect, so without it

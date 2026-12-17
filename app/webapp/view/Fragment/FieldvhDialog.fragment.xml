@@ -2,14 +2,14 @@
     xmlns="sap.m"
     xmlns:core="sap.ui.core">
 
-    <Dialog id="dlgFieldVH" class="sapUiSizeCompact"
+    <Dialog id="dlgFieldVH"
             title="{fieldVH>/title}"
             contentWidth="44rem"
             contentHeight="32rem"
             draggable="true"
             resizable="true"
             busy="{fieldVH>/busy}"
-            class="sapUiNoContentPadding">
+            class="sapUiSizeCompact sapUiNoContentPadding">
 
         <subHeader>
             <Bar>

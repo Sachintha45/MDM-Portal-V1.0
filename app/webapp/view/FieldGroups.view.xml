@@ -173,13 +173,6 @@
                                     <OverflowToolbarLayoutData priority="NeverOverflow"/>
                                 </layoutData>
                             </Button>
-                            <Button id="bulkCopyBtn" text="Copy"
-                                    icon="sap-icon://copy" type="Default"
-                                    visible="false" press=".onCopySection">
-                                <layoutData>
-                                    <OverflowToolbarLayoutData priority="NeverOverflow"/>
-                                </layoutData>
-                            </Button>
                             <Button id="bulkDeleteBtn" text="{i18n>btn.delete}"
                                     icon="sap-icon://delete" type="Negative"
                                     visible="false" press=".onBulkDelete">
