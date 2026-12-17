@@ -310,6 +310,7 @@ const uploadSections = async (srv, req) => {
     // ── 5. Full Upload: delete all field assignments, delete sections not assigned to roles ──
     const { FieldGroups } = srv.entities;
     let deleted = 0; const kept = [];
+    try {
     if (bFull) {
         // Clear all field assignments (main_group, sub_group)
         await UPDATE('mdm.portal.FieldMaster')
@@ -320,7 +321,6 @@ const uploadSections = async (srv, req) => {
         const oInFile = new Set(aSec.filter(s => s.existing).map(s => s.existing.group_id));
         // Also keep sections whose ID is provided in the file (even if not yet existing)
         aSec.filter(s => s.id).forEach(s => oInFile.add(s.id.toUpperCase()));
-        const aRoleSections = await SELECT.from('mdm.portal.BPRoleField').columns('role_role_id').where('1=1');
         const aRoleIds = new Set((await SELECT.from('mdm.portal.BPRole').columns('role_id')).map(r => r.role_id));
         // Sections used by existing roles (through BPRoleSection or BPRoleField)
         const aUsedByRole = new Set();
@@ -343,6 +343,7 @@ const uploadSections = async (srv, req) => {
             }
         }
     }
+    } catch (e) { return req.reject(e.status || 400, `Full upload clean-up failed: ${e.message} Nothing was saved.`); }
 
     // ── 6. save sections: parents first ─────────────────────────────────
     const mNextSeq = {};
