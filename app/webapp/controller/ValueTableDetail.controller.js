@@ -645,7 +645,8 @@ sap.ui.define([
                 if (bNew) {
                     var sNew = oCtx.getProperty("value_table_id");
                     this._oCreateContext = null;
-                    this.getOwnerComponent().getRouter().navTo("valueTableDetail", { valueTableId: encodeURIComponent(sNew) });
+                    // replace the "new" entry in the browser history: Back goes to the list, not to the create screen
+                    this.getOwnerComponent().getRouter().navTo("valueTableDetail", { valueTableId: encodeURIComponent(sNew) }, {}, true);
                 } else {
                     oCtx.requestObject().then(function (o) { if (o) { this._refreshHeader(o); } }.bind(this));
                 }

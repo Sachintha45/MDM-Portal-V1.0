@@ -15,7 +15,7 @@ sap.ui.define([
         AccountGroupDetail:    ["fieldsTable"],
         BPCategoryDetail:      ["fieldsTable", "logTable"],
         BpRoleDetail:          ["prereqTable", "prereqRolesTable", "logTable"],
-        FieldGroupDetail:      ["subGroupTable", "fieldsTable", "logTable"],
+        FieldGroupDetail:      ["subGroupTable", "logTable"],
         FieldMasterDetail:     ["usageTable", "logTable"],
         ReleaseCodeDetail:     ["usersTable", "scopeTable", "usageTable", "logTable"],
         ReleaseCriteriaDetail: ["valuesTable", "usageTable", "logTable"],

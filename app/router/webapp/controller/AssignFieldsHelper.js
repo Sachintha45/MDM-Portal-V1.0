@@ -20,7 +20,7 @@ sap.ui.define([
      *     fkValue      : "FLVN01",                  // parent key value
      *     updateGroupId: "bpRoleUpdate",           // batch group used by the detail
      *     assignedIds  : ["BPF001","BPF002"],        // field_ids already assigned
-     *     extraProps   : function (sFieldId, sStatus, iSeq) { return {...}; }, // optional
+     *     extraProps   : function (sFieldId, sStatus, iSeq, oField) { return {...}; }, // optional
      *     onDone       : function () { ... }        // reload callback
      *   }
      */
@@ -31,7 +31,7 @@ sap.ui.define([
 
             var oDlgModel = this.getView().getModel("dlg");
             if (!oDlgModel) {
-                oDlgModel = new JSONModel({ availableFields: [], allFields: [], showStatus: true, title: "Assign Fields" });
+                oDlgModel = new JSONModel({ availableFields: [], allFields: [], showStatus: true, title: "Assign Fields" }); oDlgModel.setSizeLimit(100000);   // every field and section, not only the first 100
                 this.getView().setModel(oDlgModel, "dlg");
             }
             oDlgModel.setProperty("/showStatus", oConfig.includeStatus !== false);
@@ -47,6 +47,10 @@ sap.ui.define([
                     // 2. Clear search field
                     var oSearch = Fragment.byId(this.getView().getId(), "dlgSearch");
                     if (oSearch) { oSearch.setValue(""); }
+
+                    // 2b. Clear the section filter
+                    var oSec = Fragment.byId(this.getView().getId(), "dlgSection");
+                    if (oSec) { oSec.setSelectedKey(""); oSec.setValue(""); }
 
                     // 3. Reset status dropdown to OPTIONAL
                     var oStatus = Fragment.byId(this.getView().getId(), "dlgDefaultStatus");
@@ -68,6 +72,14 @@ sap.ui.define([
             }).then(function (oDialog) {
                 this._oAssignDialog = oDialog;
                 this.getView().addDependent(oDialog);
+                var oSecFilter = Fragment.byId(this.getView().getId(), "dlgSection");
+                if (oSecFilter) {
+                    oSecFilter.setFilterFunction(function (sTerm, oItem) {
+                        var t = String(sTerm || "").toLowerCase();
+                        return !t || [oItem.getKey(), oItem.getText(), oItem.getAdditionalText ? oItem.getAdditionalText() : ""]
+                            .join(" ").toLowerCase().indexOf(t) > -1;
+                    });
+                }
                 fnAfterLoad();
             }.bind(this));
         },
@@ -79,16 +91,38 @@ sap.ui.define([
             var oAssigned = {};
             (this._assignCfg.assignedIds || []).forEach(function (id) { oAssigned[id] = true; });
 
-            return oModel.bindList("/FieldMasters", null, [new Sorter("field_id")], [
+            // the sections (ID, description, parent): shown with the fields, searched and filtered by
+            var pSections = oModel.bindList("/FieldGroups", null, null, null, {
+                $select: "group_id,description,parent_group_id_group_id"
+            }).requestContexts(0, Infinity).then(function (aG) {
+                var m = {};
+                aG.forEach(function (c) {
+                    m[c.getProperty("group_id")] = { desc: c.getProperty("description") || "", parent: c.getProperty("parent_group_id_group_id") || "" };
+                });
+                return m;
+            }).catch(function () { return {}; });
+
+            return Promise.all([oModel.bindList("/FieldMasters", null, [new Sorter("field_id")], [
                 new Filter("active", FilterOperator.EQ, true)
             ], {
                 $select: "field_id,technical_name,description,data_type,display_type,main_group_group_id,sub_group_group_id"
-            }).requestContexts(0, Infinity).then(function (aCtx) {
+            }).requestContexts(0, Infinity), pSections]).then(function (aRes) {
+                var aCtx = aRes[0], mSec = aRes[1];
+                var fnSec = function (sId) {
+                    var o = mSec[sId];
+                    return sId + (o && o.desc && o.desc !== sId ? " \u2014 " + o.desc : "");
+                };
                 var aAll = aCtx
                     .filter(function (c) { return !oAssigned[c.getProperty("field_id")]; })
                     .map(function (c) {
                         var sMain = c.getProperty("main_group_group_id") || "";
                         var sSub  = c.getProperty("sub_group_group_id") || "";
+                        // the field's sections: its own and every section above them (parent, its parent, ...),
+                        // so filtering by a parent section lists the fields of all its child sections too
+                        var oIn = {};
+                        [sMain, sSub].forEach(function (s) {
+                            for (var i = 0; s && !oIn[s] && i < 20; i++) { oIn[s] = true; s = mSec[s] && mSec[s].parent; }
+                        });
                         return {
                             field_id    : c.getProperty("field_id"),
                             technical_name: c.getProperty("technical_name") || "",
@@ -101,7 +135,9 @@ sap.ui.define([
                             // group a persisted reload would produce.
                             main_group  : sMain,
                             sub_group   : sSub,
-                            group_path  : (sMain + (sSub && sSub !== sMain ? " \u25b8 " + sSub : "")) || "\u2014",
+                            // "MAIN — Description ▸ SUB — Description"
+                            group_path  : ((sMain ? fnSec(sMain) : "") + (sSub && sSub !== sMain ? (sMain ? " \u25b8 " : "") + fnSec(sSub) : "")) || "\u2014",
+                            sections    : Object.keys(oIn),
                             // Selection lives on the row object itself (bound
                             // two-way to ColumnListItem's "selected") rather
                             // than in the Table's own index-based selection
@@ -110,6 +146,15 @@ sap.ui.define([
                             selected    : false
                         };
                     });
+                // the Section filter: the sections of these fields, parent sections first, by ID
+                var oUsed = {};
+                aAll.forEach(function (o) { o.sections.forEach(function (s) { oUsed[s] = true; }); });
+                var aSections = Object.keys(oUsed).sort().map(function (s) {
+                    var o = mSec[s] || {};
+                    return { key: s, text: s, desc: (o.desc || "") + (o.parent ? "  (in " + o.parent + ")" : ""), parent: !o.parent };
+                });
+                aSections.sort(function (a, b) { return (b.parent - a.parent) || a.key.localeCompare(b.key); });
+                oDlgModel.setProperty("/sections", aSections);
                 oDlgModel.setProperty("/allFields", aAll);
                 oDlgModel.setProperty("/availableFields", aAll);
             }).catch(function (e) {
@@ -117,20 +162,24 @@ sap.ui.define([
             });
         },
 
-        onDialogSearch: function (oEvent) {
-            var sQuery = (oEvent.getParameter("newValue") || "").toLowerCase();
+        onDialogSearch: function () { this._applyDialogFilters(); },
+        onDialogSectionChange: function () { this._applyDialogFilters(); },
+
+        // search (field ID, technical name, description, section ID / description) and the
+        // Section filter (a parent section includes its child sections) together
+        _applyDialogFilters: function () {
+            var sViewId   = this.getView().getId();
+            var oSearch   = Fragment.byId(sViewId, "dlgSearch");
+            var oSec      = Fragment.byId(sViewId, "dlgSection");
+            var sQuery    = ((oSearch && oSearch.getValue()) || "").trim().toLowerCase();
+            var sSection  = (oSec && oSec.getSelectedKey()) || "";
             var oDlgModel = this.getView().getModel("dlg");
             var aAll = oDlgModel.getProperty("/allFields") || [];
-            if (!sQuery) {
-                oDlgModel.setProperty("/availableFields", aAll);
-                return;
-            }
-            var aFiltered = aAll.filter(function (o) {
-                return o.field_id.toLowerCase().indexOf(sQuery) !== -1 ||
-                       o.technical_name.toLowerCase().indexOf(sQuery) !== -1 ||
-                       o.description.toLowerCase().indexOf(sQuery) !== -1;
-            });
-            oDlgModel.setProperty("/availableFields", aFiltered);
+            oDlgModel.setProperty("/availableFields", aAll.filter(function (o) {
+                if (sSection && (o.sections || []).indexOf(sSection) < 0) { return false; }
+                return !sQuery ||
+                    [o.field_id, o.technical_name, o.description, o.group_path].join(" ").toLowerCase().indexOf(sQuery) !== -1;
+            }));
         },
 
         onAssignFieldsConfirm: function () {
@@ -175,7 +224,7 @@ sap.ui.define([
                     };
                     if (bStatus) { oRow.field_status = sStatus; }
                     if (typeof oCfg.extraProps === "function") {
-                        var oExtraStaged = oCfg.extraProps(oRow.field_id, sStatus, iSeq) || {};
+                        var oExtraStaged = oCfg.extraProps(oRow.field_id, sStatus, iSeq, oCtxData) || {};
                         Object.keys(oExtraStaged).forEach(function (k) { oRow[k] = oExtraStaged[k]; });
                     }
                     iSeq += 10;
@@ -203,7 +252,7 @@ sap.ui.define([
                     oRow.multiple_values = false;   // default; user can toggle via row press
                 }
                 if (typeof oCfg.extraProps === "function") {
-                    var oExtra = oCfg.extraProps(sFieldId, sStatus, iSeq) || {};
+                    var oExtra = oCfg.extraProps(sFieldId, sStatus, iSeq, oCtxData) || {};
                     Object.keys(oExtra).forEach(function (k) { oRow[k] = oExtra[k]; });
                 }
                 oListBinding.create(oRow);

@@ -21,5 +21,10 @@
       "Bash(curl -s http://localhost:4004/webapp/view/BpRoleDetail.view.xml)",
       "Bash(curl:*)"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "fiori-mcp",
+    "ui5-mcp",
+    "cds-mcp"
+  ]
 }

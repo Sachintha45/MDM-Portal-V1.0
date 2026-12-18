@@ -82,6 +82,7 @@ sap.ui.define([
                         return o;
                     }));
                     this._fillRefs();
+                    this._syncRefFields();
                     this._oSh.refresh(true);
                 }.bind(this));
             return Promise.all([pVt, pF]).catch(function (e) { MessageBox.error("Could not load lists: " + e.message); });
@@ -324,7 +325,8 @@ sap.ui.define([
         },
 
         // The export field does not need a ref screen field (it maps to the calling screen field).
-        // Other import-only fields still require one.
+        // Every other parameter gets one proposed: the screen field with the same technical name,
+        // when such a field exists and none is chosen yet (it can still be changed in edit mode).
         _syncRefFields: function () {
             var aF = this._oSh.getProperty("/fields") || [];
             var bChanged = false;
@@ -332,7 +334,11 @@ sap.ui.define([
                 var bDisable = !!f.is_export;
                 if (f._refDisabled !== bDisable) { f._refDisabled = bDisable; bChanged = true; }
                 if (bDisable && f.ref_field) { f.ref_field = ""; f.ref_field_text = ""; bChanged = true; }
-            });
+                if (!bDisable && !f.ref_field) {
+                    var sRef = this._autoRef(f.technical_name);
+                    if (sRef) { f.ref_field = sRef; f.ref_field_text = this._refTechName(sRef); bChanged = true; }
+                }
+            }, this);
             if (bChanged) { this._oSh.setProperty("/fields", aF); }
         },
 
@@ -417,16 +423,25 @@ sap.ui.define([
         },
 
         // Picker of the ref screen field: a table with Field ID | Description | Field Section
-        // (Parent Section -> Child Section). It lists the fields maintained with the row's technical
-        // name (all fields when none is maintained with that name).
+        // (Parent Section -> Child Section). It lists every field: first those maintained with the
+        // row's technical name (the proposal), then all other fields, so any field can be chosen.
         onRefValueHelp: function (oEvent) {
             var oCtx = oEvent.getSource().getBindingContext("sh");
             if (!oCtx) { return; }
             var sTech = String(oCtx.getProperty("technical_name") || "").toUpperCase();
             var sCur = oCtx.getProperty("ref_field") || "";
             var aAll = this.getView().getModel("fieldList").getProperty("/items") || [];
-            var aMatch = aAll.filter(function (x) { return (x.technical_name || "").toUpperCase() === sTech; });
-            var aItems = (aMatch.length ? aMatch : aAll).map(function (x) { return Object.assign({}, x, { selected: x.field_id === sCur }); });
+            var aItems = aAll.map(function (x) {
+                var bSame = !!sTech && (x.technical_name || "").toUpperCase() === sTech;
+                // _grp sorts the same-name fields first and gives the two group titles
+                return Object.assign({}, x, { selected: x.field_id === sCur, _grp: bSame ? "1" : "2",
+                    _grpText: bSame ? "Same technical name (" + sTech + ")" : "All other fields" });
+            });
+            aItems.sort(function (a, b) {
+                return a._grp.localeCompare(b._grp) ||
+                    String(a.technical_name || "").localeCompare(String(b.technical_name || "")) ||
+                    String(a.field_id).localeCompare(String(b.field_id));
+            });
 
             if (!this._oRefDlg) {
                 // Search over Technical Name, Field ID, Description and Field Section (case-insensitive, any part)
@@ -452,6 +467,10 @@ sap.ui.define([
                     ],
                     items: {
                         path: "refDlg>/items",
+                        // two groups: same technical name first, then all other fields
+                        sorter: new Sorter("_grp", false, function (oCtx) {
+                            return { key: oCtx.getProperty("_grp"), text: oCtx.getProperty("_grpText") };
+                        }),
                         template: new ColumnListItem({
                             selected: "{refDlg>selected}",
                             cells: [
@@ -477,7 +496,9 @@ sap.ui.define([
                 this._oRefDlg.addStyleClass("sapUiSizeCompact");
                 (this._oRefDlg.findAggregatedObjects(true, function (o) { return o.isA("sap.m.Table"); })[0] || { addStyleClass: function () {} })
                     .addStyleClass("sapMDMFormalTable mdmCompactRows");
-                this._oRefDlg.setModel(new JSONModel(), "refDlg");
+                var oRefModel = new JSONModel();
+                oRefModel.setSizeLimit(100000);   // every field, not only the first 100
+                this._oRefDlg.setModel(oRefModel, "refDlg");
                 this.getView().addDependent(this._oRefDlg);
             }
             this._oRefCtx = oCtx;
@@ -517,7 +538,8 @@ sap.ui.define([
                     this._oView.setProperty("/isDirty", false);
                     MessageToast.show("Search help saved successfully.");
                     if (bNew) {
-                        this.getOwnerComponent().getRouter().navTo("searchHelpDetail", { searchHelpId: encodeURIComponent(sId) });
+                        // replace the "new" entry in the browser history: Back goes to the list, not to the create screen
+                        this.getOwnerComponent().getRouter().navTo("searchHelpDetail", { searchHelpId: encodeURIComponent(sId) }, {}, true);
                     } else {
                         this._load(sId);
                     }

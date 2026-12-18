@@ -76,6 +76,8 @@ sap.ui.define([
                 masterDataTypes : [],
                 parentGroups    : []
             });
+            // all parent sections in the Parent Section list, not only the first 100
+            oLookupsModel.setSizeLimit(10000);
             this.getView().setModel(oLookupsModel, "lookups");
 
             // Master data types
@@ -99,8 +101,12 @@ sap.ui.define([
         _loadParentGroups: function () {
             var oModel        = this.getOwnerComponent().getModel();
             var oLookupsModel = this.getView().getModel("lookups");
-            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")])
-                .requestContexts(0, 200)
+            // every section (not only the first 200), read fresh each time: a parent section
+            // created since the screen was first opened must be in the list
+            oModel.bindList("/FieldGroups", null, [new Sorter("sequence")], [], {
+                $select: "group_id,description,master_data_type_master_data_type_id,parent_group_id_group_id"
+            })
+                .requestContexts(0, Infinity)
                 .then(function (aCtx) {
                     var aItems = [];
                     aCtx.forEach(function (c) {
@@ -148,6 +154,10 @@ sap.ui.define([
             // the user happens to click into that tab for the new record.
             this._oViewModel.setProperty("/subGroupCount", "0");
             this._oViewModel.setProperty("/assignedFieldCount", "0");
+
+            // the Parent Section list: reloaded on every visit, so sections created or
+            // changed since the screen was first opened are in it
+            this._loadParentGroups();
 
             if (sGroupId === "NEW") {
                 this._createNew(null);
@@ -506,7 +516,10 @@ sap.ui.define([
                         main_group_group_id : sMainGroup,
                         sub_group_group_id  : sSubGroup,
                         group_key           : sGroupKey,
-                        sort_order          : bSelf ? 0 : 1
+                        sort_order          : bSelf ? 0 : 1,
+                        _rowClass           : "",
+                        _isSeparator        : false,
+                        statusText          : c.getProperty("active") ? "Active" : "Inactive"
                     });
                 }.bind(this));
                 this._oGroupCounts = oGroupCounts;
@@ -531,9 +544,18 @@ sap.ui.define([
                             var sSepId = item.group_key.replace(/^1_/, "");
                             var sSepDesc = (this._oGroupLabels && this._oGroupLabels[sSepId]) || "";
                             var iCnt = mCnt[item.group_key] || 0;
+                            var sSepTitle = sSepId + (sSepDesc ? " \u2014 " + sSepDesc : "") + " \u2014 " + iCnt + (iCnt === 1 ? " field" : " fields");
                             aFinal.push({
                                 _isSeparator: true,
-                                _separatorTitle: sSepId + (sSepDesc ? " \u2014 " + sSepDesc : "") + " \u2014 " + iCnt + (iCnt === 1 ? " field" : " fields")
+                                _sepGroupId: sSepId,
+                                _rowClass: "mdmChildSectionHeader",
+                                field_id: sSepTitle,
+                                technical_name: "",
+                                description: "",
+                                data_type: "",
+                                display_type: "",
+                                active: true,
+                                statusText: ""
                             });
                         }
                     }
@@ -547,27 +569,97 @@ sap.ui.define([
             });
         },
 
-        // After the assigned fields table renders, apply colspan to separator rows
+        // After the assigned fields table renders, style separator rows
         onAssignedFieldsRendered: function () {
+            setTimeout(function () {
+                var oTable = this.byId("fieldsTable");
+                if (!oTable) return;
+                var html = oTable.getDomRef() ? oTable.getDomRef().innerHTML.substring(0, 500) : "NO DOM";
+                console.log("[MDM-DEBUG] Table DOM (first 500):", html);
+                console.log("[MDM-DEBUG] Items count:", oTable.getItems().length);
+                oTable.getItems().forEach(function (item, idx) {
+                    var ctx = item.getBindingContext("assignedFields");
+                    var data = ctx ? ctx.getObject() : null;
+                    if (data && data._isSeparator) {
+                        console.log("[MDM-DEBUG] Sep item " + idx + ": field_id='" + data.field_id + "' class='" + data._rowClass + "' DOM=" + !!item.getDomRef());
+                        if (item.getDomRef()) {
+                            console.log("[MDM-DEBUG] Sep DOM HTML:", item.getDomRef().outerHTML.substring(0, 300));
+                        }
+                    }
+                });
+                this._styleSeparators();
+            }.bind(this), 500);
+        },
+
+        _applyInlineSepStyle: function (oDom) {
+            if (!oDom) { return; }
+            oDom.style.setProperty("background-color", "#d4e6f1", "important");
+            oDom.style.setProperty("border-top", "2px solid #5dade2", "important");
+            oDom.style.setProperty("border-bottom", "1px solid #5dade2", "important");
+            // Find content cells (skip selection checkbox cell)
+            var aCells = oDom.querySelectorAll("td");
+            var iFirstContent = -1;
+            for (var i = 0; i < aCells.length; i++) {
+                aCells[i].style.setProperty("background-color", "#d4e6f1", "important");
+                if (iFirstContent < 0 && aCells[i].classList.contains("sapMListTblCell")) {
+                    iFirstContent = i;
+                }
+            }
+            if (iFirstContent < 0) { iFirstContent = 0; }
+            for (var i = 0; i < aCells.length; i++) {
+                if (i === iFirstContent) {
+                    aCells[i].style.setProperty("overflow", "visible", "important");
+                    aCells[i].style.setProperty("white-space", "nowrap", "important");
+                    aCells[i].style.setProperty("display", "table-cell", "important");
+                } else if (i > iFirstContent) {
+                    // Keep cell visible for background but clear content
+                    aCells[i].innerHTML = "";
+                    aCells[i].style.setProperty("border-left", "none", "important");
+                }
+            }
+            // Style text in the first content cell
+            if (iFirstContent >= 0) {
+                var aTexts = aCells[iFirstContent].querySelectorAll("a, span, bdi");
+                for (var t = 0; t < aTexts.length; t++) {
+                    aTexts[t].style.setProperty("color", "#1d2d3e", "important");
+                    aTexts[t].style.setProperty("font-weight", "700", "important");
+                    aTexts[t].style.setProperty("font-size", "0.875rem", "important");
+                    aTexts[t].style.setProperty("max-width", "none", "important");
+                    aTexts[t].style.setProperty("overflow", "visible", "important");
+                    aTexts[t].style.setProperty("white-space", "nowrap", "important");
+                }
+            }
+        },
+
+        _styleSeparators: function () {
             var oTable = this.byId("fieldsTable");
             if (!oTable) { return; }
-            var aDomRef = oTable.$().find("tbody tr");
+            var that = this;
             var aItems = oTable.getItems();
-            aItems.forEach(function (oItem, i) {
+            aItems.forEach(function (oItem) {
                 var oCtx = oItem.getBindingContext("assignedFields");
                 if (!oCtx || !oCtx.getProperty("_isSeparator")) { return; }
-                var oRow = aDomRef.eq(i);
-                if (!oRow.length) { return; }
-                // Apply colspan and styling
-                var aCells = oRow.find("td");
-                if (aCells.length > 1) {
-                    aCells.eq(0).attr("colspan", aCells.length).css({ "overflow": "visible", "white-space": "nowrap" });
-                    aCells.slice(1).hide();
+                oItem.addStyleClass("mdmChildSectionHeader");
+                var oDom = oItem.getDomRef();
+                console.log("[MDM-SEP] getDomRef()=" + !!oDom +
+                    (oDom ? " tag=" + oDom.tagName + " classes=" + oDom.className : "") +
+                    " title=" + (oCtx.getProperty("_separatorTitle") || "?"));
+                if (oDom) {
+                    that._applyInlineSepStyle(oDom);
+                    var computed = window.getComputedStyle(oDom);
+                    console.log("[MDM-SEP] AFTER inline: bg=" + computed.backgroundColor +
+                        " height=" + computed.height + " style.cssText=" + oDom.style.cssText.substring(0, 120));
                 }
-                // Apply child section colors — use golden yellow like BP Role parent for visibility
-                oRow[0].style.cssText = "background-color: #f5c518 !important; border-top: 2px solid #d4a800 !important; border-bottom: 1px solid #d4a800 !important;";
-                oRow.find("td").each(function () { this.style.backgroundColor = "#f5c518"; this.style.setProperty("background-color", "#f5c518", "important"); });
-                oRow.find(".mdmSectionSepText").each(function () { this.style.cssText = "color: #1d2d3e !important; font-weight: 700 !important; font-size: 0.8125rem !important;"; });
+                // Fallback: re-apply after any re-render of this item
+                if (!oItem._mdmSepDelegate) {
+                    oItem._mdmSepDelegate = {
+                        onAfterRendering: function () {
+                            var d = oItem.getDomRef();
+                            if (d) { that._applyInlineSepStyle(d); }
+                        }
+                    };
+                    oItem.addEventDelegate(oItem._mdmSepDelegate);
+                }
             });
         },
 
@@ -1228,8 +1320,40 @@ sap.ui.define([
             );
         },
 
+        onAssignedFieldLinkPress: function (oEvent) {
+            var oCtx = oEvent.getSource().getBindingContext("assignedFields");
+            if (!oCtx) { return; }
+            if (oCtx.getProperty("_isSeparator")) {
+                // Navigate to the child section
+                var sSepId = oCtx.getProperty("_sepGroupId");
+                if (sSepId) {
+                    this.getOwnerComponent().getRouter().navTo("fieldGroupDetail", { groupId: encodeURIComponent(sSepId.toLowerCase()) });
+                }
+            } else {
+                // Navigate to the field
+                var sFieldId = oCtx.getProperty("field_id");
+                if (sFieldId) {
+                    this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId) });
+                }
+            }
+        },
+
+        onFieldLinkPress: function (oEvent) {
+            var oCtx = oEvent.getSource().getBindingContext("assignedFields");
+            if (!oCtx || oCtx.getProperty("_isSeparator")) { return; }
+            var sFieldId = oCtx.getProperty("field_id");
+            if (sFieldId) {
+                this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId) });
+            }
+        },
+
         onNavBack: function () {
-            this.getOwnerComponent().getRouter().navTo("fieldGroups");
+            var oHistory = sap.ui.core.routing.History.getInstance();
+            if (oHistory.getPreviousHash() !== undefined) {
+                window.history.go(-1);
+            } else {
+                this.getOwnerComponent().getRouter().navTo("fieldGroups");
+            }
         }
     });
 });

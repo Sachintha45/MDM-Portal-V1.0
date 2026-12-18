@@ -1920,10 +1920,10 @@ sap.ui.define([
                 return iCells;
             };
 
-            // width of the label column in rem: the longest label, 5 to 16 (longer ones wrap)
+            // width of the label column in rem: the longest label, 5 to 12 (longer ones wrap)
             var iLabelRem = 5;
             var oMeasure  = document.createElement("canvas").getContext("2d");
-            oMeasure.font = "bold 12px '72', Arial, sans-serif";
+            oMeasure.font = "12px '72', Arial, sans-serif";
 
             aLines.forEach(function (oLine) {
                 var aF = oLine.fields;
@@ -1949,7 +1949,7 @@ sap.ui.define([
                 });
                 if (!sLabel) { oLabel.addStyleClass("mdmEmptyLabel"); }
                 // + colon, required star and the space to the first field
-                iLabelRem = Math.max(iLabelRem, Math.min(16, Math.ceil((oMeasure.measureText(sLabel).width * 1.08 + 34) / 16)));
+                iLabelRem = Math.max(iLabelRem, Math.min(12, Math.ceil((oMeasure.measureText(sLabel).width * 1.05 + 22) / 16)));
                 oLabel.addStyleClass("mdmLayoutLabel");   // in line with the input text
                 oGrid.addContent(oLabel);
 
@@ -1965,13 +1965,20 @@ sap.ui.define([
                             required: fnLabelled(i).some(fnRequired)
                         });
                         oOwn.addStyleClass("mdmLayoutOwnLabel");
-                        // about 13 characters fit in one cell
-                        aParts.push({ ctrl: oOwn, label: true, cells: Math.min(3, Math.ceil((f.lineLabel.length + 2) / 13)) });
+                        // about 16 characters fit in one cell
+                        aParts.push({ ctrl: oOwn, label: true, cells: Math.min(3, Math.ceil((f.lineLabel.length + 2) / 16)) });
                     }
                     if (aF.length > 1 && oCtrl.setTooltip && !oCtrl.getTooltip()) { oCtrl.setTooltip(f.description); }
-                    aParts.push({ ctrl: oCtrl, cells: cellsOf(f, bSized, aF.length > 1) });
                     var oDesc = f.descBeside && this._descBesideText(f);
-                    if (oDesc) { aParts.push({ ctrl: oDesc, cells: DESC_CELLS, desc: true }); }
+                    if (oDesc) {
+                        // Description Position "Beside": the description right after the input,
+                        // in the same cells (the input is only as wide as its length)
+                        var oPair = new sap.m.HBox({ alignItems: "Center", renderType: "Bare", items: [oCtrl, oDesc] });
+                        oPair.addStyleClass("mdmDescBeside");
+                        aParts.push({ ctrl: oPair, cells: cellsOf(f, bSized, aF.length > 1) + DESC_CELLS, desc: true });
+                    } else {
+                        aParts.push({ ctrl: oCtrl, cells: cellsOf(f, bSized, aF.length > 1) });
+                    }
                 }.bind(this));
 
                 // more than fits: the labels keep their width (1 cell each if there is no
@@ -2639,6 +2646,14 @@ sap.ui.define([
         // viewing one role's tab silently overwrote the value shown for every
         // other role sharing that field, and the save logic picked up only
         // the last-typed value for all of them.
+        // width of an input from the field's length: about half a rem per character
+        // (12px text) + padding, + room for a value help / dropdown button; 4 to 30rem.
+        // Fields without a length are sized as 40 characters.
+        _fieldWidth: function (f, bButton, iMinChars) {
+            var n = Math.max(f.length || 40, iMinChars || 0);
+            return Math.min(Math.max(n * 0.5 + 1.5 + (bButton ? 2 : 0), 4), 30) + "rem";
+        },
+
         _fieldControl: function (f) {
             // Grid-type fields (FieldMaster.grid = true) are maintained as a
             // mini table of columns rather than a single value — render an
@@ -2661,7 +2676,7 @@ sap.ui.define([
                 f.display === "DATEPICKER" ||
                 f.display === "DATE_PICKER" ||
                 f.display === "DATEPICKER") {
-                var oDate = new DatePicker({ value: sPath, editable: bEditable, width: "100%" });
+                var oDate = new DatePicker({ value: sPath, editable: bEditable, width: "10rem" });
                 if (f.status === "REQUIRED" || f.valFn) {
                     oDate.attachChange(function (oEv) {
                         var sVal = oEv.getParameter("value");
@@ -2711,14 +2726,27 @@ sap.ui.define([
                         this._mFieldEntitySet[f.field_id] = sEntitySet;
                     }
                     var oCombo = new ComboBox({
-                        selectedKey: sPath, editable: bEditable, width: "100%",
+                        selectedKey: sPath, editable: bEditable, width: this._fieldWidth(f, true, 20),
                         showSecondaryValues: true,
                         placeholder: "Select\u2026"
+                    });
+                    // the same style as the search help dialog: value | description, both
+                    // left-aligned, with a vertical line between them (css/Consistency.css)
+                    oCombo.data("mdmHeads", "Value|Description");
+                    // typing finds a value by its code or its description, anywhere in the text
+                    oCombo.setFilterFunction(function (sTerm, oItem) {
+                        var t = String(sTerm || "").toLowerCase();
+                        return !t || String(oItem.getKey() || "").toLowerCase().indexOf(t) > -1 ||
+                            String(oItem.getText() || "").toLowerCase().indexOf(t) > -1 ||
+                            String((oItem.getAdditionalText && oItem.getAdditionalText()) || "").toLowerCase().indexOf(t) > -1;
                     });
                     if (sEntitySet) {
                         this._loadValueList(sEntitySet).then(function (aVals) {
                             aVals.forEach(function (v) {
-                                oCombo.addItem(v.desc ? new ListItem({ key: v.code, text: v.text, additionalText: v.desc }) : new Item({ key: v.code, text: v.text }));
+                                // value in the first column, its description in the second
+                                var sText = String(v.text || ""), iDash = sText.indexOf(" \u2014 ");
+                                var sDesc = v.desc || (iDash > 0 ? sText.slice(iDash + 3) : "");
+                                oCombo.addItem(new ListItem({ key: v.code, text: String(v.code), additionalText: sDesc }));
                             });
                             if (!aVals.length) { oCombo.setPlaceholder("No value list configured"); }
                         }).catch(function () {});
@@ -2736,8 +2764,7 @@ sap.ui.define([
                 // valueHelpOnly=false lets the user type directly.
                 // On change we validate the typed value against the value list
                 // and show an error state if it's not a valid key.
-                var iVhLen = f.length || 40;
-                var sVhWidth = Math.min(Math.max(iVhLen * 0.65 + 2, 3), 40) + "rem";
+                var sVhWidth = this._fieldWidth(f, true, 6);
                 var oVhInput = new Input({
                     value        : sPath,
                     editable     : true,
@@ -2796,8 +2823,7 @@ sap.ui.define([
             }
 
             // Auto-size input width based on max length using character width
-            var iLen = f.length || 40;
-            var sWidth = Math.min(Math.max(iLen * 0.65 + 2, 3), 40) + "rem";
+            var sWidth = this._fieldWidth(f, false);
             var oInput = new Input({
                 value: sPath, editable: bEditable, width: sWidth,
                 type: f.data_type === "INTEGER" || f.data_type === "DECIMAL" ? "Number" : "Text",

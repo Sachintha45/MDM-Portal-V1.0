@@ -199,14 +199,14 @@
                                        path: 'assignedFields>/items'
                                    }">
                                 <columns>
+                                    <Column width="8rem">
+                                        <Label text="{i18n>col.fieldId}" design="Bold"/>
+                                    </Column>
                                     <Column width="10rem">
                                         <Label text="Technical Name" design="Bold"/>
                                     </Column>
                                     <Column>
                                         <Label text="{i18n>col.description}" design="Bold"/>
-                                    </Column>
-                                    <Column width="8rem">
-                                        <Label text="{i18n>col.fieldId}" design="Bold"/>
                                     </Column>
                                     <Column width="6rem">
                                         <Label text="{i18n>col.dataType}" design="Bold"/>
@@ -219,16 +219,16 @@
                                     </Column>
                                 </columns>
                                 <items>
-                                    <ColumnListItem highlight="{= ${assignedFields>_isSeparator} ? 'Information' : 'None' }"
-                                                    class="{= ${assignedFields>_isSeparator} ? 'mdmChildSectionHeader' : '' }">
+                                    <ColumnListItem class="{assignedFields>_rowClass}">
                                         <cells>
-                                            <Text text="{= ${assignedFields>_isSeparator} ? ${assignedFields>_separatorTitle} : ${assignedFields>technical_name} }"
-                                                  wrapping="false" class="{= ${assignedFields>_isSeparator} ? 'mdmSectionSepText' : 'mdmBoldText' }"/>
-                                            <Text text="{= ${assignedFields>_isSeparator} ? '' : ${assignedFields>description} }" wrapping="false"/>
-                                            <Text text="{= ${assignedFields>_isSeparator} ? '' : ${assignedFields>field_id} }" wrapping="false"/>
-                                            <Text text="{= ${assignedFields>_isSeparator} ? '' : ${assignedFields>data_type} }" wrapping="false"/>
-                                            <Text text="{= ${assignedFields>_isSeparator} ? '' : ${assignedFields>display_type} }" wrapping="false"/>
-                                            <Text text="{= ${assignedFields>_isSeparator} ? '' : (${assignedFields>active} ? 'Active' : 'Inactive') }" wrapping="false"/>
+                                            <Link text="{assignedFields>field_id}"
+                                                  wrapping="false"
+                                                  press=".onAssignedFieldLinkPress"/>
+                                            <Text text="{assignedFields>technical_name}" wrapping="false" class="mdmBoldText"/>
+                                            <Text text="{assignedFields>description}" wrapping="false"/>
+                                            <Text text="{assignedFields>data_type}" wrapping="false"/>
+                                            <Text text="{assignedFields>display_type}" wrapping="false"/>
+                                            <Text text="{assignedFields>statusText}" wrapping="false"/>
                                             <Button icon="sap-icon://decline"
                                                     type="Transparent"
                                                     tooltip="Remove from group"

@@ -24,24 +24,24 @@
 
         <content>
             <Table id="fieldVHTable"
-                   class="sapMDMFormalTable mdmCompactRows"
+                   class="sapMDMFormalTable mdmCompactRows mdmVhTable"
                    width="100%"
                    mode="None"
                    noDataText="No values found."
                    items="{fieldVH>/items}">
                 <columns>
-                    <Column width="{= ${fieldVH>/showDesc} ? '10rem' : 'auto' }">
-                        <Label text="{fieldVH>/keyLabel}" design="Bold"/>
+                    <Column>
+                        <Label text="{fieldVH>/keyLabel}" design="Bold" class="mdmVhKey"/>
                     </Column>
                     <Column visible="{fieldVH>/showDesc}">
-                        <Label text="{fieldVH>/descLabel}" design="Bold"/>
+                        <Label text="{fieldVH>/descLabel}" design="Bold" class="mdmVhDesc"/>
                     </Column>
                 </columns>
                 <items>
                     <ColumnListItem type="Active" press=".onFieldVHSelect">
                         <cells>
-                            <Text text="{fieldVH>code}"  wrapping="false"/>
-                            <Text text="{fieldVH>text}"  wrapping="false"/>
+                            <Text text="{fieldVH>code}"  wrapping="false" class="mdmVhKey"/>
+                            <Text text="{fieldVH>text}"  wrapping="false" class="mdmVhDesc"/>
                         </cells>
                     </ColumnListItem>
                 </items>

@@ -23,9 +23,22 @@
                     <ToolbarSpacer/>
                 </HBox>
 
-                <SearchField id="dlgSearch" placeholder="Search field name or description…"
-                             liveChange=".onDialogSearch" width="100%"
-                             class="sapUiTinyMarginBottom"/>
+                <!-- search: field ID, technical name, description, section ID / description;
+                     Section: only the fields of one section (a parent section with its child sections) -->
+                <HBox alignItems="Center" class="sapUiTinyMarginBottom" width="100%">
+                    <SearchField id="dlgSearch" placeholder="Search field, description or section…"
+                                 liveChange=".onDialogSearch" width="100%">
+                        <layoutData><FlexItemData growFactor="1"/></layoutData>
+                    </SearchField>
+                    <ComboBox id="dlgSection" width="18rem" placeholder="All sections"
+                              showSecondaryValues="true" showClearIcon="true"
+                              items="{path: 'dlg>/sections', templateShareable: false}"
+                              selectionChange=".onDialogSectionChange" change=".onDialogSectionChange"
+                              class="sapUiTinyMarginBegin">
+                        <customData><core:CustomData key="mdmHeads" value="Section|Description"/></customData>
+                        <core:ListItem key="{dlg>key}" text="{dlg>text}" additionalText="{dlg>desc}"/>
+                    </ComboBox>
+                </HBox>
 
                 <Table id="dlgFieldsTable"
                    class="sapMDMFormalTable mdmCompactRows"
@@ -38,7 +51,7 @@
                         <Column width="20rem"><Text text="Description" wrapping="false"/></Column>
                         <Column width="7rem"><Text text="Field ID" wrapping="false"/></Column>
                         <Column width="11rem"><Text text="Technical Name" wrapping="false"/></Column>
-                        <Column><Text text="Main ▸ Sub Group" wrapping="false"/></Column>
+                        <Column><Text text="Section (Parent ▸ Child)" wrapping="false"/></Column>
                     </columns>
                     <items>
                         <!--
@@ -59,7 +72,7 @@
                                 <Text text="{dlg>description}" wrapping="false"/>
                                 <Text text="{dlg>field_id}" wrapping="false"/>
                                 <Text text="{dlg>technical_name}" wrapping="false"/>
-                                <Text text="{dlg>group_path}" wrapping="false"/>
+                                <Text text="{dlg>group_path}" wrapping="false" tooltip="{dlg>group_path}"/>
                             </cells>
                         </ColumnListItem>
                     </items>

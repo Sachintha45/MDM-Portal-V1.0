@@ -39,7 +39,9 @@ sap.ui.define([
                 "html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmParentGroupHeader, html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmParentGroupHeader > td { background-color: #f5c518 !important; border-top: 2px solid #d4a800 !important; }" +
                 "html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmParentGroupHeader .sapMGHLITitle { color: #1d2d3e !important; font-weight: 700 !important; font-size: 0.8125rem !important; }" +
                 "html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader, html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader > td { background-color: #d4e6f1 !important; border-top: 2px solid #5dade2 !important; }" +
-                "html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader .sapMGHLITitle { color: #1d2d3e !important; font-weight: 600 !important; }";
+                "html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader .sapMGHLITitle { color: #1d2d3e !important; font-weight: 600 !important; }" +
+                "html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader, html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader > td { background-color: #d4e6f1 !important; border-top: 2px solid #5dade2 !important; border-bottom: 1px solid #5dade2 !important; height: 1.5rem !important; }" +
+                "html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader a, html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader span, html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader bdi { color: #1d2d3e !important; font-weight: 700 !important; font-size: 0.875rem !important; }";
             document.head.appendChild(oStyle);
             TruncationTooltip.install();
             ColumnResizing.install();

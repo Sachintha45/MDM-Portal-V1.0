@@ -1274,15 +1274,7 @@ html body .mdmFieldDetailPage .sapMDMFormalTable td .sapMCb .sapMCbBg {
 }
 html body .mdmFieldDetailPage .sapMDMFormalTable tr.sapMListTblRow:not(.sapMListTblHeader) > td { vertical-align: middle !important; }
 
-/* Dropdown lists (ComboBox / SearchComboBox / Select): option height follows the table row height */
-html body .sapMComboBoxBasePicker .sapMLIB,
-html body .sapMComboBoxBasePicker .sapMSelectList .sapMSelectListItem,
-html body .sapMSltPicker .sapMSelectListItem {
-    height: 1.875rem !important; min-height: 1.875rem !important; line-height: 1.875rem !important;
-    padding-top: 0 !important; padding-bottom: 0 !important; font-size: 0.8125rem !important; box-sizing: border-box;
-}
-html body .sapMComboBoxBasePicker .sapMLIB .sapMSLITitleOnly,
-html body .sapMComboBoxBasePicker .sapMLIB .sapMSLITitle { line-height: 1.875rem !important; font-size: 0.8125rem !important; }
+/* Dropdown lists: row height and font are set in the VALUE LISTS block of Consistency.css */
 
 /* List pages: title and filter labels start on the same left line as the table heading */
 html body .sapMDMFieldMasterPage .sapFDynamicPageTitle { padding-left: 1rem !important; }
