@@ -61,6 +61,11 @@ const SINGLE_ROW_SEGMENTS = ['header', 'address', 'phone', 'mobile', 'fax', 'ema
 // combination (e.g. FLCU01 extended to company codes 1000 and 2000 → 2 rows).
 const ROLE_INSTANCE_SEGMENTS = ['company', 'sales', 'purchasing'];
 
+// Partner functions every new customer sales area gets with the new customer itself
+// as partner, unless the request already has a row for them. SP (sold-to party) is
+// mandatory in S/4HANA, BP (bill-to), PY (payer) and SH (ship-to) are sent with it.
+const OWN_PARTNER_FUNCTIONS_ON_CREATE = ['SP', 'BP', 'PY', 'SH'];
+
 // Segments whose rows belong to ONE company code / sales area / purchasing org
 // row of the same role + instance, several rows each. Per side (customer /
 // supplier): the parent segment, the navigation property on it, the entity set
@@ -815,6 +820,18 @@ function buildBusinessPartnerPayload(oInput) {
         });
     });
     if (!bUpdate) {
+        // S/4HANA refuses a new sales area without its mandatory partner functions
+        // ("Mandatory partner function SP is missing for sales area …"). The partners of
+        // these functions are the new customer itself, so they are sent without a
+        // number and S/4HANA puts the new customer in (see numberOptionalOnCreate).
+        mSide.customer.sales.forEach((oSales) => {
+            const aPf = oSales.to_PartnerFunction = oSales.to_PartnerFunction || [];
+            OWN_PARTNER_FUNCTIONS_ON_CREATE.forEach((sFn) => {
+                if (!aPf.some((o) => String(o.PartnerFunction || '').toUpperCase() === sFn)) {
+                    aPf.push({ PartnerFunction: sFn });
+                }
+            });
+        });
         mSide.customer.sales.concat(mSide.supplier.purchasing).forEach(numberPartners);
     }
 
