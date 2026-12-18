@@ -9,7 +9,7 @@
             contentHeight="32rem"
             draggable="true"
             resizable="true"
-            class="sapUiNoContentPadding sapUiSizeCompact">
+            class="sapUiNoContentPadding sapUiSizeCompact mdmVhDialog">
 
         <subHeader>
             <Bar>

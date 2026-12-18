@@ -81,7 +81,11 @@ const CHILD_SEGMENTS = {
             required: ['PartnerFunction', 'ReferenceSupplier'], optional: ['SupplierSubrange', 'Plant', 'PartnerCounter'],
             notHere: ['BPCustomerNumber', 'CustomerPartnerDescription'] },
         // numbers the rows of one partner function; given by us when it is not mapped
-        counter: 'PartnerCounter'
+        counter: 'PartnerCounter',
+        // the partner's number (customer: oneOf, supplier: ReferenceSupplier). On a create
+        // it may be left out: the new BP does not have a number yet, S/4HANA then puts
+        // the new customer / supplier itself in as the partner (e.g. SP, SH, BP, PY).
+        numberOptionalOnCreate: ['BPCustomerNumber', 'Supplier', 'PersonnelNumber', 'ContactPerson', 'ReferenceSupplier']
     },
     salesTax: {
         customer: { parent: 'sales', nav: 'to_SalesAreaTax', set: 'A_CustomerSalesAreaTax',
@@ -303,6 +307,12 @@ function s4FieldName(sFieldId, mFieldMeta) {
     return (mFieldMeta[sFieldId] && mFieldMeta[sFieldId].technical_name) || sFieldId;
 }
 
+// For a grid value: the technical name of its grid field (the first part of the
+// "<grid>.<column>" mapping name); '' for an ordinary field.
+function gridName(oFv, mFieldMeta) {
+    return oFv.column_name ? s4FieldName(oFv.field_field_id, mFieldMeta) : '';
+}
+
 // The rows of APIFieldMapping, prepared for resolveTarget:
 // field name → { target: [segment, property, value type, side], active }
 // The segment is the short code of bp-api-segments.js, whichever name the mapping has;
@@ -361,13 +371,22 @@ function findTarget(sTable, sName, sField, mMappings) {
 // for a field without one.
 // oFieldValue: { field_field_id, column_name } of the value.
 // mMappings: the saved API mappings (loadApiMappings).
-function resolveTarget(oMeta, oFieldValue, sCategory, mMappings) {
+// sGridName: for a grid value, the technical name of the grid field. A grid cell is
+// mapped as "<grid technical name>.<column name>" (e.g. BANKD.BANKN for column BANKN
+// of grid field BANKD); the older names (column name alone …) are tried after it.
+function resolveTarget(oMeta, oFieldValue, sCategory, mMappings, sGridName) {
     const sTable = (oMeta && oMeta.source_table) || '';
     const sField = (oMeta && oMeta.source_field) || '';
     const sName = oFieldValue.column_name ||
         (oMeta && oMeta.technical_name) || oFieldValue.field_field_id;
 
-    const aTarget = findTarget(sTable, sName, sField, mMappings);
+    let aTarget = null;
+    if (oFieldValue.column_name && sGridName) {
+        const oHit = mMappings.get(`${sGridName}.${oFieldValue.column_name}`.toUpperCase());
+        if (oHit) { aTarget = oHit.active ? oHit.target : null; }
+        if (oHit && !aTarget) { return null; }      // mapped but inactive: not sent
+    }
+    if (!aTarget) { aTarget = findTarget(sTable, sName, sField, mMappings); }
 
     if (!aTarget) { return null; }
 
@@ -539,7 +558,7 @@ function buildBusinessPartnerPayload(oInput) {
         const oMeta = oFv.column_name
             ? mGridMeta[`${sFieldId}::${oFv.column_name}`]
             : mFieldMeta[sFieldId];
-        let aTarget = resolveTarget(oMeta, oFv, sCategory, oInput.apiMappings);
+        let aTarget = resolveTarget(oMeta, oFv, sCategory, oInput.apiMappings, gridName(oFv, mFieldMeta));
         const sFieldName = s4FieldName(sFieldId, mFieldMeta);
         const sLabel = oFv.column_name ? `${sFieldName}/${oFv.column_name}` : sFieldName;
 
@@ -772,8 +791,12 @@ function buildBusinessPartnerPayload(oInput) {
             const aOther = (oDef.notHere || []).filter((sProp) => sProp in oRow);
             aOther.forEach((sProp) => { delete oRow[sProp]; });
             if (aOther.length) { aWarnings.push(`${sWhat}: ${aOther.join(', ')} not sent — S/4HANA does not have it for a ${sSide}.`); }
-            const aMissing = oDef.required.filter((sProp) => !oRow[sProp]);
-            if (oDef.oneOf && !oDef.oneOf.some((sProp) => oRow[sProp])) { aMissing.push(oDef.oneOf[0]); }
+            // on a create a partner function may come without the partner's number
+            const aNoNumberOk = bUpdate ? [] : (CHILD_SEGMENTS[sSegment].numberOptionalOnCreate || []);
+            const aMissing = oDef.required.filter((sProp) => !oRow[sProp] && !aNoNumberOk.includes(sProp));
+            if (oDef.oneOf && !oDef.oneOf.some((sProp) => oRow[sProp]) && !oDef.oneOf.every((sProp) => aNoNumberOk.includes(sProp))) {
+                aMissing.push(oDef.oneOf[0]);
+            }
             if (aMissing.length) {
                 aWarnings.push(`${sWhat} not sent — ${aMissing.join(' and ')} missing for this ${sSegment} row.`);
                 return;
@@ -995,7 +1018,7 @@ function logFieldMappings(oData, sWhen, sCategory) {
             const oMeta = oFv.column_name ? oData.gridMeta[`${sFieldId}::${oFv.column_name}`] : oData.fieldMeta[sFieldId];
             const sName = s4FieldName(sFieldId, oData.fieldMeta);
             const sLabel = `${sFieldId} ${oFv.column_name ? `${sName}/${oFv.column_name}` : sName}`;
-            let aTarget = resolveTarget(oMeta, oFv, sCategory, oData.apiMappings);
+            let aTarget = resolveTarget(oMeta, oFv, sCategory, oData.apiMappings, gridName(oFv, oData.fieldMeta));
             if (!aTarget) { count(mUnmapped, sLabel); return; }
             if (aTarget[0] === 'partnerLink') {
                 aTarget = partnerLinkTarget(sideOfRole(oFv.role_id || '', oData.roleMeta, oData.accountGroup));
@@ -2150,7 +2173,7 @@ async function mapBusinessPartnerToFieldValues(oBp) {
             .filter((oCol) => oCol.field_field_id === oField.field_id)
             .map((oCol) => ({
                 name  : oCol.column_name,
-                target: resolveTarget(oCol, { field_field_id: oField.field_id, column_name: oCol.column_name }, sCategory, mMappings)
+                target: resolveTarget(oCol, { field_field_id: oField.field_id, column_name: oCol.column_name }, sCategory, mMappings, oField.technical_name)
             }))
             .filter((oCol) => oCol.target && GENERAL_ROWS[oCol.target[0]]);
         if (!aCols.length) { return; }

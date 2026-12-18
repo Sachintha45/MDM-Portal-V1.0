@@ -392,7 +392,26 @@ async function screenFieldNames() {
     };
     aF.forEach((f) => addAll(f.technical_name, f.field_id, f));
     aG.forEach((g) => addAll(g.column_name, `${g.field_field_id} / ${g.column_name}`, g));
+    // a grid column is mapped as "<grid technical name>.<column name>", e.g. BANKD.BANKN
+    const mTech = new Map(aF.map((f) => [f.field_id, text(f.technical_name).toUpperCase()]));
+    aG.forEach((g) => {
+        const sGrid = mTech.get(g.field_field_id);
+        if (sGrid) { add(`${sGrid}.${text(g.column_name).toUpperCase()}`, `${g.field_field_id} / ${g.column_name}`, g); }
+    });
     return mNames;
+}
+
+// "<grid technical name>.<column name>" of every grid column of an active grid field
+async function gridColumnNames() {
+    const aF = await SELECT.from('mdm.portal.FieldMaster').columns('field_id', 'technical_name', 'active');
+    const aG = await SELECT.from('mdm.portal.GridColumn').columns('field_field_id', 'column_name');
+    const mTech = new Map(aF.filter((f) => f.active !== false).map((f) => [f.field_id, text(f.technical_name).toUpperCase()]));
+    const mOut = new Map();
+    aG.forEach((g) => {
+        const sGrid = mTech.get(g.field_field_id);
+        if (sGrid) { mOut.set(`${sGrid}.${text(g.column_name).toUpperCase()}`, g.field_field_id); }
+    });
+    return mOut;
 }
 
 // For the detail page: every name a mapping may have, with the field(s) behind it.
@@ -405,12 +424,13 @@ async function apiMappingFieldNames() {
     const aF = await SELECT.from('mdm.portal.FieldMaster')
         .columns('field_id', 'technical_name', 'description', 'active');
     const mOwn = new Map(aF.filter((f) => f.active !== false).map((f) => [text(f.technical_name).toUpperCase(), f]));
+    const mGridCols = await gridColumnNames();      // BANKD.BANKN: offered in the picker too
     return Array.from(mNames.values())
         .sort((a, b) => a.field_name.localeCompare(b.field_name))
         .map((o) => {
             const f = mOwn.get(o.field_name);
             return { field_name: o.field_name, field_ids: f ? f.field_id : o.refs.join(', '),
-                description: f ? text(f.description) : o.description, selectable: !!f };
+                description: f ? text(f.description) : o.description, selectable: !!f || mGridCols.has(o.field_name) };
         });
 }
 

@@ -8,21 +8,21 @@
             contentHeight="36rem"
             draggable="true"
             resizable="true"
-            class="sapUiNoContentPadding sapUiSizeCompact">
+            class="sapUiNoContentPadding sapUiSizeCompact mdmVhDialog">
 
         <subHeader>
             <Bar>
                 <contentLeft>
-                    <Text text="{= ${roleVH>/selectedCount} + ' role(s) selected'}"
-                          class="sapUiSmallMarginBegin"
-                          style="font-weight: 600;"/>
-                </contentLeft>
-                <contentMiddle>
                     <SearchField id="roleVHSearch"
                                  width="22rem"
                                  placeholder="Search by role ID or description..."
                                  liveChange=".onRoleVHSearch"/>
-                </contentMiddle>
+                </contentLeft>
+                <contentRight>
+                    <Text text="{= ${roleVH>/selectedCount} + ' role(s) selected'}"
+                          class="sapUiSmallMarginEnd"
+                          style="font-weight: 600;"/>
+                </contentRight>
             </Bar>
         </subHeader>
 
@@ -44,10 +44,10 @@
                     <Column>
                         <Label text="Description" design="Bold"/>
                     </Column>
-                    <Column width="8rem" hAlign="Center">
+                    <Column width="8rem">
                         <Label text="Master Data Type" design="Bold"/>
                     </Column>
-                    <Column width="8rem" hAlign="Center">
+                    <Column width="8rem">
                         <Label text="Has Prereqs" design="Bold"/>
                     </Column>
                 </columns>

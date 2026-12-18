@@ -9,7 +9,7 @@
             draggable="true"
             resizable="true"
             busy="{fieldVH>/busy}"
-            class="sapUiSizeCompact sapUiNoContentPadding">
+            class="sapUiSizeCompact sapUiNoContentPadding mdmVhDialog">
 
         <subHeader>
             <Bar>

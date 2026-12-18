@@ -493,7 +493,7 @@ sap.ui.define([
                     }.bind(this)
                 });
                 // Same row height / font as the other tables of the portal (compact, formal table style)
-                this._oRefDlg.addStyleClass("sapUiSizeCompact");
+                this._oRefDlg.addStyleClass("sapUiSizeCompact mdmVhDialog");
                 (this._oRefDlg.findAggregatedObjects(true, function (o) { return o.isA("sap.m.Table"); })[0] || { addStyleClass: function () {} })
                     .addStyleClass("sapMDMFormalTable mdmCompactRows");
                 var oRefModel = new JSONModel();

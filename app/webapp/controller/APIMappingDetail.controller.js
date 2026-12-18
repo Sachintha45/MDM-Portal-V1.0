@@ -168,7 +168,7 @@ sap.ui.define([
                         }
                     }.bind(this)
                 });
-                this._oNameDlg.addStyleClass("sapUiSizeCompact");
+                this._oNameDlg.addStyleClass("sapUiSizeCompact mdmVhDialog");
                 (this._oNameDlg.findAggregatedObjects(true, function (o) { return o.isA("sap.m.Table"); })[0] || { addStyleClass: function () {} })
                     .addStyleClass("sapMDMFormalTable mdmCompactRows");
                 var oDlgModel = new JSONModel(); oDlgModel.setSizeLimit(20000);

@@ -96,6 +96,8 @@ sap.ui.define([
             this.getView().setModel(new JSONModel({ items: [] }), "ag");
             // Captures the dynamically generated field values, keyed by field_id.
             this.getView().setModel(new JSONModel({ values: {} }), "form");
+            // Grid fields: which grid is in edit mode (pencil button), keyed "<role>_<field_id>"
+            this.getView().setModel(new JSONModel({ e: {} }), "gridUi");
 
             // group_id -> { description, icon, sequence } for tab labels/icons
             this._mGroups = {};
@@ -710,7 +712,7 @@ sap.ui.define([
                         press: function () { this._oBpSearchDialog.close(); }.bind(this)
                     })
                 });
-                this._oBpSearchDialog.addStyleClass("sapUiSizeCompact");
+                this._oBpSearchDialog.addStyleClass("sapUiSizeCompact mdmVhDialog");
                 this._oBpSearchDialog.setModel(this._oBpSearchModel, "bpSearch");
                 oView.addDependent(this._oBpSearchDialog);
             }
@@ -907,13 +909,13 @@ sap.ui.define([
                 // Merge: only fill what the user (or a reloaded draft) left empty
                 var vHave  = mAllValues[a.role][a.field_id];
                 var bEmpty = vHave === undefined || vHave === null || vHave === "" ||
-                    (Array.isArray(vHave) && !vHave.length);
+                    (Array.isArray(vHave) && !this._gridDataRows(vHave).length);
                 if (bEmpty) {
                     mAllValues[a.role][a.field_id] = a.grid
-                        ? vFill.map(function (oRow) { return Object.assign({}, oRow); })
+                        ? this._withBlankGridRows(vFill.map(function (oRow) { return Object.assign({}, oRow); }), a.gridColumns)
                         : vFill;
                 }
-            });
+            }.bind(this));
             oFormModel.setProperty("/values", mAllValues);
         },
 
@@ -985,7 +987,7 @@ sap.ui.define([
                 }.bind(this));
             } else {
                 this._oRoleVHDialog.setModel(this._oRoleVHModel, "roleVH");
-                var oSearch = this._oRoleVHDialog.getSubHeader().getContentMiddle()[0];
+                var oSearch = this._oRoleVHDialog.getSubHeader().getContentLeft()[0];
                 if (oSearch) { oSearch.setValue(""); }
                 this._syncRoleVHItems();
                 this._oRoleVHDialog.open();
@@ -2602,7 +2604,9 @@ sap.ui.define([
 
             if (a.grid) {
                 if (!Array.isArray(vVal) || !vVal.length) { return; }
-                vVal.forEach(function (oRow, iRowIdx) {
+                // blank rows (the empty rows offered for entry) are not saved, and do not
+                // take a counter: the filled rows are numbered 1, 2, 3 …
+                this._gridDataRows(vVal).forEach(function (oRow, iRowIdx) {
                     (a.gridColumns || []).forEach(function (gc) {
                         var vCell = oRow ? oRow[gc.column_name] : undefined;
                         if (vCell === undefined || vCell === null || String(vCell).trim() === "") { return; }
@@ -2960,54 +2964,123 @@ sap.ui.define([
             var oFormModel = this.getView().getModel("form");
             var aCols = f.gridColumns || [];
             var oDefaultCol = this._findDefaultFlagColumn(aCols);
+            var sEditPath = this._gridEditPath(f);
+            this._ensureBlankGridRows(f);
+            // + and pencil sit in the header of the last column (that column holds the
+            // row delete buttons in edit mode), so the grid starts level with its label
+            var oBar = this._gridButtonBar(f, function () {
+                // a new blank row at the end, ready to fill in
+                var aRows = (oFormModel.getProperty(sModelPath) || []).slice();
+                aRows.push(this._blankGridRow(aCols));
+                oFormModel.setProperty(sModelPath, aRows);
+            }.bind(this));
 
             var oTable = new Table({
-                noDataText: "No rows yet \u2014 use \u201cAdd Row\u201d below.",
+                noDataText: "No rows yet.",
                 growing: false,
                 fixedLayout: false,
                 columns: aCols.map(function (gc) {
                     return new Column({ header: new Label({ text: gc.description, design: "Bold" }) });
-                }).concat([ new Column({ hAlign: "End", width: "3rem" }) ]),
+                }).concat([ new Column({ hAlign: "End", width: "4.5rem", styleClass: "mdmGridBtnCol", header: oBar }) ]),
                 items: {
                     path: sBindPath,
                     templateShareable: false,
                     template: new ColumnListItem({
                         cells: aCols.map(function (gc) {
-                            return this._gridCellControl(f, gc, null, oDefaultCol);
+                            // display mode until the pencil is pressed
+                            var oCell = this._gridCellControl(f, gc, null, oDefaultCol);
+                            oCell.bindProperty("editable", { path: sEditPath, formatter: function (b) { return b === true; } });
+                            return oCell;
                         }.bind(this)).concat([
                             new Button({
                                 icon: "sap-icon://delete",
                                 type: "Transparent",
                                 tooltip: "Remove row",
+                                visible: { path: sEditPath, formatter: function (b) { return b === true; } },
                                 press: function (oEv) {
                                     var oRowCtx = oEv.getSource().getBindingContext("form");
                                     var iIdx = parseInt(oRowCtx.getPath().split("/").pop(), 10);
                                     var aRows = (oFormModel.getProperty(sModelPath) || []).slice();
                                     aRows.splice(iIdx, 1);
-                                    oFormModel.setProperty(sModelPath, aRows);
-                                }
+                                    oFormModel.setProperty(sModelPath, this._withBlankGridRows(aRows, aCols));
+                                }.bind(this)
                             })
                         ])
                     })
                 }
-            });
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows mdmGridTable");
 
-            var oAddBtn = new Button({
-                text: "Add Row",
-                icon: "sap-icon://add",
-                type: "Transparent",
-                press: function () {
-                    var aRows = (oFormModel.getProperty(sModelPath) || []).slice();
-                    var oNewRow = {};
-                    aCols.forEach(function (gc) { oNewRow[gc.column_name] = ""; });
-                    aRows.push(oNewRow);
-                    oFormModel.setProperty(sModelPath, aRows);
-                }
-            });
-
-            var oBox = new VBox({ items: [oTable, oAddBtn] });
+            var oBox = new VBox({ items: [oTable] });
             oBox.addStyleClass("sapUiTinyMarginTop");
             return oBox;
+        },
+
+        // \u2500\u2500 Grid field helpers: blank rows, edit mode, the small + / pencil buttons \u2500\u2500
+        // A grid shows at least GRID_BLANK_ROWS rows; empty ones are there to type into
+        // and are never saved (see _gridDataRows / _pushFieldValueEntries).
+        GRID_BLANK_ROWS: 3,
+
+        _blankGridRow: function (aCols) {
+            var o = {};
+            (aCols || []).forEach(function (gc) { o[gc.column_name] = ""; });
+            return o;
+        },
+
+        _isBlankGridRow: function (oRow) {
+            if (!oRow) { return true; }
+            return Object.keys(oRow).every(function (k) {
+                var v = oRow[k];
+                return v === undefined || v === null || v === false || String(v).trim() === "";
+            });
+        },
+
+        // The rows of a grid that hold data (blank rows left out)
+        _gridDataRows: function (aRows) {
+            return (aRows || []).filter(function (r) { return !this._isBlankGridRow(r); }.bind(this));
+        },
+
+        // aRows topped up with blank rows to at least GRID_BLANK_ROWS
+        _withBlankGridRows: function (aRows, aCols) {
+            var a = (aRows || []).slice();
+            while (a.length < this.GRID_BLANK_ROWS) { a.push(this._blankGridRow(aCols)); }
+            return a;
+        },
+
+        _ensureBlankGridRows: function (f) {
+            var oFormModel = this.getView().getModel("form");
+            var sRolePath = "/values/" + f.role;
+            if (!oFormModel.getProperty(sRolePath)) { oFormModel.setProperty(sRolePath, {}); }
+            var sPath = sRolePath + "/" + f.field_id;
+            var aRows = oFormModel.getProperty(sPath);
+            if (!Array.isArray(aRows) || aRows.length < this.GRID_BLANK_ROWS) {
+                oFormModel.setProperty(sPath, this._withBlankGridRows(Array.isArray(aRows) ? aRows : [], f.gridColumns));
+            }
+        },
+
+        // gridUi path of the grid's edit flag
+        _gridEditPath: function (f) {
+            return "gridUi>/e/" + String(f.role + "_" + f.field_id).replace(/[^A-Za-z0-9_]/g, "_");
+        },
+
+        // Small square buttons above a grid, on the right: + adds a row, the pencil
+        // switches the grid between display and edit mode (highlighted while editing).
+        // fnAdd: what + does. Hidden when the field is read-only.
+        _gridButtonBar: function (f, fnAdd) {
+            var oUi = this.getView().getModel("gridUi");
+            var sFlag = this._gridEditPath(f).replace(/^gridUi>/, "");
+            var oAdd = new Button({
+                icon: "sap-icon://add", tooltip: "Add Row",
+                press: function () { oUi.setProperty(sFlag, true); fnAdd(); }
+            }).addStyleClass("mdmGridIconBtn");
+            var oEdit = new Button({
+                icon: "sap-icon://edit",
+                tooltip: "{= ${" + this._gridEditPath(f) + "} ? 'Done editing' : 'Edit rows' }",
+                type: "{= ${" + this._gridEditPath(f) + "} ? 'Emphasized' : 'Default' }",
+                press: function () { oUi.setProperty(sFlag, oUi.getProperty(sFlag) !== true); }
+            }).addStyleClass("mdmGridIconBtn");
+            var oBar = new HBox({ justifyContent: "End", alignItems: "Center", wrap: "NoWrap", renderType: "Bare", visible: !f.readOnly, items: [oAdd, oEdit] });
+            oBar.addStyleClass("mdmGridBtnBar");
+            return oBar;
         },
 
         // ── Overview + Standard Record split (default-flag column present) ──
@@ -3089,9 +3162,9 @@ sap.ui.define([
                 oForm.addContent(this._gridCellControl(f, gc, sRowBindPath, oDefaultCol));
             }.bind(this));
 
-            if (aRows.length > 1) {
+            if (this._gridDataRows(aRows).length > 1) {
                 oContainer.addItem(new Text({
-                    text: "Showing the record marked Standard. Switch to \u201cAll Records\u201d to manage all " + aRows.length + ".",
+                    text: "Showing the record marked Standard. Switch to \u201cAll Records\u201d to manage all " + this._gridDataRows(aRows).length + ".",
                     class: "mdmGridFieldRepeatLabel sapUiTinyMarginBottom"
                 }));
             }
@@ -3127,19 +3200,26 @@ sap.ui.define([
             var oFormModel = this.getView().getModel("form");
             var aCols        = f.gridColumns || [];
             var aPreviewCols = aCols.slice(0, 4);
+            var sEditPath = this._gridEditPath(f);
+            var fnIsEdit = function (b) { return b === true; };
+            this._ensureBlankGridRows(f);
+            // + (opens the popup editor for a new row, which fills the first blank row) and
+            // the pencil sit in the header of the last column, level with the label
+            var oBar = this._gridButtonBar(f, function () { this._openGridRowDialog(f, null); }.bind(this));
 
             var oTable = new Table({
-                noDataText: "No rows yet \u2014 use \u201cAdd Row\u201d below.",
+                noDataText: "No rows yet.",
                 growing: false,
                 fixedLayout: false,
                 columns: aPreviewCols.map(function (gc) {
                     return new Column({ header: new Label({ text: gc.description, design: "Bold" }) });
-                }).concat([ new Column({ hAlign: "End", width: "3rem" }) ]),
+                }).concat([ new Column({ hAlign: "End", width: "4.5rem", styleClass: "mdmGridBtnCol", header: oBar }) ]),
                 items: {
                     path: sBindPath,
                     templateShareable: false,
                     template: new ColumnListItem({
-                        type: "Navigation",
+                        // a row opens in the popup editor only in edit mode (pencil)
+                        type: { path: sEditPath, formatter: function (b) { return b === true ? "Navigation" : "Inactive"; } },
                         press: function (oEv) {
                             var oRowCtx = oEv.getSource().getBindingContext("form");
                             var iIdx = parseInt(oRowCtx.getPath().split("/").pop(), 10);
@@ -3152,27 +3232,21 @@ sap.ui.define([
                                 icon: "sap-icon://delete",
                                 type: "Transparent",
                                 tooltip: "Remove row",
+                                visible: { path: sEditPath, formatter: function (b) { return b === true; } },
                                 press: function (oEv) {
                                     var oRowCtx = oEv.getSource().getBindingContext("form");
                                     var iIdx = parseInt(oRowCtx.getPath().split("/").pop(), 10);
                                     var aRows = (oFormModel.getProperty(sModelPath) || []).slice();
                                     aRows.splice(iIdx, 1);
-                                    oFormModel.setProperty(sModelPath, aRows);
-                                }
+                                    oFormModel.setProperty(sModelPath, this._withBlankGridRows(aRows, aCols));
+                                }.bind(this)
                             })
                         ])
                     })
                 }
-            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows mdmGridTable");
 
-            var oAddBtn = new Button({
-                text: "Add Row",
-                icon: "sap-icon://add",
-                type: "Transparent",
-                press: function () { this._openGridRowDialog(f, null); }.bind(this)
-            });
-
-            var oBox = new VBox({ items: [oTable, oAddBtn] });
+            var oBox = new VBox({ items: [oTable] });
             oBox.addStyleClass("sapUiTinyMarginTop");
             return oBox;
         },
@@ -3235,8 +3309,9 @@ sap.ui.define([
                         if (iIdx !== null && iIdx !== undefined) {
                             aRows[iIdx] = oRow;
                         } else {
-                            aRows.push(oRow);
-                            iIdx = aRows.length - 1;
+                            // a new row goes into the first blank row, else at the end
+                            iIdx = aRows.findIndex(function (r) { return this._isBlankGridRow(r); }.bind(this));
+                            if (iIdx < 0) { aRows.push(oRow); iIdx = aRows.length - 1; } else { aRows[iIdx] = oRow; }
                         }
                         oFormModel.setProperty(sModelPath, aRows);
                         if (oDefaultCol && this._isTruthyGridFlag(oRow[oDefaultCol.column_name])) {

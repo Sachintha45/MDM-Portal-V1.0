@@ -171,25 +171,9 @@ sap.ui.define(
             );
           });
 
-        // Load fields marked as grid fields (for the Grid Table column picker)
-        oModel
-          .bindList("/FieldMasters", null, [new Sorter("field_id")],
-            [new Filter("is_grid_field", FilterOperator.EQ, true)],
-            { $select: "field_id,technical_name,description,data_type,length,display_type", $$groupId: "$direct" })
-          .requestContexts(0, 5000)
-          .then(function (aCtx) {
-            oLookupsModel.setProperty("/gridFields", aCtx.map(function (c) {
-              return {
-                key: c.getProperty("field_id"),
-                text: c.getProperty("technical_name") + " \u2014 " + (c.getProperty("description") || ""),
-                technical_name: c.getProperty("technical_name"),
-                description: c.getProperty("description"),
-                data_type: c.getProperty("data_type"),
-                length: c.getProperty("length"),
-                display_type: c.getProperty("display_type")
-              };
-            }));
-          });
+        // Fields ticked as Grid Field (the Add Grid Column picker): read fresh each
+        // time the dialog opens, see _loadGridFieldList.
+        oLookupsModel.setProperty("/gridFields", []);
 
         oModel
           .bindList("/MetaDataTypes", null, [new Sorter("sequence")])
@@ -1252,7 +1236,7 @@ sap.ui.define(
         oD._oDecBox.setVisible(bDec);
         oD._oLengthLabel.setVisible(bLen);
         oD._oLengthInput.setVisible(bLen);
-        oD._oLengthInput.setEditable(sType !== "DATE");     // a date is always 8
+        oD._oLengthInput.setEditable(!oD._bLocked && sType !== "DATE");     // a date is always 8; a grid field keeps its length
         oD._oDecimalsLabel.setVisible(bDec);
         oD._oDecimalsInput.setVisible(bDec);
         if (sType === "DATE") { oD._oLengthInput.setValue("8"); }
@@ -2318,17 +2302,95 @@ sap.ui.define(
         this._openGridColumnDialog(null);
       },
 
-      // When a grid field is picked in the Add Grid Column dialog, auto-fill its properties
+      // Fields of the Field Master ticked as "Grid Field": the only fields a grid column can
+      // be made from. Read fresh every time (a field ticked a moment ago is offered too).
+      // Left out: inactive fields, grid table fields themselves and the field being edited.
+      _loadGridFieldList: function () {
+        var sSelf = this._gridFieldId();
+        return this.getView().getModel()
+          .bindList("/FieldMasters", null, [new Sorter("technical_name")],
+            [new Filter("is_grid_field", FilterOperator.EQ, true), new Filter("active", FilterOperator.EQ, true)],
+            { $select: "field_id,technical_name,description,data_type,length,decimals,display_type,grid," +
+                       "search_help_search_help_id,source_table,source_field", $$groupId: "$direct" })
+          .requestContexts(0, 5000)
+          .then(function (aCtx) {
+            return aCtx.map(function (c) { return c.getObject(); })
+              .filter(function (o) { return o.field_id !== sSelf && o.grid !== true && o.display_type !== "GRID_TABLE"; })
+              .map(function (o) {
+                return {
+                  key: o.field_id,
+                  text: o.technical_name + " — " + (o.description || "") + " (" + o.field_id + ")",
+                  technical_name: o.technical_name,
+                  description: o.description,
+                  data_type: o.data_type,
+                  length: o.length,
+                  decimals: o.decimals,
+                  display_type: o.display_type,
+                  search_help: o.search_help_search_help_id || "",
+                  source_table: o.source_table || "",
+                  source_field: o.source_field || ""
+                };
+              });
+          });
+      },
+
+      // When a grid field is picked in the Add Grid Column dialog: the column takes the
+      // field's definition (data type, length, display type, search help, dropdown values).
       _onGridFieldPicked: function () {
         if (!this._oGCRefs) { return; }
         var oNameCb = this._oGCRefs.name;
         var sKey = oNameCb.getSelectedKey();
         var aGridFields = this.getView().getModel("lookups").getProperty("/gridFields") || [];
         var oField = aGridFields.filter(function (f) { return f.key === sKey; })[0];
-        if (!oField) { return; }
-        this._oGCRefs.desc.setValue(oField.description || "");
-        this._oGCRefs.dataType.setSelectedKey(oField.data_type || "");
-        this._oGCRefs.length.setValue(oField.length !== null && oField.length !== undefined ? String(oField.length) : "");
+        this._applyGridFieldDef(oField, true);
+      },
+
+      // Fills the dialog with the definition of grid field oField and locks those parts
+      // (they belong to the field in the Field Master). bDesc: the label is taken over too.
+      // No oField: nothing picked, the parts are emptied and stay locked until a pick.
+      _applyGridFieldDef: function (oField, bDesc) {
+        var oD = this._oGridColumnDialog;
+        if (!oD) { return; }
+        var fnNum = function (v) { return v !== null && v !== undefined ? String(v) : ""; };
+        oD._sGridDefKey = oField ? oField.key : "";
+        oD._bLocked = true;
+        if (bDesc) { oD._oDescInput.setValue(oField ? (oField.description || "") : ""); }
+        oD._oDataType.setSelectedKey(oField ? (oField.data_type || "") : "");
+        oD._oLengthInput.setValue(oField ? fnNum(oField.length) : "");
+        oD._oDecimalsInput.setValue(oField ? fnNum(oField.decimals) : "");
+        oD._oDisplayType.setSelectedKey(oField ? (oField.display_type || "") : "");
+        oD._oSourceTable.setValue(oField ? oField.source_table : "");
+        oD._oSourceField.setValue(oField ? oField.source_field : "");
+        oD._oOptModel.setProperty("/options", []);
+        this._syncGridDialog(false);
+        // after the sync: it empties the search help of a non search help column
+        this._setGridSearchHelp(oField && oField.display_type === "SEARCH_HELP" ? oField.search_help : "");
+        this._updateGridSearchHelpInfo();
+        oD._oDecimalsInput.setValue(oField ? fnNum(oField.decimals) : "");
+        this._setGridDefLocked(true);
+        if (oField && oField.display_type === "DROPDOWN") {
+          var sKey = oField.key;
+          this.getView().getModel().bindList("/FieldOptions", null, [new Sorter("sequence")],
+            [new Filter("field_field_id", FilterOperator.EQ, sKey)], { $$groupId: "$direct" })
+            .requestContexts(0, 2000).then(function (aCtx) {
+              if (oD._sGridDefKey !== sKey) { return; }   // another field picked meanwhile
+              oD._oOptModel.setProperty("/options", aCtx.map(function (c) {
+                return { key: c.getProperty("option_key"), text: c.getProperty("option_text") };
+              }));
+            }).catch(function () { /* stays empty */ });
+        }
+      },
+
+      // Locks (true) the parts of the column that come from the grid field, or unlocks them
+      // (an older column that matches no grid field keeps its own, editable definition)
+      _setGridDefLocked: function (bLocked) {
+        var oD = this._oGridColumnDialog;
+        if (!oD) { return; }
+        oD._bLocked = bLocked;
+        oD._oOptModel.setProperty("/locked", bLocked);
+        [oD._oDataType, oD._oDisplayType, oD._oValueTable, oD._oDecimalsInput]
+          .forEach(function (o) { o.setEditable(!bLocked); });
+        oD._oLengthInput.setEditable(!bLocked && oD._oDataType.getSelectedKey() !== "DATE");
       },
 
       // ── Grid columns of a field that is not saved yet ──────────────
@@ -2465,7 +2527,7 @@ sap.ui.define(
           var oActiveSwitch = new Switch({ state: true });
 
           // key / description values of a Dropdown column (same idea as the Dropdown tab)
-          var oOptModel = new JSONModel({ options: [] });
+          var oOptModel = new JSONModel({ options: [], locked: false });
           var oOptTable = new Table({
             fixedLayout: true, noDataText: "No values yet.",
             columns: [
@@ -2476,9 +2538,9 @@ sap.ui.define(
             items: {
               path: "gdd>/options",
               template: new ColumnListItem({ cells: [
-                new Input({ value: "{gdd>key}", maxLength: 60, width: "100%" }),
-                new Input({ value: "{gdd>text}", maxLength: 100, width: "100%" }),
-                new Button({ icon: "sap-icon://decline", type: "Transparent", tooltip: "Remove",
+                new Input({ value: "{gdd>key}", maxLength: 60, width: "100%", editable: "{= !${gdd>/locked} }" }),
+                new Input({ value: "{gdd>text}", maxLength: 100, width: "100%", editable: "{= !${gdd>/locked} }" }),
+                new Button({ icon: "sap-icon://decline", type: "Transparent", tooltip: "Remove", visible: "{= !${gdd>/locked} }",
                   press: function (oEv) {
                     var oC = oEv.getSource().getBindingContext("gdd");
                     var iIx = parseInt(oC.getPath().split("/").pop(), 10);
@@ -2495,7 +2557,7 @@ sap.ui.define(
               new Toolbar({ style: "Clear", content: [
                 new Title({ text: "Dropdown Values", level: "H5" }),
                 new ToolbarSpacer(),
-                new Button({ text: "Add Value", icon: "sap-icon://add", type: "Transparent",
+                new Button({ text: "Add Value", icon: "sap-icon://add", type: "Transparent", visible: "{= !${gdd>/locked} }",
                   press: function () {
                     var a = oOptModel.getProperty("/options").slice();
                     a.push({ key: "", text: "" });
@@ -2566,6 +2628,11 @@ sap.ui.define(
                 var sDisplay = oDisplayType.getSelectedKey();
                 var oCtxBeingEdited = this._oGridColumnDialog._oEditingCtx;
 
+                // a new column is always one of the fields ticked as Grid Field
+                if (!oCtxBeingEdited && !oGF) {
+                  MessageBox.error("Select a field from the list. Only fields ticked as \"Grid Field\" in the Field Master can be added as grid columns.");
+                  return;
+                }
                 if (!sName || !sDesc || !sType || !sDisplay) {
                   MessageBox.error("Column Name, Description, Data Type, and Display Type are required.");
                   return;
@@ -2757,8 +2824,16 @@ sap.ui.define(
               });
             }
           }
+          this._setGridDefLocked(false);
           this._syncGridDialog(false);
           oD._oDecimalsInput.setValue(oExistingCtx.getProperty("decimals") || "");
+          // a column made from a grid field keeps that field's definition (only the
+          // label can be changed); an older column that matches no grid field stays editable
+          var sCol = oExistingCtx.getProperty("column_name");
+          this._loadGridFieldList().then(function (aList) {
+            if (oD._oEditingCtx !== oExistingCtx) { return; }
+            if (aList.some(function (f) { return f.technical_name === sCol; })) { this._setGridDefLocked(true); }
+          }.bind(this)).catch(function () { /* stays editable */ });
         } else {
           oD.setTitle("Add Grid Column");
           oD._oActiveBox.setVisible(false);     // a new column is always active
@@ -2778,6 +2853,19 @@ sap.ui.define(
           oD._sPrevGridType = "";
           oD._oOptModel.setProperty("/options", []);
           this._syncGridDialog(false);
+          // only fields ticked as Grid Field can be picked; their definition is taken over
+          oD._sGridDefKey = "";
+          this._applyGridFieldDef(null, true);
+          var oLookups = this.getView().getModel("lookups");
+          oLookups.setProperty("/gridFields", []);
+          oD._oNameInput.setBusy(true);
+          this._loadGridFieldList().then(function (aList) {
+            var mUsed = {};
+            this._getLoadedGridColumnRows().forEach(function (o) { mUsed[(o.column_name || "").toUpperCase()] = true; });
+            oLookups.setProperty("/gridFields", aList.filter(function (f) { return !mUsed[(f.technical_name || "").toUpperCase()]; }));
+          }.bind(this)).catch(function (e) {
+            MessageBox.error("Could not load the grid fields: " + ((e && e.message) || "Unknown error"));
+          }).finally(function () { oD._oNameInput.setBusy(false); });
         }
 
         oD.open();

@@ -700,3 +700,36 @@ html body .sapMListModeMultiSelect .sapMGHLI.mdmClickableHeader.mdmSectionChecke
     font-size: 0.6875rem; line-height: 0.75rem; text-align: center; font-weight: 700;
 }
 html body .sapMListModeMultiSelect .sapMGHLI.mdmClickableHeader { cursor: pointer; }
+
+/* ── Search help / value help dialogs (class mdmVhDialog): everything left aligned,
+   column headers, cells (text and icons) and the search field above the list ── */
+html body .mdmVhDialog .sapMListTbl th,
+html body .mdmVhDialog .sapMListTbl td.sapMListTblCell { text-align: left !important; }
+html body .mdmVhDialog .sapMListTbl th .sapMColumnHeader,
+html body .mdmVhDialog .sapMListTbl td.sapMListTblCell > .sapMFlexBox { justify-content: flex-start !important; }
+html body .mdmVhDialog .sapMListTbl th .sapMLabel,
+html body .mdmVhDialog .sapMListTbl th .sapMText { text-align: left !important; }
+
+/* ── Create BP grid field: small square + (add row) and pencil (edit rows) buttons in the
+   header of the grid's last column; the pencil is filled while the grid is in edit mode ── */
+html body .mdmGridBtnBar { gap: 0.1875rem; flex-wrap: nowrap !important; white-space: nowrap; }
+html body .mdmGridBtnBar > .mdmGridIconBtn { flex: 0 0 auto !important; display: inline-flex !important; }
+html body .mdmGridIconBtn.sapMBtn { height: 1rem !important; min-height: 0 !important; width: 1rem !important; min-width: 0 !important; padding: 0 !important; margin: 0 !important; }
+html body .mdmGridIconBtn.sapMBtn .sapMBtnInner {
+    width: 1rem !important; height: 1rem !important; min-width: 0 !important; min-height: 0 !important; padding: 0 !important;
+    border: 1px solid #fff !important; border-radius: 0.1875rem !important; background: transparent !important; box-shadow: none !important;
+    display: flex !important; align-items: center; justify-content: center;
+}
+html body .mdmGridIconBtn.sapMBtn .sapMBtnIcon { font-size: 0.5625rem !important; line-height: 1 !important; width: auto !important; height: auto !important; margin: 0 !important; color: #fff !important; }
+html body .mdmGridIconBtn.sapMBtn .sapMBtnInner.sapMBtnEmphasized { background: #fff !important; }
+html body .mdmGridIconBtn.sapMBtn.sapMBtn .sapMBtnInner.sapMBtnEmphasized .sapMBtnIcon.sapUiIcon,
+html body .mdmGridIconBtn.sapMBtn.sapMBtn .sapMBtnInner.sapMBtnEmphasized .sapMBtnIcon.sapUiIcon::before { color: #0a6ed1 !important; }
+html body .mdmGridIconBtn.sapMBtn:hover .sapMBtnInner:not(.sapMBtnEmphasized) { background: rgba(255, 255, 255, 0.2) !important; }
+/* the grid's label sits level with the grid's header row */
+html body .mdmGridFieldSection .mdmGridFieldLabelCol { padding-top: 0.0625rem !important; }
+html body .mdmGridFieldSection .mdmGridFieldBody > .sapMFlexItem > .sapMVBox.sapUiTinyMarginTop { margin-top: 0 !important; }
+/* the grid section has a 1rem margin on both sides: keep it inside its panel so the buttons stay visible */
+html body .mdmGridFieldSection { width: calc(100% - 2rem) !important; box-sizing: border-box; }
+/* the + and pencil never wrap or get clipped in the header cell, in display and edit mode */
+html body .sapMListTbl th.mdmGridBtnCol { overflow: visible !important; padding-left: 0.25rem !important; padding-right: 0.5rem !important; }
+html body .sapMListTbl th.mdmGridBtnCol .sapMColumnHeader { overflow: visible !important; justify-content: flex-end !important; }
