@@ -7,13 +7,12 @@ sap.ui.define([
     "sap/m/MessageToast",
     "sap/m/MessageBox",
     "mdm/portal/util/ColumnSettings",
-    "mdm/portal/util/PagerBar",
     "mdm/portal/util/SectionFieldIO",
     "mdm/portal/util/ListFilterReset"
 ], function (
     Controller, Filter, FilterOperator, Sorter,
     JSONModel, MessageToast, MessageBox,
-    ColumnSettings, PagerBar, SectionFieldIO, ListFilterReset) {
+    ColumnSettings, SectionFieldIO, ListFilterReset) {
     "use strict";
 
     /**
@@ -21,8 +20,8 @@ sap.ui.define([
      * Each parent section is followed by its child sections; the colour tells them apart
      * (parent dark blue, child black — row attribute data-mdm-section, see Consistency.css).
      * All groups are read once (they are few), filtered and arranged here, and the table
-     * shows a flat "rows" list. Paging is by parent section: a page shows N parent sections
-     * together with their child sections.
+     * shows a flat "rows" list. No pager: the table shows 50 rows and loads 50 more
+     * each time the user scrolls to the end (growing / growingScrollToLoad in the view).
      */
 
     return Controller.extend("mdm.portal.controller.FieldGroups", {
@@ -41,8 +40,6 @@ sap.ui.define([
             this._aAll      = [];     // every group read from the server (plain rows)
             this._mCtx      = {};     // group_id -> OData context (for activate / delete)
             this._oSel      = {};     // group_id -> true (checked rows, kept while the table is rebuilt)
-            this._iPage     = 1;
-            this._iSize     = 10;
 
             // Pre-load the Master Data Types (filter items + column text)
             this._pMdt = this._loadMasterDataTypeIds();
@@ -62,17 +59,65 @@ sap.ui.define([
             });
             this._oColumnSettings.init();
 
-            // the same pager bar as every other screen, under the table
-            this._pb = PagerBar.create({
-                size: this._iSize,
-                onSize: function (n) { this._iSize = n; this._iPage = 1; this._render(); }.bind(this),
-                onGo: function (w) {
-                    var iPages = this._pageCount();
-                    this._iPage = w === "first" ? 1 : w === "prev" ? this._iPage - 1 : w === "next" ? this._iPage + 1 : iPages;
-                    this._render();
-                }.bind(this)
-            });
-            this.byId("groupScroll").addContent(this._pb.control);
+            // sorting: click a column heading (again: the other direction); default Section ID ascending
+            this._oSort = { key: "id", desc: false };
+            this._initSortHeaders();
+
+            // no pager: the table grows while scrolling (growing / growingScrollToLoad in the view);
+            // the rows model may hold every section, not only the first 100
+            this.getView().getModel("tree").setSizeLimit(100000);
+        },
+
+        // ── Sorting ──────────────────────────────────────────────────
+        // Parent sections are sorted among themselves; the child sections of each parent
+        // follow it, sorted the same way. Ties are sorted by Section ID.
+        _SORT_COLS: { colGroupId: "id", colDescription: "desc", colMdt: "mdt", colType: "type", colParent: "parent", colStatus: "status" },
+
+        _initSortHeaders: function () {
+            Object.keys(this._SORT_COLS).forEach(function (sCol) {
+                var oCol = this.byId(sCol), oHead = oCol && oCol.getHeader();
+                if (!oHead) { return; }
+                var sKey = this._SORT_COLS[sCol];
+                oHead.addStyleClass("mdmSortable");
+                oHead.setTooltip("Sort");
+                oHead.addEventDelegate({ ontap: function () { this.onSortColumn(sKey); } }, this);
+            }, this);
+            this._applySortIndicators();
+        },
+
+        onSortColumn: function (sKey) {
+            this._oSort = this._oSort.key === sKey
+                ? { key: sKey, desc: !this._oSort.desc }
+                : { key: sKey, desc: false };
+            this._applySortIndicators();
+            this._render();
+        },
+
+        _applySortIndicators: function () {
+            Object.keys(this._SORT_COLS).forEach(function (sCol) {
+                var oCol = this.byId(sCol);
+                if (!oCol) { return; }
+                oCol.setSortIndicator(this._SORT_COLS[sCol] !== this._oSort.key ? "None"
+                    : (this._oSort.desc ? "Descending" : "Ascending"));
+            }, this);
+        },
+
+        // the value a section is sorted by (the text shown in the column)
+        _sortValue: function (g) {
+            switch (this._oSort.key) {
+                case "desc":   return g.desc || "";
+                case "mdt":    return (this._oMdtText && this._oMdtText[g.mdt]) || g.mdt || "";
+                case "type":   return g.parent ? "Child Section" : "Parent Section";
+                case "parent": return g.parent || "";
+                case "status": return g.active ? "Active" : "Inactive";
+                default:       return g.id || "";
+            }
+        },
+
+        _compareSections: function (a, b) {
+            var fn = function (x, y) { return String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" }); };
+            var i = fn(this._sortValue(a), this._sortValue(b)) || fn(a.id, b.id);
+            return this._oSort.desc ? -i : i;
         },
 
         onColumnSettings: function () {
@@ -81,7 +126,7 @@ sap.ui.define([
 
         _onRouteMatched: function () {
             // opened from another menu item: start without the header filters of the last visit
-            if (ListFilterReset.enteredFromElsewhere("fieldGroups")) { this._clearFilterControls(); this._iPage = 1; }
+            if (ListFilterReset.enteredFromElsewhere("fieldGroups")) { this._clearFilterControls(); }
             // re-read so changes saved on the detail page show up when coming back to the list
             this._reload();
         },
@@ -174,15 +219,23 @@ sap.ui.define([
             oUi.setProperty("/sections", fnPool("search").map(function (g) { return { id: g.id, desc: g.desc || "" }; }));
         },
 
-        // [{ main, subs: [] }] - a main group shows when it matches itself or one of its sub groups does
+        // [{ main, subs: [] }] - a main group shows when it matches itself or one of its sub groups does.
+        // A parent section found by the search brings all its child sections along (those that
+        // pass the other filters: Master Data Type, Section Type, Status), even when the searched
+        // text is not in the child's own ID or description.
         _buildTree: function () {
             var oF = this._filtered(), oMatch = {}, oSubs = {}, aRoots = [];
+            var v = this._filterValues();
             oF.aMatch.forEach(function (g) { oMatch[g.id] = g; });
             var oById = {};
             this._aAll.forEach(function (g) { oById[g.id] = g; });
-            oF.aMatch.forEach(function (g) {
-                if (g.parent) { (oSubs[g.parent] = oSubs[g.parent] || []).push(g); }
-            });
+            var iShown = 0;
+            this._aAll.forEach(function (g) {
+                if (!g.parent || !oById[g.parent]) { return; }   // no parent in the data: listed on its own below
+                var oPar = oMatch[g.parent];
+                var bWithParent = !!(v.search && oPar && !oPar.parent && this._passes(g, v, "search"));
+                if (oMatch[g.id] || bWithParent) { (oSubs[g.parent] = oSubs[g.parent] || []).push(g); iShown++; }
+            }, this);
             this._aAll.forEach(function (g) {
                 if (g.parent) { return; }
                 var aSubs = oSubs[g.id] || [];
@@ -192,11 +245,13 @@ sap.ui.define([
             oF.aMatch.forEach(function (g) {
                 if (g.parent && !oById[g.parent]) { aRoots.push({ main: g, subs: [] }); }
             });
-            return { aRoots: aRoots, iCount: oF.aMatch.length, bFiltering: oF.bFiltering };
-        },
-
-        _pageCount: function () {
-            return Math.max(1, Math.ceil((this._aRoots ? this._aRoots.length : 0) / this._iSize));
+            // the count: the sections shown (matches + child sections brought along by their parent)
+            var iCount = oF.aMatch.filter(function (g) { return !g.parent || !oById[g.parent]; }).length + iShown;
+            // sorted: the parent sections, and the child sections within each parent
+            var fnCmp = this._compareSections.bind(this);
+            aRoots.sort(function (x, y) { return fnCmp(x.main, y.main); });
+            aRoots.forEach(function (r) { r.subs.sort(fnCmp); });
+            return { aRoots: aRoots, iCount: iCount, bFiltering: oF.bFiltering };
         },
 
         _row: function (g) {
@@ -218,19 +273,15 @@ sap.ui.define([
             this._updateFilterOptions();
             var oT = this._buildTree();
             this._aRoots = oT.aRoots;
-            var iPages = this._pageCount();
-            if (this._iPage > iPages) { this._iPage = iPages; }
-            if (this._iPage < 1) { this._iPage = 1; }
-
+            // every row; the table shows the first ones and loads more while scrolling
             var aRows = [];
-            oT.aRoots.slice((this._iPage - 1) * this._iSize, this._iPage * this._iSize).forEach(function (r) {
+            oT.aRoots.forEach(function (r) {
                 aRows.push(this._row(r.main));
                 r.subs.forEach(function (g) { aRows.push(this._row(g)); }, this);
             }, this);
 
             this.getView().getModel("tree").setProperty("/rows", aRows);
             this.byId("tableTitle").setText("Section (" + oT.iCount + ")");
-            this._pb.setState({ page: this._iPage, pages: iPages, size: this._iSize, total: oT.aRoots.length });
             this._restoreSelection();
         },
 
@@ -271,18 +322,18 @@ sap.ui.define([
         },
 
         // ── Filter handlers ──────────────────────────────────────────
-        onFilterLiveChange: function () { this._iPage = 1; this._render(); },
+        onFilterLiveChange: function () { this._render(); },
 
         // a section picked from the suggestions: search for its ID
         onSearchSuggestionSelected: function (oEvent) {
             var oItem = oEvent.getParameter("selectedItem");
             if (!oItem) { return; }
             this.byId("filterSearch").setValue(oItem.getText());
-            this._iPage = 1;
+            
             this._render();
         },
-        onFilterChange    : function () { this._iPage = 1; this._render(); },
-        onGo              : function () { this._iPage = 1; this._render(); },
+        onFilterChange    : function () { this._render(); },
+        onGo              : function () { this._render(); },
 
         _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
@@ -293,7 +344,7 @@ sap.ui.define([
 
         onClearFilters: function () {
             this._clearFilterControls();
-            this._iPage = 1;
+            
             this._render();
         },
 

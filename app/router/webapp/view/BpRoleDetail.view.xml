@@ -105,9 +105,6 @@
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Field Assignment" level="H4"/>
                                 <ToolbarSpacer/>
-                                <ToggleButton text="Groups Only" icon="sap-icon://collapse-all" pressed="{view>/groupsOnly}"
-                                        tooltip="Show all groups without their fields, to drag them into order"
-                                        press=".onGroupsOnly" visible="{= ${view>/editMode} &amp;&amp; ${view>/fieldCount} !== '0' }"/>
                                 <Button id="btnRemoveSelected" text="Remove Selected" icon="sap-icon://delete" type="Reject"
                                         press=".onRemoveSelectedFields" visible="false"/>
                                 <Button text="Assign Fields" icon="sap-icon://add" type="Emphasized"
@@ -149,7 +146,8 @@
                                 <items>
                                     <ColumnListItem class="{= ${assigned>_parentPlaceholder} ? 'mdmHiddenRow' : '' }">
                                         <cells>
-                                            <Text text="{= ${assigned>_parentPlaceholder} ? '' : (${assigned>technical_name} || ${assigned>field_id}) }" wrapping="false" class="mdmBoldText"/>
+                                            <Link text="{= ${assigned>_parentPlaceholder} ? '' : (${assigned>technical_name} || ${assigned>field_id}) }" wrapping="false" class="mdmBoldText"
+                                                  press=".onRoleFieldLinkPress" enabled="{= !${assigned>_parentPlaceholder} }"/>
                                             <Text text="{assigned>description}" wrapping="false"/>
                                             <HBox justifyContent="Center">
                                                 <Text text="{assigned>line_number}" visible="{= !${view>/editMode} }"/>

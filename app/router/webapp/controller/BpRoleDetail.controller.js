@@ -594,7 +594,9 @@ sap.ui.define([
                         _visible       : true,
                         default_value  : "",
                         read_only      : false,
-                        is_prerequisite: false
+                        is_prerequisite: false,
+                        // a new field's Line Label starts as the field's label
+                        line_label     : o.description || ""
                     };
                 }.bind(this));
 
@@ -810,12 +812,61 @@ sap.ui.define([
             var sDisplay = sSectionId + (sDesc && sDesc !== sSectionId ? " \u2014 " + sDesc : "");
             var sTitle = sDisplay + (iCount ? " \u2014 " + iCount + " field" + (iCount !== 1 ? "s" : "") : "");
             var sCls = bIsParent ? "mdmParentGroupHeader" : "mdmChildGroupHeader";
+            var that = this;
             var oHeader = new sap.m.GroupHeaderListItem({
                 title    : sTitle,
                 upperCase: false
-            }).data("section", sSub || aParts[0]);
+            }).data("section", sSub || aParts[0]).data("sectionId", sSectionId);
             oHeader.addStyleClass(sCls);
+            oHeader.addStyleClass("mdmClickableHeader");
+            oHeader.addEventDelegate({
+                onclick: function () {
+                    // Edit mode: the header selects / deselects the whole section with its fields
+                    // (a parent section with its child sections), to remove it with "Remove Selected"
+                    if (that._oViewModel.getProperty("/editMode")) {
+                        that._toggleSectionSelection(oHeader);
+                        return;
+                    }
+                    var sId = oHeader.data("sectionId");
+                    if (sId) {
+                        that.getOwnerComponent().getRouter().navTo("fieldGroupDetail", { groupId: encodeURIComponent(sId.toLowerCase()) });
+                    }
+                }
+            });
             return oHeader;
+        },
+
+        // the field rows of a section header: a parent section's own fields and those of its
+        // child sections; a child section's fields
+        _sectionRows: function (oHeader) {
+            var sId     = oHeader.data("sectionId");
+            var bParent = oHeader.hasStyleClass("mdmParentGroupHeader");
+            return this.byId("fieldsTable").getItems().filter(function (oItem) {
+                if (oItem.isA("sap.m.GroupHeaderListItem")) { return false; }
+                var oCtx = oItem.getBindingContext("assigned");
+                if (!oCtx || oCtx.getProperty("_parentPlaceholder") || !oCtx.getProperty("field_id")) { return false; }
+                return bParent ? oCtx.getProperty("main_group") === sId : oCtx.getProperty("sub_group") === sId;
+            });
+        },
+
+        _toggleSectionSelection: function (oHeader) {
+            var aRows = this._sectionRows(oHeader);
+            if (!aRows.length) { return; }
+            var bAll = aRows.every(function (o) { return o.getSelected(); });
+            aRows.forEach(function (o) { o.setSelected(!bAll); });
+            this.onFieldSelectionChange();
+        },
+
+        // a section header shows ticked when all of its fields are selected
+        _syncSectionChecks: function () {
+            var oTable = this.byId("fieldsTable");
+            if (!oTable) { return; }
+            oTable.getItems().forEach(function (oItem) {
+                if (!oItem.isA("sap.m.GroupHeaderListItem")) { return; }
+                var aRows = this._sectionRows(oItem);
+                oItem.toggleStyleClass("mdmSectionChecked",
+                    aRows.length > 0 && aRows.every(function (o) { return o.getSelected(); }));
+            }, this);
         },
 
         // ── Prerequisite Fields tab ──────────────────────────────────
@@ -912,6 +963,15 @@ sap.ui.define([
                 });
         },
 
+        onRoleFieldLinkPress: function (oEvent) {
+            var oCtx = oEvent.getSource().getBindingContext("assigned");
+            if (!oCtx || oCtx.getProperty("_parentPlaceholder")) { return; }
+            var sFieldId = oCtx.getProperty("field_id");
+            if (sFieldId) {
+                this.getOwnerComponent().getRouter().navTo("fieldMasterDetail", { fieldId: encodeURIComponent(sFieldId) });
+            }
+        },
+
         onRemoveAssignedField: function (oEvent) {
             var oCtx     = oEvent.getSource().getBindingContext("assigned");
             var oRowData = oCtx.getObject();
@@ -940,6 +1000,7 @@ sap.ui.define([
                 return !o.isA("sap.m.GroupHeaderListItem") && o.getBindingContext("assigned");
             });
             this.byId("btnRemoveSelected").setVisible(aSelected.length > 0);
+            this._syncSectionChecks();
         },
 
         onRemoveSelectedFields: function () {
@@ -978,6 +1039,7 @@ sap.ui.define([
                         this._loadAssignedFields();
                         this.byId("btnRemoveSelected").setVisible(false);
                         oTable.removeSelections(true);
+                        this._syncSectionChecks();
                     }.bind(this));
                 }.bind(this)
             });
@@ -1107,7 +1169,10 @@ sap.ui.define([
                 maxSequence  : iMaxSeq,
                 includeStatus: true,
                 dialogTitle  : "Assign Fields",
-                extraProps   : function () { return { read_only: false }; },
+                // a new field's Line Label starts as the field's label
+                extraProps   : function (sFieldId, sStatus, iSeq, oField) {
+                    return { read_only: false, line_label: (oField && oField.description) || null };
+                },
                 onDone       : this._loadAssignedFields.bind(this)
             });
         },
@@ -1430,12 +1495,16 @@ sap.ui.define([
             var oComp = this.getOwnerComponent();
             var oBack = oComp._oReturnTo;
             oComp._oReturnTo = null;
-            // opened from a field's Usage tab: go back to that field, not the role list
             if (oBack && oBack.route) {
                 oComp.getRouter().navTo(oBack.route, oBack.args);
                 return;
             }
-            oComp.getRouter().navTo("bpRoles");
+            var oHistory = sap.ui.core.routing.History.getInstance();
+            if (oHistory.getPreviousHash() !== undefined) {
+                window.history.go(-1);
+            } else {
+                oComp.getRouter().navTo("bpRoles");
+            }
         }
     }));
 });

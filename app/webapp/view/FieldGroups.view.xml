@@ -153,6 +153,7 @@
                 <Table
                     id="groupTable"
                     items="{tree>/rows}"
+                    growing="true" growingThreshold="50" growingScrollToLoad="true"
                     noDataText="No field groups found"
                     mode="MultiSelect"
                     fixedLayout="true"

@@ -2934,7 +2934,12 @@ sap.ui.define(
       // ── Navigation ───────────────────────────────────────────────
 
       onNavBack: function () {
-        this.getOwnerComponent().getRouter().navTo("fieldMaster");
+        var oHistory = sap.ui.core.routing.History.getInstance();
+        if (oHistory.getPreviousHash() !== undefined) {
+            window.history.go(-1);
+        } else {
+            this.getOwnerComponent().getRouter().navTo("fieldMaster");
+        }
       },
 
       onNavHome: function () {

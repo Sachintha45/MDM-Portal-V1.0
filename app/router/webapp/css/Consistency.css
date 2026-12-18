@@ -133,59 +133,77 @@ html body .sapMDMFieldMasterPage .sapFDynamicPageHeader .sapUiRespGrid.sapUiSmal
     width: calc(100% - 2rem) !important; max-width: calc(100% - 2rem) !important; box-sizing: border-box !important;
 }
 html body .sapMDMFieldMasterPage .sapFDynamicPageHeader { overflow-x: hidden !important; }
-/* ── ComboBox picker: taller dropdown, wider to show full descriptions ─── */
+/* ══ VALUE LISTS: one style for dropdowns, autocomplete suggestions and search helps ══════════
+   Change the look of every value list HERE (and only here):
+     dropdowns       ComboBox / SearchComboBox / MultiComboBox   .sapMComboBoxBasePicker
+     autocomplete    Input with suggestions (e.g. Maintain Section filter)   .sapMSuggestionsPopover
+     search helps    the search help dialog (view/Fragment/FieldvhDialog)   .mdmVhTable
+     any other list  add class "mdmValueList" to its popup
+   Layout: value | description, both left-aligned, a vertical line between them.
+   The title row of the dropdowns (util/DropdownHeader.js) uses the same columns. */
+:root {
+    --mdm-vl-key-width : 11rem;                                   /* the value column */
+    --mdm-vl-gap       : 0.75rem;                                 /* line to description text */
+    --mdm-vl-line      : 1px solid var(--sapList_BorderColor, #d9d9d9);
+    --mdm-vl-font      : 0.8125rem;
+    --mdm-vl-row       : 1.875rem;
+}
+/* popups: taller, compact rows, no header bar of their own */
 .sapMComboBoxBasePicker .sapMPopoverCont { max-height: 28rem !important; }
 .sapMComboBoxBasePicker { min-width: 40rem !important; }
-.sapMComboBoxBasePicker .sapMSLI .sapMSLITitleOnly { white-space: normal !important; word-wrap: break-word !important; }
-/* ComboBox/Dropdown picker: compact font and row height, hide header bar */
-.sapMComboBoxBasePicker .sapMLIB { min-height: 1.5rem !important; height: auto !important; }
-.sapMComboBoxBasePicker .sapMSLITitleOnly { font-size: 0.75rem !important; line-height: 1.25rem !important; }
-.sapMComboBoxBasePicker .sapMSLIInfo { font-size: 0.75rem !important; }
-.sapMComboBoxBasePicker .sapMSLITitleOnly > span { font-size: 0.75rem !important; }
-.sapMComboBoxBasePicker .sapMBarMiddle,
+:is(.sapMComboBoxBasePicker, .sapMSuggestionsPopover, .mdmValueList) .sapMBarMiddle,
 .sapMComboBoxBasePicker .sapMBar.sapMBar-CTX { display: none !important; }
-/* ── Dropdown lists (ComboBox / search help pickers): two left-aligned columns ──────────────
-   Value in a fixed first column, description left-aligned next to it (UI5 puts the description
-   on the right edge). The title row of util/DropdownHeader.js uses the same column widths. */
-.sapMComboBoxBasePicker .sapMSLITitleOnly {
+html body :is(.sapMComboBoxBasePicker, .sapMSuggestionsPopover, .mdmValueList) .sapMLIB,
+html body .sapMComboBoxBasePicker .sapMSelectList .sapMSelectListItem,
+html body .sapMSltPicker .sapMSelectListItem {
+    height: var(--mdm-vl-row) !important; min-height: var(--mdm-vl-row) !important; line-height: var(--mdm-vl-row) !important;
+    padding-top: 0 !important; padding-bottom: 0 !important; font-size: var(--mdm-vl-font) !important; box-sizing: border-box;
+}
+html body :is(.sapMComboBoxBasePicker, .sapMSuggestionsPopover, .mdmValueList) .sapMLIB :is(.sapMSLITitleOnly, .sapMSLITitle, .sapMSLIInfo, .sapMSLITitleOnly > span) {
+    line-height: var(--mdm-vl-row) !important; font-size: var(--mdm-vl-font) !important;
+}
+/* the value column: fixed width (UI5 would put the description on the right edge) */
+:is(.sapMComboBoxBasePicker, .sapMSuggestionsPopover, .mdmValueList) .sapMSLITitleOnly {
     display: flex !important;
     align-items: baseline;
 }
-.sapMComboBoxBasePicker .sapMSLITitleOnly > span:first-child {
-    flex: 0 0 11rem;
-    max-width: 11rem;
-    padding-right: 1rem;
+:is(.sapMComboBoxBasePicker, .sapMSuggestionsPopover, .mdmValueList) .sapMSLITitleOnly > span:first-child {
+    flex: 0 0 var(--mdm-vl-key-width);
+    max-width: var(--mdm-vl-key-width);
+    padding-right: var(--mdm-vl-gap);
     box-sizing: border-box;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-/* SearchComboBox (single-value, no secondary): let text use full width */
-.sapMComboBoxBasePicker .sapMSLITitleOnly > span:only-child {
+/* a list without descriptions: the value uses the full width */
+:is(.sapMComboBoxBasePicker, .sapMSuggestionsPopover, .mdmValueList) .sapMSLITitleOnly > span:only-child {
     flex: 1 1 auto;
     max-width: none;
     overflow: visible;
     text-overflow: clip;
 }
-.sapMComboBoxBasePicker .sapMSLIInfo {
+/* the description column: left-aligned after the line, one line per entry ("…" when long) */
+:is(.sapMComboBoxBasePicker, .sapMSuggestionsPopover, .mdmValueList) .sapMSLIInfo {
     float: none !important;
     flex: 1 1 auto;
     min-width: 0 !important;
     margin-left: 0 !important;
     text-align: left !important;
     justify-content: flex-start !important;
+    overflow: hidden;
+    border-left: var(--mdm-vl-line);
+    padding-left: var(--mdm-vl-gap) !important;
+    box-sizing: border-box;
 }
-.sapMComboBoxBasePicker .sapMSLIInfo > span {
+:is(.sapMComboBoxBasePicker, .sapMSuggestionsPopover, .mdmValueList) .sapMSLIInfo > span {
     display: block;
     text-align: left !important;
     white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;   /* one line per entry: a long description ends in "…" */
+    text-overflow: ellipsis;
 }
-.sapMComboBoxBasePicker .sapMSLIInfo {
-    overflow: hidden;
-}
-/* title row: same columns as the list */
+/* title row of the dropdowns: same columns as the list */
 .mdmDropdownHead .sapMBarLeft {
     padding-left: 1rem;
     width: 100%;
@@ -194,10 +212,23 @@ html body .sapMDMFieldMasterPage .sapFDynamicPageHeader { overflow-x: hidden !im
     margin-left: 0 !important;
 }
 .mdmDropdownHead .mdmDdHeadKey {
-    width: 11rem;
-    padding-right: 1rem;
+    width: var(--mdm-vl-key-width);
+    padding-right: var(--mdm-vl-gap);
     box-sizing: border-box;
 }
+.mdmDropdownHead .mdmDdHeadKey + .sapMLabel {
+    border-left: var(--mdm-vl-line);
+    padding-left: var(--mdm-vl-gap) !important;
+    box-sizing: border-box;
+}
+/* search help dialog: the same columns as a table */
+html body .mdmVhTable :is(td, th) { text-align: left !important; }
+html body .mdmVhTable :is(td, th):has(.mdmVhKey) { width: var(--mdm-vl-key-width) !important; }
+html body .mdmVhTable :is(td, th):has(.mdmVhDesc) {
+    border-left: var(--mdm-vl-line) !important;
+    padding-left: var(--mdm-vl-gap) !important;
+}
+/* ══ end VALUE LISTS ══════════════════════════════════════════════════════════════════════ */
 
 /* Field Master detail: Active / Data Check / Search Help stay on one line inside
    their column, without a scroll bar */
@@ -317,35 +348,35 @@ html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI > td { background-colo
 html body .sapMDMFormalTable.sapMList tbody > tr.sapMLIB { border-color: var(--mdm-bb-line) !important; }
 html body .sapMDMFormalTable.sapMList tbody > tr.sapMListTblRowAlternate:not(.sapMLIBSelected):not(:hover) { background-color: #ffffff !important; }
 html body .sapMDMFormalTable.sapMList tbody > tr.sapMListTblRowAlternate:nth-child(even of .sapMListTblRowAlternate):not(.sapMLIBSelected):not(:hover) { background-color: var(--mdm-bb-alt) !important; }
-/* Child section separator in Assigned Fields table — same colors as BP Role child headers */
-html body tr.mdmChildSectionHeader,
-html body tr.mdmChildSectionHeader > td,
-html body .sapMLIB.mdmChildSectionHeader,
-html body .sapMLIB.mdmChildSectionHeader > td {
+/* Child section separator in Assigned Fields table — light blue like BP Role child.
+   Must beat the alternating-row-color rules (specificity 0,5,4) with the triple
+   .sapMList trick (specificity 0,7,4). */
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader,
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader > td {
     background-color: #d4e6f1 !important;
     border-top: 2px solid #5dade2 !important;
     border-bottom: 1px solid #5dade2 !important;
 }
-html body .sapMLIB.mdmChildSectionHeader > td:first-child {
-    overflow: visible !important;
-    position: relative;
-    z-index: 1;
-}
-html body .sapMLIB.mdmChildSectionHeader > td:not(:first-child) {
-    color: transparent !important;
-}
-html body .mdmSectionSepText {
-    color: #1a5276 !important;
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader a,
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader a.sapMLnk,
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader span,
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader bdi {
+    color: #1d2d3e !important;
     font-weight: 700 !important;
-    font-size: 0.8125rem !important;
-    letter-spacing: 0.02em;
-    white-space: nowrap !important;
-    overflow: visible !important;
+    font-size: 0.875rem !important;
+}
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB.mdmChildSectionHeader a:hover {
+    color: #0a6ed1 !important;
+    text-decoration: underline !important;
 }
 /* BP Role Field Assignment: parent group header (golden yellow) — must beat the sapMGHLI rule */
 html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmParentGroupHeader,
 html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmParentGroupHeader > td { background-color: #f5c518 !important; border-top: 2px solid #d4a800 !important; }
 html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmParentGroupHeader .sapMGHLITitle { color: #1d2d3e !important; font-weight: 700 !important; font-size: 0.8125rem !important; }
+/* BP Role Field Assignment: child group header (light blue) */
+html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader,
+html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader > td { background-color: #d4e6f1 !important; border-top: 2px solid #5dade2 !important; }
+html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader .sapMGHLITitle { color: #1d2d3e !important; font-weight: 600 !important; }
 /* Hidden placeholder row (parent group separator — triggers group header without showing content) */
 html body .mdmHiddenRow,
 html body .sapMLIB.mdmHiddenRow,
@@ -358,6 +389,10 @@ html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader .s
 /* Create BP: multi-field line tight layout */
 .mdmTightFields { gap: 0.5rem; }
 .mdmTightFields > .sapMInput, .mdmTightFields > .sapMCB, .mdmTightFields > .sapMComboBox { flex: 0 0 auto !important; }
+/* Create BP: Description Position "Beside" - the description right after the input */
+html body .mdmDescBeside { display: flex; align-items: center; min-width: 0; }
+html body .mdmDescBeside > .sapMInputBase { flex: 0 1 auto; max-width: 100%; }
+html body .mdmDescBeside > .sapMText.mdmLayoutDesc { flex: 1 1 auto; min-width: 0; margin-left: 0.5rem; left: 0 !important; overflow: hidden; text-overflow: ellipsis; }
 /* Create BP: empty label placeholder (keeps alignment) */
 .mdmEmptyLabel { visibility: hidden !important; height: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; }
 /* Create BP: child section simple box with title */
@@ -376,6 +411,9 @@ html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmChildGroupHeader .s
     border-bottom: 2px solid #5dade2 !important;
     margin-bottom: 0.5rem !important;
 }
+/* BP Role: clickable section headers */
+html body .mdmClickableHeader { cursor: pointer !important; }
+html body .mdmClickableHeader:hover .sapMGHLITitle { text-decoration: underline !important; }
 /* Assign Fields dialog: compact rows and button padding */
 html body .sapUiSizeCondensed .sapMDMFormalTable .sapMLIB { height: auto !important; min-height: 1.75rem !important; }
 html body .sapUiSizeCondensed .sapMDMFormalTable .sapMListTblCell { padding-top: 0.125rem !important; padding-bottom: 0.125rem !important; }
@@ -528,6 +566,8 @@ html body .mdmLayoutGrid.mdmLw16 { --mdm-lw: 16rem; }
     html body .mdmLayoutGrid .mdmLayoutField, html body .mdmLayoutGrid .mdmLayoutOwnLabel { left: 0; }
     html body .mdmLayoutGrid .mdmLayoutField.mdmLayoutDesc { left: -0.625rem; }
     html body .mdmLayoutGrid .mdmLayoutLabel { padding-right: 0; }
+    /* an input sized from its field length never runs past its cells */
+    html body .mdmLayoutGrid .mdmLayoutField.sapMInputBase, html body .mdmLayoutGrid .mdmTightFields > .sapMInputBase { max-width: 100%; }
 }
 /* grids: status and link cells do not make the row higher than a text cell */
 html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody tr.sapMLIB > td { line-height: 1.125rem !important; }
@@ -647,3 +687,16 @@ html body .sapMOTAPopover .sapMBtn .sapMBtnContent,
 html body .sapMOTAPopover .sapMMenuBtn bdi { font-size: 0.8125rem !important; }
 html body .sapMOTAPopover .sapMBtn .sapMBtnInner { height: 1.75rem !important; min-height: 1.75rem !important; }
 html body .sapMOTAPopover .sapMBtn .sapMBtnIcon { font-size: 0.875rem !important; }
+/* list tables: a column heading that sorts on click (e.g. Maintain Section) */
+html body .sapMListTblHeader .mdmSortable, html body .sapMListTblHeader .mdmSortable * { cursor: pointer !important; }
+/* BP Role > Field Assignment, Edit mode: a section header selects the section with its fields
+   (BpRoleDetail _toggleSectionSelection); the box in front of the title shows its state */
+html body .sapMListModeMultiSelect .sapMGHLI.mdmClickableHeader .sapMGHLITitle::before {
+    content: ""; display: inline-block; box-sizing: border-box; width: 0.875rem; height: 0.875rem;
+    margin-right: 0.5rem; vertical-align: -0.125rem; border: 1px solid #556b82; border-radius: 0.125rem; background: #fff;
+}
+html body .sapMListModeMultiSelect .sapMGHLI.mdmClickableHeader.mdmSectionChecked .sapMGHLITitle::before {
+    content: "\2713"; color: #fff; background: #0a6ed1; border-color: #0a6ed1;
+    font-size: 0.6875rem; line-height: 0.75rem; text-align: center; font-weight: 700;
+}
+html body .sapMListModeMultiSelect .sapMGHLI.mdmClickableHeader { cursor: pointer; }
