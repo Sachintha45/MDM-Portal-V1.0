@@ -9,7 +9,8 @@
     displayBlock="true">
 
     <Page id="createBpPage" class="mdmDenseBp" busy="{rt>/busy}" busyIndicatorDelay="0"
-          showNavButton="true" navButtonPress=".onCancel">
+          showNavButton="true" navButtonPress=".onCancel"
+          showHeader="{= !${rt>/display} }" showFooter="{= !${rt>/display} }">
 
         <customHeader>
             <Bar>
@@ -30,7 +31,7 @@
                     <OverflowToolbar style="Clear">
                         <SegmentedButton id="selCategory"
                                 selectedKey="{rt>/categoryId}" selectionChange=".onCategoryChange"
-                                enabled="{= ${rt>/flow} === 'CREATE' }"
+                                enabled="{= ${rt>/flow} === 'CREATE' &amp;&amp; !${rt>/display} }"
                                 items="{path: 'cat>/items'}">
                             <items>
                                 <SegmentedButtonItem key="{cat>key}" text="{cat>text}"/>
@@ -64,23 +65,23 @@
 
                 <!-- ── EXTEND mode context strip ─────────────────────── -->
                 <MessageStrip id="msExtendCtx"
-                              visible="{= ${rt>/mode} === 'EXTEND' &amp;&amp; !!${rt>/extendBp} }"
+                              visible="{= ${rt>/mode} === 'EXTEND' &amp;&amp; !!${rt>/extendBp} &amp;&amp; !${rt>/display} &amp;&amp; (${rt>/flow} !== 'EXTEND' || ${rt>/hasRoles}) }"
                               type="Information"
                               showIcon="true"
                               showCloseButton="true"
                               class="sapUiSmallMarginTop"
                               text="{= ${rt>/flow} === 'CHANGE'
                                     ? 'BP ' + ${rt>/extendBp} + ': its current S/4HANA data is filled in. Change the fields you need and submit to update the BP in S/4HANA. Roles cannot be added here, use Extend BP for that.'
-                                    : 'BP ' + ${rt>/extendBp} + ': its current S/4HANA data is filled in. Add roles, or a new company code / sales area / purchasing organization under Prerequisites, and submit to extend the BP in S/4HANA.' }"/>
+                                    : 'BP ' + ${rt>/extendBp} + ': the data of the role you copied is filled in. Add another role under BP Roles, or change the prerequisite fields to a new combination, and submit to extend the BP in S/4HANA.' }"/>
 
                 <!-- ── BP Roles + Account Group block ─────────────────── -->
-                <VBox id="rolesBlock" visible="{rt>/started}" class="sapUiSmallMarginTop">
+                <VBox id="rolesBlock" visible="{= !!${rt>/started} &amp;&amp; (${rt>/flow} !== 'EXTEND' || !!${rt>/extendBp}) }" class="sapUiSmallMarginTop">
                     <HBox alignItems="Center" width="100%">
                         <Label text="BP Roles" required="true" labelFor="inRolesDisplay" class="sapUiSmallMarginEnd" wrapping="false" width="7rem"/>
                     <!-- Change BP: only the roles the BP already has, none can be added -->
                     <MultiInput id="inRolesDisplay" class="mdmRolesInput"
-                                placeholder="{= ${rt>/flow} === 'CHANGE' ? 'The roles of the BP' : 'Click to select BP roles...' }"
-                                editable="{= ${rt>/flow} !== 'CHANGE' }"
+                                placeholder="{= ${rt>/display} ? '' : ${rt>/flow} === 'CHANGE' ? 'The roles of the BP' : 'Click to select BP roles...' }"
+                                editable="{= ${rt>/flow} !== 'CHANGE' &amp;&amp; !${rt>/display} }"
                                 showValueHelp="true"
                                 valueHelpOnly="true"
                                 tokens="{rt>/roleTokens}"
@@ -99,7 +100,7 @@
                         <Input id="selBpAg"
                                placeholder="Click to select..."
                                value="{rt>/bpAgDisp}"
-                               editable="true"
+                               editable="{= !${rt>/display} }"
                                showValueHelp="true"
                                valueHelpOnly="true"
                                valueHelpRequest=".onBpAgValueHelp">
@@ -107,10 +108,10 @@
                         </Input>
                         <Label text="BP Number" labelFor="inBpNumber" class="sapUiSmallMarginBegin sapUiSmallMarginEnd" wrapping="false"/>
                         <Input id="inBpNumber" value="{rt>/bpNumber}" width="10rem"
-                               editable="{rt>/bpNumberEditable}"
+                               editable="{= ${rt>/bpNumberEditable} &amp;&amp; !${rt>/display} }"
                                placeholder="{rt>/bpNumberPlaceholder}"/>
                         <Label text="Priority" labelFor="selPriority" class="sapUiSmallMarginBegin sapUiSmallMarginEnd" wrapping="false"/>
-                        <Select id="selPriority" width="8rem"
+                        <Select id="selPriority" width="8rem" editable="{= !${rt>/display} }"
                                 selectedKey="{rt>/priority}">
                             <core:Item key="NORMAL" text="Normal"/>
                             <core:Item key="HIGH"   text="High"/>
@@ -120,7 +121,7 @@
                     <!-- BP Number status — only relevant when this account group uses
                          external numbering, so the field above is actually editable. -->
                     <MessageStrip class="sapUiSmallMarginTop"
-                                  visible="{rt>/bpNumberEditable}"
+                                  visible="{= ${rt>/bpNumberEditable} &amp;&amp; !${rt>/display} }"
                                   showIcon="true"
                                   type="{= ${rt>/bpNumber} ? 'Success' : 'Warning' }"
                                   text="{= ${rt>/bpNumber}
@@ -139,7 +140,7 @@
                                     ? 'Pick a category and one or more BP roles above. The portal generates the input form from the field configuration assigned to those roles.'
                                     : ${rt>/flow} === 'CHANGE'
                                         ? 'Search the BP above. Its roles and all of its data are filled in for you to change.'
-                                        : 'Search the BP above. Its roles and data are filled in; then add the new roles or combinations.' }"/>
+                                        : 'Search the BP above and choose which of its roles to copy. Then add another role, or new prerequisite values within the role.' }"/>
 
             <!-- ── Active Role switcher — only shown when a selected role has
                  auto-pulled prerequisite roles (wireframe: hidden for single role) ── -->

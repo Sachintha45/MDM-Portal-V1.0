@@ -39,74 +39,18 @@
             <VBox class="mdmTabActionsHost">
                 <IconTabBar id="topLevelTabs" expanded="true" class="sapUiResponsiveContentPadding">
                     <items>
-                        <!-- ── Request Details: Header Details + Item Details, each collapsible ── -->
+                        <!-- ── Request Details: the request in the Create BP layout,
+                             read-only (CreateBp view in display mode, added by the controller) ── -->
                         <IconTabFilter key="requestDetails" text="Request Details">
                             <content>
-                                <Panel id="headerDetailsPanel" headerText="Header Details" expandable="true" expanded="true"
-                                       class="sapUiSmallMarginBottom">
-                                    <VBox>
-
-                                        <!-- Why S/4HANA rejected the posting (status POSTING_FAILED) -->
-                                        <MessageStrip type="Error" showIcon="true" showCloseButton="false"
-                                                          visible="{= ${view>/status} === 'POSTING_FAILED' &amp;&amp; !!${view>/postingError}}"
-                                                          text="Posting to S/4HANA failed: {view>/postingError}"
-                                                          class="sapUiSmallMarginBottom"/>
-
-                                        <!-- ── BP Category (read-only) ──────────────────── -->
-                                        <HBox alignItems="End" class="sapUiSmallMarginBottom">
-                                            <VBox width="42%">
-                                                <Label text="BP Category" required="true"/>
-                                                <Input id="inDetailCategory" value="{view>/category}" editable="false" width="100%"/>
-                                            </VBox>
-                                        </HBox>
-
-                                        <!-- ── BP Roles (read-only token chips) ─────────── -->
-                                        <Label text="BP Roles" required="true" class="sapUiTinyMarginBottom"/>
-                                        <MultiInput id="inDetailRoles" width="100%" editable="false" showValueHelp="false"
-                                                        class="sapUiSmallMarginBottom">
-                                            <!-- tokens built dynamically in controller -->
-                                        </MultiInput>
-
-                                        <!-- ── Account Group · BP Number · Number Range ── -->
-                                        <HBox alignItems="End" class="sapUiSmallMarginBottom">
-                                            <VBox width="33%" class="sapUiTinyMarginEnd">
-                                                <Label text="BP Account Group" required="true"/>
-                                                <Input value="{view>/accountGroup}" editable="false" width="100%"/>
-                                            </VBox>
-                                            <VBox width="33%" class="sapUiTinyMarginEnd">
-                                                <Label text="BP Number"/>
-                                                <Input value="{view>/bpNumber}" editable="false" width="100%"/>
-                                            </VBox>
-                                            <VBox width="33%">
-                                                <Label text="Number Range"/>
-                                                <Input value="{view>/numberRange}" editable="false" width="100%"/>
-                                            </VBox>
-                                        </HBox>
-
-                                        <!-- ── Priority ──────────────────────────────────── -->
-                                        <HBox alignItems="End">
-                                            <VBox width="33%">
-                                                <Label text="Priority"/>
-                                                <Input value="{view>/priority}" editable="false" width="100%"/>
-                                            </VBox>
-                                        </HBox>
-                                    </VBox>
-                                </Panel>
-
-                                <Panel id="itemDetailsPanel" headerText="Item Details" expandable="true" expanded="true">
-                                    <!-- ── Role switcher (mirrors Create BP ACTIVE ROLE bar) ── -->
-                                    <Label text="ACTIVE ROLE" class="sapUiTinyMarginBottom mdmRoleBarLabel"
-                                           visible="{= ${view>/roleCount} > 1 }"/>
-                                    <SegmentedButton id="detailRoleBar" width="100%"
-                                                     visible="{= ${view>/roleCount} > 1 }"
-                                                     select=".onDetailRoleChange"
-                                                     class="sapUiSmallMarginBottom"/>
-
-                                    <!-- ── Field tabs (built dynamically per active role) ── -->
-                                    <IconTabBar id="detailRoleTabs" headerMode="Inline" expanded="true"
-                                                class="sapUiResponsiveContentPadding"
-                                                select=".onDetailTabChange"/>
-                                </Panel>
+                                <VBox>
+                                    <!-- Why S/4HANA rejected the posting (status POSTING_FAILED) -->
+                                    <MessageStrip type="Error" showIcon="true" showCloseButton="false"
+                                                  visible="{= ${view>/status} === 'POSTING_FAILED' &amp;&amp; !!${view>/postingError}}"
+                                                  text="Posting to S/4HANA failed: {view>/postingError}"
+                                                  class="sapUiSmallMarginBottom"/>
+                                    <VBox id="bpDisplayHost" class="mdmBpDisplayHost"/>
+                                </VBox>
                             </content>
                         </IconTabFilter>
 

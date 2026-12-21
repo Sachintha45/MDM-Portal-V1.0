@@ -733,3 +733,11 @@ html body .mdmGridFieldSection { width: calc(100% - 2rem) !important; box-sizing
 /* the + and pencil never wrap or get clipped in the header cell, in display and edit mode */
 html body .sapMListTbl th.mdmGridBtnCol { overflow: visible !important; padding-left: 0.25rem !important; padding-right: 0.5rem !important; }
 html body .sapMListTbl th.mdmGridBtnCol .sapMColumnHeader { overflow: visible !important; justify-content: flex-end !important; }
+
+/* My Requests > Request Details: the Create BP screen embedded read-only
+   (CreateBp view in display mode, MyRequestDetail.controller.js). The Page
+   fills its parent by default; here it takes the height of its content. */
+.mdmBpDisplay,
+.mdmBpDisplay > .sapMPage { height: auto !important; }
+.mdmBpDisplay > .sapMPage { position: static; }
+.mdmBpDisplay > .sapMPage > section { position: static; overflow: visible; }

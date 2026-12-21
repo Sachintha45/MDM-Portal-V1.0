@@ -121,6 +121,17 @@ sap.ui.define([
             // _loadLookups() is called in _onRouteMatched on every visit,
             // so newly created roles and account groups are always picked up.
 
+            // Display mode: this view is embedded read-only in My Requests >
+            // Request Details (MyRequestDetail.controller.js), filled by
+            // displayRequest(). It does not follow the Create BP routes.
+            this._bDisplay = !!(this.getView().getViewData() || {}).display;
+            if (this._bDisplay) {
+                this._oRt.setProperty("/display", true);
+                var fnLock = function () { this._lockForDisplay(this.byId("cbpTabs")); }.bind(this);
+                this.byId("cbpTabs").addEventDelegate({ onAfterRendering: fnLock });
+                return;
+            }
+
             this.getOwnerComponent().getRouter()
                 .getRoute("createBP").attachPatternMatched(this._onRouteMatched, this);
             // Change BP and Extend BP: the same screen, started from the BP search
@@ -130,6 +141,34 @@ sap.ui.define([
                 .getRoute("extendBP").attachPatternMatched(this._onRouteMatched, this);
             this.getOwnerComponent().getRouter()
                 .getRoute("createBPEdit").attachPatternMatched(this._onRouteMatchedEdit, this);
+        },
+
+        // ── Display mode (My Requests): the request in this same layout, nothing editable ──
+        displayRequest: function (sCrId) {
+            this._onRouteMatched("CREATE");
+            if (sCrId) {
+                this._loadExistingCR(sCrId);
+            }
+        },
+
+        // Display mode: every input under oRoot read-only, every button and file
+        // upload hidden. Runs after the tabs render, and again on controls built
+        // later (a grid's Standard Record view, a grid row popup).
+        _lockForDisplay: function (oRoot) {
+            if (!this._bDisplay || !oRoot) { return; }
+            [oRoot].concat(oRoot.findAggregatedObjects(true)).forEach(function (c) {
+                if (c.isA("sap.m.Button") || c.isA("sap.ui.unified.FileUploader")) {
+                    if (c.getVisible()) { c.setVisible(false); }
+                } else if (typeof c.getEditable === "function" && typeof c.setEditable === "function"
+                        && !c.isA("sap.ui.layout.form.SimpleForm") && !c.isA("sap.ui.layout.form.Form")
+                        && c.getEditable()) {
+                    c.setEditable(false);
+                }
+                // no "Type or search…" hints on an empty read-only field
+                if (typeof c.getPlaceholder === "function" && c.getPlaceholder() && !c.isBound("placeholder")) {
+                    c.setPlaceholder("");
+                }
+            });
         },
 
         // ── Edit mode: called when navigating from My Requests → Edit Draft ──
@@ -165,7 +204,8 @@ sap.ui.define([
                 oRt.setProperty("/busy", false);
 
                 // Only these can still be changed (the server checks it again)
-                if (["DRAFT", "POSTING_FAILED", "SENT_BACK", "IN_APPROVAL"].indexOf(oData.status) < 0) {
+                var bDisplay = this._bDisplay;
+                if (!bDisplay && ["DRAFT", "POSTING_FAILED", "SENT_BACK", "IN_APPROVAL"].indexOf(oData.status) < 0) {
                     this._onRouteMatched();
                     MessageBox.warning("Request " + sCrId + " can no longer be edited.");
                     this.getOwnerComponent().getRouter().navTo("myRequestDetail", { crId: encodeURIComponent(sCrId) }, true);
@@ -176,9 +216,14 @@ sap.ui.define([
                 //       by an approver, or rejected by S/4HANA on posting ──
                 var bInApproval = oData.status === "IN_APPROVAL";
                 var bResubmit   = oData.status === "POSTING_FAILED" || oData.status === "SENT_BACK";
+                if (bDisplay) { bInApproval = false; bResubmit = false; }
                 oRt.setProperty("/inApproval", bInApproval);
                 oRt.setProperty("/resubmit",   bResubmit);
-                if (bInApproval) {
+                if (bDisplay) {
+                    oRt.setProperty("/subtitle", sCrId);
+                    // a posted request shows the BP number it got in S/4HANA
+                    if (oData.posted_object_no) { oRt.setProperty("/bpNumber", oData.posted_object_no); }
+                } else if (bInApproval) {
                     oRt.setProperty("/status",       "In Approval");
                     oRt.setProperty("/subtitle",     "Changing submitted request — " + sCrId);
                     oRt.setProperty("/editNoteType", "Information");
@@ -371,10 +416,12 @@ sap.ui.define([
                 var sRefBp = oData.reference_object_no || "";
                 if (bExistingBp && sRefBp) {
                     oRt.setProperty("/extendBp",     sRefBp);
-                    oRt.setProperty("/extendBpData", { bp_number: sRefBp });
+                    // (display mode: no BP data, so nothing is read from S/4HANA)
+                    if (!bDisplay) { oRt.setProperty("/extendBpData", { bp_number: sRefBp }); }
                     oRt.setProperty("/bpNumber",     sRefBp);
                     oRt.setProperty("/bpNumberEditable", false);
-                    this._fetchExistingBpData(sRefBp);
+                    // display mode shows only what the request holds
+                    if (!bDisplay) { this._fetchExistingBpData(sRefBp); }
                 }
 
                 // ── 7. Trigger role resolution and form build ─────────
@@ -382,7 +429,7 @@ sap.ui.define([
                     this._onRoleKeysChanged(aRoleKeys);
                 }
 
-                MessageToast.show(bInApproval
+                if (!bDisplay) MessageToast.show(bInApproval
                     ? sCrId + " loaded — make your changes and save."
                     : bResubmit
                     ? sCrId + " loaded \u2014 correct the data and resubmit for approval."
@@ -402,6 +449,8 @@ sap.ui.define([
                 // the menu entry: "CREATE" (Create BP), "CHANGE" (Change BP: the BP's
                 // own roles only) or "EXTEND" (Extend BP: roles / combinations can be added)
                 flow             : "CREATE",
+                // read-only view of a saved request (My Requests), see displayRequest
+                display          : !!this._bDisplay,
                 status           : "New",
                 subtitle         : "Select a BP role to generate the input form",
                 started          : false,
@@ -459,6 +508,13 @@ sap.ui.define([
             this._aAllAssignments = [];
             this._mRolePrereqFields = {};
             this._mRoleInstances = {};
+            this._mS4Instances = {};     // role_id -> combinations the BP has in S/4
+            this._fnExtStatus = null;
+            if (this._oExtendCopyDialog) {
+                var oOldDlg = this._oExtendCopyDialog;
+                this._oExtendCopyDialog = null;
+                oOldDlg.destroy();
+            }
             this._aMainTabItems = [];
             this._oBpPrefill = null;     // existing BP's S/4 field values
             this._mFieldEntitySet = {};  // reset per-field entity set cache
@@ -850,7 +906,16 @@ sap.ui.define([
                     // No roles picked yet → show the BP with the roles it
                     // already has in S/4 (those configured in the portal),
                     // so all of its data is on screen straight away.
+                    // Extend BP asks first which of them to copy.
                     var aRoleKeys = this._oRt.getProperty("/roleKeys") || [];
+                    var bExtendFlow = this._oRt.getProperty("/flow") === "EXTEND";
+                    if (bExtendFlow && !this._oRt.getProperty("/crId") && !aRoleKeys.length) {
+                        return this._openExtendCopyDialog(oResult);
+                    }
+                    if (bExtendFlow) {
+                        // reloaded request: needed to tell a new combination from an existing one
+                        aRoleKeys.forEach(function (k) { this._fetchRoleInstances(k).catch(function () {}); }.bind(this));
+                    }
                     if (!aRoleKeys.length) {
                         var oRolesModel = this.getView().getModel("roles");
                         var aItems = oRolesModel.getProperty("/items") || [];
@@ -885,6 +950,184 @@ sap.ui.define([
                 .finally(function () {
                     this._oRt.setProperty("/busy", false);
                 }.bind(this));
+        },
+
+        // ── Extend BP: choose what to copy ──────────────────────────
+        // The combinations (company code / sales area / purchasing org) the BP has
+        // in S/4 for a role. Kept in _mS4Instances until another BP is chosen.
+        _fetchRoleInstances: function (sRoleId) {
+            var mCache = this._mS4Instances = this._mS4Instances || {};
+            if (mCache[sRoleId]) { return Promise.resolve(mCache[sRoleId]); }
+            var oBinding = this.getOwnerComponent().getModel().bindContext("/GetBPRoleInstances(...)")
+                .setParameter("bp_number", this._oRt.getProperty("/extendBpData/bp_number"))
+                .setParameter("role_id",   sRoleId);
+            // The result is read from the bound context — execute() itself
+            // resolves without it (see _runBpSearch).
+            return oBinding.execute().then(function () {
+                var oResult = oBinding.getBoundContext().getObject() || {};
+                return (mCache[sRoleId] = Array.isArray(oResult.value) ? oResult.value : []);
+            });
+        },
+
+        // Popup after the BP search: one line per role the BP has and per combination
+        // of its prerequisite fields. Copy fills the form with the chosen line.
+        _openExtendCopyDialog: function (oBp) {
+            var aItems = this.getView().getModel("roles").getProperty("/items") || [];
+            var aRoles = (oBp.existing_roles || []).filter(function (k) {
+                return aItems.some(function (i) { return i.key === k; });
+            });
+            if (!aRoles.length) {
+                MessageBox.information("BP " + oBp.bp_number + " has none of the BP roles set up in the portal (" +
+                    ((oBp.existing_roles || []).join(", ") || "no roles in S/4HANA") +
+                    "), so there is nothing to copy. Pick the role to add under BP Roles.");
+                return Promise.resolve();
+            }
+            var mCache = this._mS4Instances;
+            return Promise.all([this._fetchPrereqFields(aRoles)].concat(aRoles.map(function (k) {
+                return this._fetchRoleInstances(k).catch(function () { return null; });   // null: not readable
+            }.bind(this)))).then(function (aRes) {
+                // another BP or screen was opened in the meantime
+                if (mCache !== this._mS4Instances) { return; }
+                var aRows = [];
+                aRoles.forEach(function (sRole, i) {
+                    var aFields = this._mRolePrereqFields[sRole] || [];
+                    var aInst   = aRes[i + 1];
+                    var sRoleText = sRole + " — " + ((this._mRoleMeta[sRole] || {}).description || sRole);
+                    if (!aInst || !aInst.length) {
+                        aRows.push({ role: sRole, roleText: sRoleText, instance: null, prereqs:
+                            aInst === null ? "Could not be read from S/4HANA"
+                            : aFields.length ? "None on this BP yet (" + aFields.map(function (f) { return f.description; }).join(", ") + ")"
+                            : "No prerequisite fields" });
+                        return;
+                    }
+                    aInst.forEach(function (oInst) {
+                        var mVals = this._parseJson(oInst.field_values);
+                        aRows.push({ role: sRole, roleText: sRoleText, instance: oInst.instance_no,
+                            prereqs: aFields.map(function (f) {
+                                return f.description + ": " + (mVals[f.field_id] || "—");
+                            }).join("  ·  ") || oInst.key_label });
+                    }.bind(this));
+                }.bind(this));
+                this._showExtendCopyDialog(oBp, aRows);
+            }.bind(this));
+        },
+
+        _showExtendCopyDialog: function (oBp, aRows) {
+            var bCopied = false;
+            var oTable = new Table({
+                mode: "SingleSelectLeft",
+                includeItemInSelection: true,
+                sticky: ["ColumnHeaders"],
+                columns: [
+                    new Column({ header: new Label({ text: "BP Role" }), width: "45%" }),
+                    new Column({ header: new Label({ text: "Prerequisite Fields" }) })
+                ],
+                items: { path: "/rows", template: new ColumnListItem({ cells: [
+                    new Text({ text: "{roleText}" }),
+                    new Text({ text: "{prereqs}" })
+                ] }) },
+                selectionChange: function () { oDialog.getBeginButton().setEnabled(true); }
+            }).addStyleClass("sapMDMFormalTable mdmCompactRows");
+            var oModel = new JSONModel({ rows: aRows });
+            oModel.setSizeLimit(Math.max(100, aRows.length));   // all combinations of the BP
+            var oDialog = this._oExtendCopyDialog = new sap.m.Dialog({
+                title       : "Extend BP " + oBp.bp_number + (oBp.name ? " — " + oBp.name : ""),
+                contentWidth: "46rem",
+                content     : [
+                    new Text({ text: "These are the BP's current roles and their prerequisite fields. " +
+                        "Choose the one to copy. You can then extend it to another role, or to other prerequisite values within the role." })
+                        .addStyleClass("sapUiSmallMargin"),
+                    oTable
+                ],
+                beginButton: new Button({
+                    text: "Copy", type: "Emphasized", icon: "sap-icon://copy", enabled: false,
+                    press: function () {
+                        var oRow = oTable.getSelectedItem().getBindingContext().getObject();
+                        bCopied = true;
+                        oDialog.close();
+                        this._copyExtendOption(oRow.role, oRow.instance);
+                    }.bind(this)
+                }),
+                endButton: new Button({ text: "Cancel", press: function () { oDialog.close(); } }),
+                afterClose: function () {
+                    if (this._oExtendCopyDialog !== oDialog) { return; }
+                    this._oExtendCopyDialog = null;
+                    oDialog.destroy();
+                    // nothing chosen: back to the BP search
+                    if (!bCopied) { this._onRouteMatched("EXTEND"); }
+                }.bind(this)
+            });
+            oDialog.setModel(oModel);
+            oDialog.addStyleClass("sapUiSizeCompact mdmVhDialog");
+            this.getView().addDependent(oDialog);
+            oDialog.open();
+        },
+
+        // Copy: the form opens with the chosen role, filled with the chosen combination
+        // and (see _prefillExtendValues) the BP's general data.
+        _copyExtendOption: function (sRoleId, iInstNo) {
+            this._fillFromInstance(sRoleId, iInstNo);
+            var oRolesModel = this.getView().getModel("roles");
+            var aItems = oRolesModel.getProperty("/items") || [];
+            aItems.forEach(function (i) { i.selected = i.key === sRoleId; });
+            oRolesModel.setProperty("/items", aItems);
+            this._onRoleKeysChanged([sRoleId]);
+        },
+
+        // Values of one S/4 combination into the role's form. Mode "extend": the
+        // prerequisite fields are filled but stay editable, to enter a new combination.
+        _fillFromInstance: function (sRoleId, iInstNo) {
+            var oInst = ((this._mS4Instances || {})[sRoleId] || []).find(function (i) { return i.instance_no === iInstNo; });
+            if (!oInst) { return; }
+            this._oRt.setProperty("/roleInstance/" + sRoleId, iInstNo);
+            this._oRt.setProperty("/roleInstanceMode/" + sRoleId, "extend");
+            var oFormModel = this.getView().getModel("form");
+            var mAll = Object.assign({}, oFormModel.getProperty("/values") || {});
+            mAll[sRoleId] = Object.assign({}, mAll[sRoleId] || {}, this._parseJson(oInst.field_values));
+            oFormModel.setProperty("/values", mAll);
+        },
+
+        // Extend BP: every other role on screen that the BP already has (a prerequisite
+        // role, or one added by hand) opens with its first combination
+        _fillExistingRoles: function (aRoles) {
+            var oRt = this._oRt;
+            if (oRt.getProperty("/flow") !== "EXTEND" || oRt.getProperty("/crId")) { return; }
+            var aExisting = oRt.getProperty("/extendBpData/existing_roles") || [];
+            aRoles.forEach(function (k) {
+                var aInst = (this._mS4Instances || {})[k] || [];
+                if (aExisting.indexOf(k) >= 0 && aInst.length && oRt.getProperty("/roleInstance/" + k) === undefined) {
+                    this._fillFromInstance(k, aInst[0].instance_no);
+                }
+            }.bind(this));
+        },
+
+        _parseJson: function (s) {
+            try { return JSON.parse(s || "{}") || {}; } catch (e) { return {}; }
+        },
+
+        // true when the role's form holds a combination the BP does not have in S/4
+        _isNewCombination: function (sRoleId) {
+            var vInst = this._oRt.getProperty("/roleInstance/" + sRoleId);
+            var bNew  = vInst === "new" || this._oRt.getProperty("/roleInstanceMode/" + sRoleId) === "copy";
+            var aInst = (this._mS4Instances || {})[sRoleId] || [];
+            if (!aInst.length) { return bNew; }
+            var mVals  = (this.getView().getModel("form").getProperty("/values") || {})[sRoleId] || {};
+            var fnNorm = function (v) { return String(v === undefined || v === null ? "" : v).trim().toUpperCase(); };
+            // per kind of combination (company code, sales area, …): its key fields
+            var mKinds = {};
+            aInst.forEach(function (i) {
+                var mKey = this._parseJson(i.key_values);
+                var sKind = Object.keys(mKey).sort().join("|");
+                (mKinds[sKind] = mKinds[sKind] || []).push(mKey);
+            }.bind(this));
+            return Object.keys(mKinds).some(function (sKind) {
+                var aKeys = sKind.split("|").filter(Boolean);
+                if (!aKeys.length) { return false; }
+                if (aKeys.some(function (k) { return !fnNorm(mVals[k]); })) { return bNew; }   // not filled in yet
+                return !mKinds[sKind].some(function (mKey) {
+                    return aKeys.every(function (k) { return fnNorm(mKey[k]) === fnNorm(mVals[k]); });
+                });
+            });
         },
 
         // Pre-fill form values from the existing BP's S/4 data
@@ -939,9 +1182,9 @@ sap.ui.define([
             var bNewRole  = this._aAllAssignments.some(function (a) {
                 return aExisting.indexOf(a.role) < 0;
             });
-            var mInst     = oRt.getProperty("/roleInstance") || {};
-            var bNewCombo = Object.keys(mInst).some(function (k) { return mInst[k] === "new"; });
-            return bNewRole || bNewCombo;
+            return bNewRole || this._aAllAssignments.some(function (a, i, aAll) {
+                return (i === 0 || aAll[i - 1].role !== a.role) && this._isNewCombination(a.role);
+            }.bind(this));
         },
 
         // The rule of the menu entry, checked before saving. Change BP must not
@@ -961,7 +1204,7 @@ sap.ui.define([
             }
             if (sFlow === "EXTEND" && bSubmit && !this._addsToBp()) {
                 return "Nothing is added to the BP yet. Add a role, or a new company code / sales area / " +
-                    "purchasing organization under Prerequisites (New combination). To change the BP's data only, use Change BP.";
+                    "purchasing organization under Prerequisites. To change the BP's data only, use Change BP.";
             }
             return "";
         },
@@ -1524,6 +1767,7 @@ sap.ui.define([
                 this._renderRoleBar(aResolvedRoles, aPickedRoles);
                 // Existing BP: fill the (newly) resolved roles' fields
                 // with its S/4 data before they are rendered.
+                this._fillExistingRoles(aResolvedRoles);
                 this._prefillExtendValues();
                 this._renderTabsForActiveRole();
             }.bind(this)).catch(function (oErr) {
@@ -1770,13 +2014,15 @@ sap.ui.define([
                 var oPrereqForm = this._buildPrereqForm(sActive, aPrereqFields, bExtend);
 
                 var oPrereqBanner = new sap.m.MessageStrip({
-                    text     : "Fill in the prerequisite fields below — the data tabs unlock once all are completed.",
+                    text     : this._oRt.getProperty("/roleInstanceMode/" + sActive) === "extend"
+                        ? "The prerequisite fields are filled from the copied combination. Change them to extend the role to a new one."
+                        : "Fill in the prerequisite fields below — the data tabs unlock once all are completed.",
                     type     : "Information",
                     showIcon : true
                 });
                 oPrereqBanner.addStyleClass("sapUiSmallMarginBottom");
 
-                var oPrereqVBox = new VBox({ items: [oPrereqBanner] });
+                var oPrereqVBox = new VBox({ items: this._bDisplay ? [] : [oPrereqBanner] });
 
                 if (bExtend) {
                     // In EXTEND mode, show the existing-instances strip above the form.
@@ -1882,6 +2128,7 @@ sap.ui.define([
             // Gate main tabs on first render — unlock immediately if all prereqs
             // are already filled (e.g. user switched roles and came back).
             this._checkAndGateTabs();
+            this._lockForDisplay(oTabs);
         },
 
         // ── Screen layout of a section (BP Roles > Field Assignment) ──
@@ -2090,19 +2337,12 @@ sap.ui.define([
         // In EXTEND mode: fetch existing instances for the active role, then
         // populate the ext-strip panel above the prereq form.
         _loadAndRenderExtStrip: function (sRoleId, oStripPanel, aPrereqFields, oPrereqForm) {
-            var oModel  = this.getOwnerComponent().getModel();
             var oBpData = this._oRt.getProperty("/extendBpData");
             if (!oBpData || !oBpData.bp_number) return;
 
-            var oBinding = oModel.bindContext("/GetBPRoleInstances(...)")
-                .setParameter("bp_number", oBpData.bp_number)
-                .setParameter("role_id",   sRoleId);
-            // The result is read from the bound context — execute() itself
-            // resolves without it (see _runBpSearch).
-            oBinding.execute()
-                .then(function () {
-                    var oResult = oBinding.getBoundContext().getObject() || {};
-                    var aInst = Array.isArray(oResult.value) ? oResult.value : [];
+            this._fetchRoleInstances(sRoleId)
+                .then(function (aInst) {
+                    if (oStripPanel.isDestroyed()) { return; }   // role switched meanwhile
                     this._mRoleInstances = this._mRoleInstances || {};
                     this._mRoleInstances[sRoleId] = aInst;
 
@@ -2125,7 +2365,15 @@ sap.ui.define([
                     // "Show extensions"). Not for a reloaded draft, whose own
                     // values must stay.
                     var vSel = this._oRt.getProperty("/roleInstance/" + sRoleId);
-                    if (vSel === undefined && !this._oRt.getProperty("/crId")) {
+                    if (vSel === undefined && !this._oRt.getProperty("/crId") && this._oRt.getProperty("/flow") === "EXTEND") {
+                        if ((oBpData.existing_roles || []).indexOf(sRoleId) >= 0) {
+                            this._fillFromInstance(sRoleId, aInst[0].instance_no);
+                            this._checkAndGateTabs();
+                        } else {
+                            // a role the BP does not have yet: the user fills the prerequisites
+                            this._oRt.setProperty("/roleInstance/" + sRoleId, "new");
+                        }
+                    } else if (vSel === undefined && !this._oRt.getProperty("/crId")) {
                         this._bQuietPick = true;
                         this._pickRoleInstance(sRoleId, aInst[0].instance_no, "edit", aInst, aPrereqFields, oPrereqForm, oStripPanel);
                         this._bQuietPick = false;
@@ -2153,6 +2401,8 @@ sap.ui.define([
             var sStatus;
             if (iSel === "new") {
                 sStatus = "Creating a new combination. " + iCount + " existing combination(s) on this BP.";
+            } else if (typeof iSel === "number" && sInstMode === "extend") {
+                sStatus = this._extendStatus(sRoleId, aInstances, iSel);
             } else if (typeof iSel === "number" && sInstMode === "edit") {
                 var oInst = aInstances.find(function (i) { return i.instance_no === iSel; });
                 sStatus = "Editing existing combination: " + ((oInst && oInst.key_label) || "—");
@@ -2166,15 +2416,21 @@ sap.ui.define([
                 sStatus += iCount > 1 ? " Choose another one under Show extensions." : "";
             }
 
+            var oStatus = new Text({ text: sStatus });
+            // follows the prerequisite fields while they are changed (_checkAndGateTabs)
+            this._fnExtStatus = sInstMode === "extend" && typeof iSel === "number" ? function () {
+                if (!oStatus.isDestroyed()) { oStatus.setText(this._extendStatus(sRoleId, aInstances, iSel)); }
+            }.bind(this) : null;
+
             oStripPanel.destroyContent();
             oStripPanel.addContent(new HBox({
                 alignItems: "Center",
                 items: [
-                    new core.Icon({ src: "sap-icon://detail-view", size: "1rem",
+                    new CoreIcon({ src: "sap-icon://detail-view", size: "1rem",
                         color: "var(--sapInformativeColor)" }).addStyleClass("sapUiSmallMarginEnd"),
                     new VBox({ items: [
                         new sap.m.Title({ text: sRoleId + " — " + sRoleDesc, level: "H6" }),
-                        new Text({ text: sStatus })
+                        oStatus
                     ]}),
                     new sap.m.ToolbarSpacer(),
                     new Button({
@@ -2200,6 +2456,15 @@ sap.ui.define([
             }).addStyleClass("sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom"));
 
             oStripPanel.setVisible(true);
+        },
+
+        _extendStatus: function (sRoleId, aInstances, iInstNo) {
+            var oInst  = aInstances.find(function (i) { return i.instance_no === iInstNo; });
+            var sLabel = (oInst && oInst.key_label) || "—";
+            return this._isNewCombination(sRoleId)
+                ? "New combination for this role, with the data copied from " + sLabel + "."
+                : "Copied from " + sLabel + ", which this BP already has. Change the prerequisite fields below to extend the role " +
+                  "to a new combination, or add another role under BP Roles.";
         },
 
         // Open the "Existing extensions" dialog for a role — lists all saved
@@ -2356,6 +2621,10 @@ sap.ui.define([
             this._aMainTabItems.forEach(function (oTab) {
                 oTab.setEnabled(bComplete);
             });
+            if (this._fnExtStatus) { this._fnExtStatus(); }
+            // Copied combination (Extend BP): the prerequisites are filled from the start
+            // and are changed one after the other, so stay on their tab
+            if (this._oRt.getProperty("/roleInstanceMode/" + this._oRt.getProperty("/activeRole")) === "extend") { return; }
             // If prereqs just became complete, auto-navigate to the first main tab.
             if (bComplete && this._aMainTabItems.length) {
                 var oTabs = this.byId("cbpTabs");
@@ -2367,6 +2636,7 @@ sap.ui.define([
         },
 
         _arePrereqsComplete: function () {
+            if (this._bDisplay) { return true; }    // display mode: every tab can be opened
             var sActive  = this._oRt.getProperty("/activeRole");
             var aPrereqs = this._mRolePrereqFields[sActive] || [];
             if (!aPrereqs.length) { return true; }   // no prereqs → always unlocked
@@ -3047,6 +3317,7 @@ sap.ui.define([
         },
 
         _ensureBlankGridRows: function (f) {
+            if (this._bDisplay) { return; }   // display mode: only the saved rows
             var oFormModel = this.getView().getModel("form");
             var sRolePath = "/values/" + f.role;
             if (!oFormModel.getProperty(sRolePath)) { oFormModel.setProperty(sRolePath, {}); }
@@ -3169,6 +3440,7 @@ sap.ui.define([
                 }));
             }
             oContainer.addItem(oForm);
+            this._lockForDisplay(oContainer);
         },
 
         // Clears the default flag on every row except iKeepIdx — enforces
@@ -3218,8 +3490,10 @@ sap.ui.define([
                     path: sBindPath,
                     templateShareable: false,
                     template: new ColumnListItem({
-                        // a row opens in the popup editor only in edit mode (pencil)
-                        type: { path: sEditPath, formatter: function (b) { return b === true ? "Navigation" : "Inactive"; } },
+                        // a row opens in the popup editor only in edit mode (pencil); in
+                        // display mode a filled row opens it read-only, to see every column
+                        type: this._bDisplay ? "Navigation"
+                            : { path: sEditPath, formatter: function (b) { return b === true ? "Navigation" : "Inactive"; } },
                         press: function (oEv) {
                             var oRowCtx = oEv.getSource().getBindingContext("form");
                             var iIdx = parseInt(oRowCtx.getPath().split("/").pop(), 10);
@@ -3332,8 +3606,14 @@ sap.ui.define([
             this._oGridRowDialogs[f.field_id] = oDialog;
 
             oDialog._iEditingIndex = bEdit ? iRowIndex : null;
-            oDialog.setTitle(f.description + (bEdit ? " \u2014 Edit Row" : " \u2014 Add Row"));
+            oDialog.setTitle(f.description + (this._bDisplay ? "" : bEdit ? " \u2014 Edit Row" : " \u2014 Add Row"));
             oDialog.getBeginButton().setText(bEdit ? "Save" : "Add");
+            if (this._bDisplay) {
+                // display mode: the row's columns read-only, only Close
+                this._lockForDisplay(oSimpleForm);
+                oDialog.getBeginButton().setVisible(false);
+                oDialog.getEndButton().setText("Close");
+            }
 
             var oExistingRow = bEdit ? ((oFormModel.getProperty(sModelPath) || [])[iRowIndex] || {}) : {};
             aCols.forEach(function (gc, i) {
