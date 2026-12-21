@@ -108,6 +108,17 @@ html body .sapMDMFormalTable.sapMList .sapMGrowingListTriggerText {
 html body .sapMDMFormalTable.sapMList .sapMGrowingListTriggerText .sapMSLITitle,
 html body .sapMDMFormalTable.sapMList .sapMGrowingListTriggerText .sapMSLIDescription,
 html body .sapMDMFormalTable.sapMList .sapMGrowingListTriggerText span { font-size: 0.8125rem !important; line-height: 1.25rem !important; }
+/* its list item grows with the text: with a fixed height the text and the border spilled over the last record */
+html body .sapMDMFormalTable.sapMList .sapMGrowingList,
+html body .sapMDMFormalTable.sapMList .sapMGrowingList > .sapMLIB,
+html body .sapMDMFormalTable.sapMList .sapMGrowingList .sapMLIBContent { height: auto !important; max-height: none !important; }
+html body .sapMDMFormalTable.sapMList .sapMGrowingListTriggerText .sapMSLITitle,
+html body .sapMDMFormalTable.sapMList .sapMGrowingListTrigger .sapMGrowingListDescription {
+    height: auto !important; margin: 0 !important; padding: 0 !important; line-height: 1.25rem !important; text-align: center;
+}
+html body .sapMDMFormalTable.sapMList .sapMGrowingListTrigger .sapMGrowingListTriggerText { min-height: 0 !important; padding: 0.25rem 0 0 !important; }
+html body .sapMDMFormalTable.sapMList .sapMGrowingListTrigger .sapMSLITitle { flex: none !important; min-height: 0 !important; }
+html body .sapMDMFormalTable.sapMList .sapMGrowingListTrigger .sapMGrowingListDescription { padding-bottom: 0.25rem !important; font-size: 0.8125rem !important; }
 
 /* ---------- Dialog buttons: same size as the buttons in the page footers ---------- */
 html body .sapMDialog footer .sapMBtn,
@@ -308,6 +319,14 @@ html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMCb { posit
 html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMCb .sapMCbBg { position: absolute !important; top: 0.0625rem !important; transform: none !important; margin-top: 0 !important; margin-bottom: 0 !important; width: 1rem !important; height: 1rem !important; }
 html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td.sapMListTblNavCol,
 html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td.sapMListTblNavCol .sapUiIcon { height: 1.125rem !important; max-height: 1.125rem !important; line-height: 1.125rem !important; }
+/* a row with a title and a line below it (roles to copy, Extend BP) */
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .mdmRowTwoLines { padding: 0.25rem 0 !important; }
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMText.mdmRowTitle { font-weight: 700 !important; }
+/* a button with text in a row (Copy / Edit in the existing extensions of a role) shows its whole text */
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMBtn.mdmRowTextBtn,
+html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMBtn.mdmRowTextBtn .sapMBtnInner.sapMBtnInner {
+    width: auto !important; min-width: 4rem !important; max-width: none !important;
+}
 /* input fields in a row */
 html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMInputBase,
 html body .sapMDMFormalTable.sapMList.sapMList.sapMList tbody td .sapMSlt {
@@ -700,6 +719,18 @@ html body .sapMListModeMultiSelect .sapMGHLI.mdmClickableHeader.mdmSectionChecke
     font-size: 0.6875rem; line-height: 0.75rem; text-align: center; font-weight: 700;
 }
 html body .sapMListModeMultiSelect .sapMGHLI.mdmClickableHeader { cursor: pointer; }
+/* the mark of an inactive section */
+html body .sapMGHLI .mdmSectionOffTag {
+    display: inline-block; flex: none; margin-left: 0.5rem; padding: 0 0.375rem; border-radius: 0.25rem; vertical-align: middle;
+    background: #556b82; color: #fff; font-size: 0.6875rem; line-height: 1rem; font-weight: 700;
+}
+html body .sapMDMFormalTable.sapMList tbody > tr.sapMGHLI.mdmSectionOff .sapMGHLITitle { opacity: 0.6; }
+
+/* ── Check boxes: focus frame ──
+   The theme draws it inside the large touch area of the check box. Ours are smaller, so it showed as a
+   small blue box under the check box after a click. Now: around the box, for keyboard users only. */
+html body .sapMCb.sapMCb::before { content: none !important; }
+html body .sapMCb.sapMCb:focus-visible > .sapMCbBg { outline: 2px solid #0032a5 !important; outline-offset: 1px; }
 
 /* ── Search help / value help dialogs (class mdmVhDialog): everything left aligned,
    column headers, cells (text and icons) and the search field above the list ── */

@@ -105,6 +105,11 @@
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Field Assignment" level="H4"/>
                                 <ToolbarSpacer/>
+                                <!-- one button for both: works on the ticked sections -->
+                                <Button id="btnSectionActive" text="{view>/sectionBtnText}"
+                                        icon="{= ${view>/sectionBtnText} === 'Activate' ? 'sap-icon://show' : 'sap-icon://hide' }"
+                                        tooltip="Tick one or more sections, then activate or deactivate them for this role. Inactive sections are not shown on the BP screens."
+                                        press=".onToggleSectionsActive" visible="{view>/editMode}" enabled="{view>/sectionTicked}"/>
                                 <Button id="btnRemoveSelected" text="Remove Selected" icon="sap-icon://delete" type="Reject"
                                         press=".onRemoveSelectedFields" visible="false"/>
                                 <Button text="Assign Fields" icon="sap-icon://add" type="Emphasized"
@@ -144,7 +149,7 @@
                                     <Column visible="{view>/editMode}" width="5rem" hAlign="End"/>
                                 </columns>
                                 <items>
-                                    <ColumnListItem class="{= ${assigned>_parentPlaceholder} ? 'mdmHiddenRow' : '' }">
+                                    <ColumnListItem visible="{= !${assigned>_parentPlaceholder} }">
                                         <cells>
                                             <Link text="{= ${assigned>_parentPlaceholder} ? '' : (${assigned>technical_name} || ${assigned>field_id}) }" wrapping="false" class="mdmBoldText"
                                                   press=".onRoleFieldLinkPress" enabled="{= !${assigned>_parentPlaceholder} }"/>

@@ -462,7 +462,7 @@ sap.ui.define([
                 extendBpData     : null,
                 // role_id -> "new" | <instance_no> | undefined
                 roleInstance     : {},
-                // role_id -> "edit" | "copy"
+                // role_id -> "edit" (key fields locked) | "extend" (copied, key fields editable)
                 roleInstanceMode : {},
                 roleKeys         : [],
                 roleTokens       : [],
@@ -1016,15 +1016,13 @@ sap.ui.define([
                         aRows.push({ role: sRole, roleText: sRoleText, instance: null, prereqs:
                             aInst === null ? "Could not be read from S/4HANA"
                             : aFields.length ? "None on this BP yet (" + aFields.map(function (f) { return f.description; }).join(", ") + ")"
-                            : "No prerequisite fields" });
+                            : "" });
                         return;
                     }
                     aInst.forEach(function (oInst) {
                         var mVals = this._parseJson(oInst.field_values);
                         aRows.push({ role: sRole, roleText: sRoleText, instance: oInst.instance_no,
-                            prereqs: aFields.map(function (f) {
-                                return f.description + ": " + (mVals[f.field_id] || "—");
-                            }).join("  ·  ") || oInst.key_label });
+                            prereqs: this._prereqText(aFields, mVals) || oInst.key_label });
                     }.bind(this));
                 }.bind(this));
                 this._showExtendCopyDialog(oBp, aRows);
@@ -1038,12 +1036,14 @@ sap.ui.define([
                 includeItemInSelection: true,
                 sticky: ["ColumnHeaders"],
                 columns: [
-                    new Column({ header: new Label({ text: "BP Role" }), width: "45%" }),
-                    new Column({ header: new Label({ text: "Prerequisite Fields" }) })
+                    new Column({ header: new Label({ text: "Current Roles and Prerequisite Fields" }) })
                 ],
                 items: { path: "/rows", template: new ColumnListItem({ cells: [
-                    new Text({ text: "{roleText}" }),
-                    new Text({ text: "{prereqs}" })
+                    // the prerequisite values right under their role
+                    new VBox({ renderType: "Bare", items: [
+                        new Text({ text: "{roleText}" }).addStyleClass("mdmRowTitle"),
+                        new Text({ text: "{prereqs}", visible: "{= !!${prereqs} }" })
+                    ] }).addStyleClass("mdmRowTwoLines")
                 ] }) },
                 selectionChange: function () { oDialog.getBeginButton().setEnabled(true); }
             }).addStyleClass("sapMDMFormalTable mdmCompactRows");
@@ -1120,6 +1120,11 @@ sap.ui.define([
             }.bind(this));
         },
 
+        // "Sales Organization: 1000 · Division: 00"
+        _prereqText: function (aFields, mVals) {
+            return aFields.map(function (f) { return f.description + ": " + (mVals[f.field_id] || "—"); }).join(" · ");
+        },
+
         _parseJson: function (s) {
             try { return JSON.parse(s || "{}") || {}; } catch (e) { return {}; }
         },
@@ -1127,7 +1132,7 @@ sap.ui.define([
         // true when the role's form holds a combination the BP does not have in S/4
         _isNewCombination: function (sRoleId) {
             var vInst = this._oRt.getProperty("/roleInstance/" + sRoleId);
-            var bNew  = vInst === "new" || this._oRt.getProperty("/roleInstanceMode/" + sRoleId) === "copy";
+            var bNew  = vInst === "new";
             var aInst = (this._mS4Instances || {})[sRoleId] || [];
             if (!aInst.length) { return bNew; }
             var mVals  = (this.getView().getModel("form").getProperty("/values") || {})[sRoleId] || {};
@@ -1658,6 +1663,10 @@ sap.ui.define([
                 // Order of the sections set on the role (BP Roles > Field Assignment)
                 oModel.bindList("/BPRoleSections", null, [new Sorter("sequence")], [oFilter], {
                     $select: "role_role_id,section_id,sequence"
+                }).requestContexts(0, Infinity).catch(function () { return []; }),
+                // Sections deactivated for the role there: not shown
+                oModel.bindList("/BPRoleInactiveSections", null, null, [oFilter], {
+                    $select: "role_role_id,section_id"
                 }).requestContexts(0, Infinity).catch(function () { return []; })
             ]).then(function (aResults) {
                 this._mRoleSectionOrder = {};
@@ -1665,6 +1674,10 @@ sap.ui.define([
                     var sR = o.getProperty("role_role_id");
                     (this._mRoleSectionOrder[sR] = this._mRoleSectionOrder[sR] || []).push(o.getProperty("section_id"));
                 }.bind(this));
+                var mInactive = {};
+                (aResults[7] || []).forEach(function (o) {
+                    mInactive[o.getProperty("role_role_id") + "|" + o.getProperty("section_id")] = true;
+                });
                 this._mCatStatus = {};
                 (aResults[4] || []).forEach(function (o) {
                     var sCat = o.getProperty("category_category_id");
@@ -1734,6 +1747,7 @@ sap.ui.define([
                         // roleStatus = BP Role setting; status = effective value after
                         // BP Category / Account Group are applied (_applyConfigStatus)
                         roleStatus : c.getProperty("field_status"),
+                        sectionOff : !!mInactive[sRoleKey + "|" + (sSub || sMain)],
                         status     : c.getProperty("field_status"),
                         readOnly   : c.getProperty("read_only") === true,
                         defaultVal : c.getProperty("default_value") || "",
@@ -1782,6 +1796,7 @@ sap.ui.define([
                 this._applyConfigStatus();
                 return this._fetchPrereqFields(aResolvedRoles);
             }.bind(this)).then(function () {
+                this._applyConfigStatus();   // again: now the prerequisite fields are known
                 this._setupActiveRole(aResolvedRoles);
                 this._renderRoleBar(aResolvedRoles, aPickedRoles);
                 // Existing BP: fill the (newly) resolved roles' fields
@@ -1816,10 +1831,21 @@ sap.ui.define([
             var mAg  = (this._mAgStatus  || {})[this._oRt.getProperty("/bpAgId")]     || {};
             var bChanged = false;
             (this._aAllAssignments || []).forEach(function (a) {
-                var sNew = this._combineStatus([a.roleStatus, mCat[a.field_id], mAg[a.field_id]]);
+                var sNew = this._isSectionHidden(a) ? "SUPPRESS"
+                    : this._combineStatus([a.roleStatus, mCat[a.field_id], mAg[a.field_id]]);
                 if (sNew !== a.status) { a.status = sNew; bChanged = true; }
             }.bind(this));
             return bChanged;
+        },
+
+        // Field of a section deactivated for the role (BP Roles > Field Assignment). A
+        // prerequisite field is still asked for; a saved request (display mode) still
+        // shows the values it holds.
+        _isSectionHidden: function (a) {
+            if (!a.sectionOff) { return false; }
+            if ((this._mRolePrereqFields[a.role] || []).some(function (f) { return f.field_id === a.field_id; })) { return false; }
+            var v = ((this.getView().getModel("form").getProperty("/values") || {})[a.role] || {})[a.field_id];
+            return !(this._bDisplay && (Array.isArray(v) ? this._gridDataRows(v).length : v));
         },
 
         // Category / Account Group changed after the fields were rendered:
@@ -2408,7 +2434,7 @@ sap.ui.define([
         },
 
         // Render the strip that shows how many existing combinations the BP already
-        // has for this role, with "Show extensions" and "New combination" buttons.
+        // has for this role, with a "Show extensions" button.
         _renderExtStrip: function (sRoleId, aInstances, oStripPanel, aPrereqFields, oPrereqForm) {
             var oRt      = this._oRt;
             var iCount   = aInstances.length;
@@ -2425,11 +2451,8 @@ sap.ui.define([
             } else if (typeof iSel === "number" && sInstMode === "edit") {
                 var oInst = aInstances.find(function (i) { return i.instance_no === iSel; });
                 sStatus = "Editing existing combination: " + ((oInst && oInst.key_label) || "—");
-            } else if (typeof iSel === "number" && sInstMode === "copy") {
-                var oInstC = aInstances.find(function (i) { return i.instance_no === iSel; });
-                sStatus = "Copying as template from: " + ((oInstC && oInstC.key_label) || "—") + ". Change the key field(s) to save as a new combination.";
             } else {
-                sStatus = iCount + " existing combination(s) for this BP and role. Choose one to edit, copy, or create a new one.";
+                sStatus = iCount + " existing combination(s) for this BP and role. Choose one under Show extensions.";
             }
             if (oRt.getProperty("/flow") === "CHANGE" && typeof iSel === "number") {
                 sStatus += iCount > 1 ? " Choose another one under Show extensions." : "";
@@ -2459,19 +2482,8 @@ sap.ui.define([
                         press: function () {
                             this._openRoleInstancesDialog(sRoleId, aInstances, aPrereqFields, oPrereqForm, oStripPanel);
                         }.bind(this)
-                    }),
-                    (typeof iSel === "number" && oRt.getProperty("/flow") !== "CHANGE" ? new Button({
-                        text : "New combination",
-                        type : "Transparent",
-                        icon : "sap-icon://add",
-                        press: function () {
-                            oRt.setProperty("/roleInstance/" + sRoleId, "new");
-                            oRt.setProperty("/roleInstanceMode/" + sRoleId, "edit");
-                            this._clearPrereqValues(sRoleId, aPrereqFields);
-                            this._refreshPrereqForm(sRoleId, aPrereqFields, oPrereqForm, oStripPanel, aInstances);
-                        }.bind(this)
-                    }) : null)
-                ].filter(Boolean)
+                    })
+                ]
             }).addStyleClass("sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom"));
 
             oStripPanel.setVisible(true);
@@ -2487,7 +2499,7 @@ sap.ui.define([
         },
 
         // Open the "Existing extensions" dialog for a role — lists all saved
-        // prerequisite combinations with Edit / Copy as Template actions per row.
+        // prerequisite combinations, each with one button: Copy (Extend BP) or Edit (Change BP).
         _openRoleInstancesDialog: function (sRoleId, aInstances, aPrereqFields, oPrereqForm, oStripPanel) {
             var oView = this.getView();
             if (this._oRoleInstDialog) { this._oRoleInstDialog.destroy(); }
@@ -2496,34 +2508,25 @@ sap.ui.define([
             var oBpData   = oRt.getProperty("/extendBpData");
             var sRoleDesc = (this._mRoleMeta[sRoleId] || {}).description || sRoleId;
 
+            var bChange   = oRt.getProperty("/flow") === "CHANGE";
+
             // Build a table row for each instance
             var aRows = aInstances.map(function (inst, idx) {
                 var iInstNo  = inst.instance_no;
                 var iSelNow  = oRt.getProperty("/roleInstance/" + sRoleId);
-                var sModNow  = oRt.getProperty("/roleInstanceMode/" + sRoleId) || "edit";
-                var bSelEdit = (iSelNow === iInstNo && sModNow === "edit");
-                var bSelCopy = (iSelNow === iInstNo && sModNow === "copy");
+                var bSel     = iSelNow === iInstNo;
+                var mVals    = this._parseJson(inst.field_values);
                 return new ColumnListItem({
                     cells: [
-                        new Text({ text: inst.key_label || "\u2014" }),
-                        new HBox({ items: [
-                            new Button({
-                                text  : bSelEdit ? "Editing \u2713" : "Edit",
-                                type  : bSelEdit ? "Emphasized" : "Default",
-                                press : function () {
-                                    this._pickRoleInstance(sRoleId, iInstNo, "edit", aInstances, aPrereqFields, oPrereqForm, oStripPanel);
-                                    this._oRoleInstDialog.close();
-                                }.bind(this)
-                            }).addStyleClass("sapUiTinyMarginEnd"),
-                            oRt.getProperty("/flow") === "CHANGE" ? null : new Button({
-                                text  : bSelCopy ? "Copying \u2713" : "Copy as template",
-                                type  : bSelCopy ? "Emphasized" : "Default",
-                                press : function () {
-                                    this._pickRoleInstance(sRoleId, iInstNo, "copy", aInstances, aPrereqFields, oPrereqForm, oStripPanel);
-                                    this._oRoleInstDialog.close();
-                                }.bind(this)
-                            })
-                        ].filter(Boolean)})
+                        new Text({ text: this._prereqText(aPrereqFields, mVals) || inst.key_label || "\u2014" }),
+                        new Button({
+                            text  : bChange ? (bSel ? "Editing \u2713" : "Edit") : "Copy",
+                            type  : bSel && bChange ? "Emphasized" : "Default",
+                            press : function () {
+                                this._pickRoleInstance(sRoleId, iInstNo, bChange ? "edit" : "extend", aInstances, aPrereqFields, oPrereqForm, oStripPanel);
+                                this._oRoleInstDialog.close();
+                            }.bind(this)
+                        }).addStyleClass("mdmRowTextBtn")
                     ]
                 });
             }.bind(this));
@@ -2535,14 +2538,15 @@ sap.ui.define([
                     new sap.m.MessageStrip({
                         text     : "BP " + (oBpData ? oBpData.bp_number : "") + " has " + aInstances.length +
                                    " existing extension(s) for " + sRoleDesc + ". " +
-                                   "Edit: load and lock the key fields. Copy: load and leave key fields editable.",
+                                   (bChange ? "Edit: fill the form with it, the key fields are locked."
+                                            : "Copy: fill the form with it, then change the prerequisite fields to extend the role."),
                         type     : "Information",
                         showIcon : true
                     }).addStyleClass("sapUiSmallMargin"),
                     new Table({
                         columns: [
-                            new Column({ header: new Label({ text: "Key combination" }) }),
-                            new Column({ header: new Label({ text: "Action" }), hAlign: "End" })
+                            new Column({ header: new Label({ text: "Prerequisite Fields" }) }),
+                            new Column({ header: new Label({ text: "Action" }), hAlign: "End", width: "7rem" })
                         ],
                         items: aRows
                     }).addStyleClass("sapMDMFormalTable mdmCompactRows")
@@ -2559,7 +2563,7 @@ sap.ui.define([
 
         // Apply an instance selection: load its field values into the form model.
         // mode = "edit"  → lock prereq fields (they are the identity key).
-        // mode = "copy"  → keep prereq fields editable (user must change them to create a new combo).
+        // mode = "extend" → prereq fields filled but editable (user changes them to add a new combo).
         _pickRoleInstance: function (sRoleId, iInstNo, sMode, aInstances, aPrereqFields, oPrereqForm, oStripPanel) {
             var oRt = this._oRt;
             oRt.setProperty("/roleInstance/" + sRoleId, iInstNo);
@@ -2580,10 +2584,6 @@ sap.ui.define([
                 var mCurrent   = Object.assign({}, mAllValues[sRoleId] || {});
                 Object.assign(mCurrent, mLoaded);
 
-                // In copy mode: clear the prereq field values so user enters new ones
-                if (sMode === "copy") {
-                    aPrereqFields.forEach(function (f) { delete mCurrent[f.field_id]; });
-                }
                 mAllValues[sRoleId] = mCurrent;
                 oFormModel.setProperty("/values", mAllValues);
             }
@@ -2592,19 +2592,9 @@ sap.ui.define([
             this._refreshPrereqForm(sRoleId, aPrereqFields, oPrereqForm, oStripPanel, aInstances);
             setTimeout(this._checkAndGateTabs.bind(this), 0);
             if (this._bQuietPick) { return; }
-            MessageToast.show(sMode === "copy"
-                ? "Copied as template — change the key field(s) to save as a new combination."
+            MessageToast.show(sMode === "extend"
+                ? "Copied. Change the prerequisite fields to extend the role to a new combination."
                 : "Loaded existing combination for editing.");
-        },
-
-        // Clear the prerequisite field values for a role from the form model.
-        _clearPrereqValues: function (sRoleId, aPrereqFields) {
-            var oFormModel = this.getView().getModel("form");
-            var mAllValues = Object.assign({}, oFormModel.getProperty("/values") || {});
-            var mCurrent   = Object.assign({}, mAllValues[sRoleId] || {});
-            aPrereqFields.forEach(function (f) { delete mCurrent[f.field_id]; });
-            mAllValues[sRoleId] = mCurrent;
-            oFormModel.setProperty("/values", mAllValues);
         },
 
         // Rebuild only the prereq form content (lock/unlock) and refresh the strip.

@@ -1778,6 +1778,10 @@ class MDMPortalService extends cds.ApplicationService {
             try { req._roleLinkBefore = await roleLinkRead(roleLinkKey(req)); } catch (e) { /* no before image */ }
         });
         this.after('DELETE', 'BPRoleFields', async (data, req) => {
+            const oGone = req._roleLinkBefore || roleLinkKey(req);
+            if (oGone.role_role_id && oGone.field_field_id) {
+                await require('./role-layout').removeEmptySections(oGone.role_role_id, oGone.field_field_id);
+            }
             try {
                 const b = req._roleLinkBefore;
                 if (!b) { return; }
@@ -1925,6 +1929,7 @@ class MDMPortalService extends cds.ApplicationService {
 
             // Clean up orphan role-section references
             await tx.run(DELETE.from('mdm.portal.BPRoleSection').where({ section_id: sDelId }));
+            await tx.run(DELETE.from('mdm.portal.BPRoleInactiveSection').where({ section_id: sDelId }));
         });
 
         // =====================================================================
@@ -3115,9 +3120,14 @@ class MDMPortalService extends cds.ApplicationService {
             bChanged = true;
         }
 
+        if (!(await has('table', 'mdm_portal_BPRoleInactiveSection'))) {
+            await cds.run(ddlFor('CREATE TABLE mdm_portal_BPRoleInactiveSection'));
+            bChanged = true;
+        }
+
         // service views list their columns explicitly: rebuild them so the new columns show up
         for (const sView of ['MDMPortalService_FieldMasters', 'MDMPortalService_SapChecks', 'MDMPortalService_SapCheckResults',
-            'MDMPortalService_BPRoleSections', 'MDMPortalService_AccountGroups']) {
+            'MDMPortalService_BPRoleSections', 'MDMPortalService_BPRoleInactiveSections', 'MDMPortalService_AccountGroups']) {
             const bExists = await has('view', sView);
             if (bExists && !bChanged) { continue; }
             if (!bExists && !(await has('view', 'MDMPortalService_FieldMasters'))) { continue; }  // no service views in this db
@@ -3126,7 +3136,7 @@ class MDMPortalService extends cds.ApplicationService {
             if (bExists) { await cds.run(`DROP VIEW ${sView}`); }
             await cds.run(sDdl);
         }
-        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / long_description / SAP check columns, SapCheck (slots), SapCheckResult, BPRoleSection, AccountGroup bp_account_group'); }
+        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / long_description / SAP check columns, SapCheck (slots), SapCheckResult, BPRoleSection, BPRoleInactiveSection, AccountGroup bp_account_group'); }
     }
 }
 

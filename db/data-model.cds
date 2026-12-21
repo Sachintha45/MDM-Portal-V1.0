@@ -322,6 +322,7 @@ entity BPRole : managed {
         prereq_fields       : Composition of many BPRolePrereqField on prereq_fields.role = $self;
         dependencies        : Composition of many BPRoleDependency on dependencies.role = $self;
         sections            : Composition of many BPRoleSection on sections.role = $self;
+        inactive_sections   : Composition of many BPRoleInactiveSection on inactive_sections.role = $self;
 }
 
 // Order of the sections (groups) on the role's Create BP screen, set by dragging the
@@ -332,6 +333,14 @@ entity BPRoleSection : managed {
     key role        : Association to BPRole not null;
     key section_id  : String(100) not null;
         sequence    : Integer     not null;
+}
+
+// Sections deactivated for a role in the Field Assignment tab: their fields are not
+// shown on Create / Change / Extend BP. One row = inactive, no row = active. section_id
+// is the group the fields are assigned to, as in BPRoleSection.
+entity BPRoleInactiveSection : managed {
+    key role        : Association to BPRole not null;
+    key section_id  : String(100) not null;
 }
 
 // S/4HANA API field mapping (Screen Setup > API Mappings): which API property a

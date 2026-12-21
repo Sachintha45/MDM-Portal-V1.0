@@ -119,7 +119,8 @@ async function saveRoleFieldLayout(srv, req) {
     const rows = req.data.rows || [];
     if (!sRole) { return req.reject(400, 'BP Role ID is required.'); }
     const aOrder = [...new Set((req.data.section_order || []).map(text).filter(Boolean))];
-    if (!rows.length && !aOrder.length) { return { success: true, message: 'Nothing to save.', updated: 0, errors: [] }; }
+    const bInactive = req.data.save_inactive === true;
+    if (!rows.length && !aOrder.length && !bInactive) { return { success: true, message: 'Nothing to save.', updated: 0, errors: [] }; }
 
     const aLinks = await SELECT.from('mdm.portal.BPRoleField')
         .columns('field_field_id', 'field_status', 'sequence', ...LAYOUT_COLS).where({ role_role_id: sRole });
@@ -166,6 +167,9 @@ async function saveRoleFieldLayout(srv, req) {
         updated++;
     }
     if (aOrder.length) { await saveSectionOrder(srv, req, sRole, aOrder); }
+    if (bInactive) {
+        await saveInactiveSections(srv, req, sRole, [...new Set((req.data.inactive_sections || []).map(text).filter(Boolean))]);
+    }
     return { success: true, message: `${updated} field(s) saved.`, updated, errors: [] };
 }
 
@@ -194,5 +198,42 @@ async function saveSectionOrder(srv, req, sRole, aOrder) {
     await srv.createAuditLog('BPRole', sRole, 'UPDATE', req.user && req.user.id, aOld.length ? names(aOld) : null, names(aNew));
 }
 
-module.exports = { text, posInt, yesNo, parseLayout, layoutOf, checkRoleLayout, seqOfLayout, layoutCols,
+// stores the deactivated sections of the role (BPRoleInactiveSection) and logs the change
+async function saveInactiveSections(srv, req, sRole, aNew) {
+    if (!(await SELECT.one.from('mdm.portal.BPRole').columns('role_id').where({ role_id: sRole }))) {
+        return req.reject(404, `BP Role ${sRole} does not exist.`);
+    }
+    const INACTIVE = 'mdm.portal.BPRoleInactiveSection';
+    const aOld = (await SELECT.from(INACTIVE).columns('section_id').where({ role_role_id: sRole })).map((o) => o.section_id);
+    const aOff = aNew.filter((s) => !aOld.includes(s)), aOn = aOld.filter((s) => !aNew.includes(s));
+    if (!aOff.length && !aOn.length) { return; }
+    if (aOn.length) { await DELETE.from(INACTIVE).where({ role_role_id: sRole, section_id: { in: aOn } }); }
+    if (aOff.length) { await INSERT.into(INACTIVE).entries(aOff.map((s) => ({ role_role_id: sRole, section_id: s }))); }
+    const mGroup = new Map((await SELECT.from('mdm.portal.FieldGroup').columns('group_id', 'description')
+        .where({ group_id: { in: aOld.concat(aNew) } })).map((g) => [g.group_id, g.description || g.group_id]));
+    const names = (a) => ({ inactive_sections: a.map((s) => mGroup.get(s) || s).sort().join(', ') });
+    await srv.createAuditLog('BPRole', sRole, 'UPDATE', req.user && req.user.id, names(aOld), names(aNew));
+}
+
+// After a field was removed from a role: a section left without fields is no longer part
+// of the role, so its place in the section order and its inactive mark go too
+async function removeEmptySections(sRole, sField) {
+    const f = await SELECT.one.from('mdm.portal.FieldMaster').columns(...FIELD_COLS).where({ field_id: sField });
+    if (!f) { return; }
+    const aLinks = await SELECT.from('mdm.portal.BPRoleField').columns('field_field_id').where({ role_role_id: sRole });
+    const aLeft = await SELECT.from('mdm.portal.FieldMaster').columns(...FIELD_COLS)
+        .where({ field_id: { in: aLinks.map((l) => l.field_field_id).concat(['']) } });
+    const own = new Set(aLeft.map((o) => o.sub_group_group_id || o.main_group_group_id));
+    // a main section stays as the heading of its sub sections
+    const shown = new Set([...own, ...aLeft.map((o) => o.main_group_group_id)]);
+    const aIds = [f.sub_group_group_id, f.main_group_group_id].filter(Boolean);
+    const drop = async (sEntity, oUsed) => {
+        const a = aIds.filter((s) => !oUsed.has(s));
+        if (a.length) { await DELETE.from(sEntity).where({ role_role_id: sRole, section_id: { in: a } }); }
+    };
+    await drop('mdm.portal.BPRoleSection', shown);
+    await drop('mdm.portal.BPRoleInactiveSection', own);
+}
+
+module.exports = { removeEmptySections, text, posInt, yesNo, parseLayout, layoutOf, checkRoleLayout, seqOfLayout, layoutCols,
     LAYOUT_COLS, FIELD_COLS, saveRoleFieldLayout };

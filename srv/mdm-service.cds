@@ -467,9 +467,13 @@ service MDMPortalService {
     // fields (same rules as the upload). With any error nothing is saved.
     // section_order: all section (group) ids of the role in their new order; left
     // out or empty = the stored order is kept.
+    // inactive_sections: all deactivated sections of the role; only stored with
+    // save_inactive = true (an empty list then activates all of them).
     action SaveRoleFieldLayout(
         role_id : String(10),
         section_order : array of String(100),
+        inactive_sections : array of String(100),
+        save_inactive : Boolean,
         rows    : array of {
             field_id      : String(40);
             field_status  : String(10);
@@ -569,6 +573,7 @@ service MDMPortalService {
     entity BPRoles as projection on portal.BPRole;
     entity BPRoleFields as projection on portal.BPRoleField;
     entity BPRoleSections as projection on portal.BPRoleSection;
+    @readonly entity BPRoleInactiveSections as projection on portal.BPRoleInactiveSection;
     entity BPRolePrereqFields as projection on portal.BPRolePrereqField;
     entity BPRoleDependencies as projection on portal.BPRoleDependency;
 

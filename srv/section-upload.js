@@ -652,6 +652,7 @@ const uploadRoleFields = async (srv, req) => {
                 await DELETE.from('mdm.portal.BPRoleField').where({ role_role_id: r.role_id });
                 await DELETE.from('mdm.portal.BPRolePrereqField').where({ role_role_id: r.role_id });
                 await DELETE.from('mdm.portal.BPRoleSection').where({ role_role_id: r.role_id });
+                await DELETE.from('mdm.portal.BPRoleInactiveSection').where({ role_role_id: r.role_id });
                 try {
                     await deleteByKey(srv, srv.entities.BPRoles, { role_id: r.role_id });
                     rolesDeleted++;

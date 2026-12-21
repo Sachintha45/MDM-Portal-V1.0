@@ -33,6 +33,8 @@ sap.ui.define([
                 editMode         : false,
                 isDirty          : false,
                 groupsOnly       : false,
+                sectionTicked    : false,         // a whole section is ticked (Edit mode)
+                sectionBtnText   : "Deactivate",
                 selectedTab      : "general",
                 fieldCount       : "0",
                 prereqCount      : "0",
@@ -55,6 +57,8 @@ sap.ui.define([
             // header (then _bOrderDirty, saved with the role)
             this._aSectionOrder = [];
             this._bOrderDirty   = false;
+            this._mInactive     = {};       // section id -> true: deactivated for this role
+            this._bInactiveDirty = false;
             this._oEditModeBinding = this._oViewModel.bindProperty("/editMode");
             this._oEditModeBinding.attachChange(function () {
                 this.byId("fieldsTable").toggleStyleClass("mdmSectionDrag", !!this._oViewModel.getProperty("/editMode"));
@@ -143,6 +147,8 @@ sap.ui.define([
             this._aPendingFields = [];
             this._aSectionOrder  = [];
             this._bOrderDirty    = false;
+            this._mInactive      = {};
+            this._bInactiveDirty = false;
             this._oViewModel.setProperty("/fieldCount", "0");
             this._oViewModel.setProperty("/prereqCount", "0");
             this._oViewModel.setProperty("/prereqRolesCount", "0");
@@ -375,7 +381,14 @@ sap.ui.define([
                     return aCtx.map(function (c) { return c.getProperty("section_id"); });
                 });
 
-            Promise.all([pPrereq, this._getGroupParentMap(), pOrder]).then(function (aResults) {
+            var pInactive = oModel.bindList("/BPRoleInactiveSections", null, null, [
+                new Filter("role_role_id", FilterOperator.EQ, sRole)
+            ], { $select: "role_role_id,section_id" }).requestContexts(0, Infinity)
+                .then(function (aCtx) {
+                    return aCtx.reduce(function (m, c) { m[c.getProperty("section_id")] = true; return m; }, {});
+                });
+
+            Promise.all([pPrereq, this._getGroupParentMap(), pOrder, pInactive]).then(function (aResults) {
                 var oPrereqSet = aResults[0];
                 var oParentOf  = aResults[1];
                 return oModel.bindList("/BPRoleFields", null,
@@ -469,9 +482,15 @@ sap.ui.define([
 
                     // an order dragged but not saved yet stays
                     if (!this._bOrderDirty) { this._aSectionOrder = aResults[2]; }
+                    if (!this._bInactiveDirty) { this._mInactive = aResults[3]; }
+                    // a section without fields is not part of the role any more
+                    var mUsed = {};
+                    aItems.forEach(function (o) { mUsed[o.sub_group || o.main_group] = true; });
+                    this._aSectionOrder = this._aSectionOrder.filter(function (s) { return mUsed[s]; });
+                    Object.keys(this._mInactive).forEach(function (s) { if (!mUsed[s]) { delete this._mInactive[s]; } }.bind(this));
 
                     this.getView().getModel("assigned").setProperty("/items", aItems);
-                    this._oViewModel.setProperty("/fieldCount", String(aItems.length));
+                    this._oViewModel.setProperty("/fieldCount", String(aItems.filter(function (o) { return !o._parentPlaceholder; }).length));
 
                     // Apply grouping to the table binding
                     this._applyFieldTableGrouping();
@@ -535,7 +554,7 @@ sap.ui.define([
         _saveFieldLayout: function () {
             var aItems = this.getView().getModel("assigned").getProperty("/items") || [];
             var aDirty = aItems.filter(function (o) { return o._dirty; });
-            if (!aDirty.length && !this._bOrderDirty) { return Promise.resolve(true); }
+            if (!aDirty.length && !this._bOrderDirty && !this._bInactiveDirty) { return Promise.resolve(true); }
             var aBad = [];
             aDirty.forEach(function (o) {
                 ["line_number", "line_position"].forEach(function (k) {
@@ -550,6 +569,7 @@ sap.ui.define([
             var oOp = this.getOwnerComponent().getModel().bindContext("/SaveRoleFieldLayout(...)");
             oOp.setParameter("role_id", this._roleId());
             oOp.setParameter("section_order", this._bOrderDirty ? this._aSectionOrder : []);
+            this._setInactiveParams(oOp);
             oOp.setParameter("rows", aDirty.map(function (o) {
                 var L = this._layoutValues(o);
                 var str = function (v) { return v === null || v === undefined ? "" : String(v); };
@@ -559,7 +579,7 @@ sap.ui.define([
             }.bind(this)));
             return oOp.execute("$direct").then(function () {
                 var oRes = oOp.getBoundContext().getObject();
-                if (oRes.success) { this._bOrderDirty = false; return true; }
+                if (oRes.success) { this._bOrderDirty = false; this._bInactiveDirty = false; return true; }
                 var a = (oRes.errors || []).slice(0, 25).map(function (e) { return e.message; });
                 MessageBox.error(oRes.message, { title: "Field layout not saved", details: a.join("<br>") });
                 return false;
@@ -657,12 +677,16 @@ sap.ui.define([
                 }, oLayout));
             }.bind(this));
             return oModel.submitBatch("bpRoleFieldsCreate").then(function () {
-                if (!this._bOrderDirty) { return undefined; }
+                if (!this._bOrderDirty && !this._bInactiveDirty) { return undefined; }
                 var oOp = oModel.bindContext("/SaveRoleFieldLayout(...)");
                 oOp.setParameter("role_id", sRoleId);
-                oOp.setParameter("section_order", this._aSectionOrder);
+                oOp.setParameter("section_order", this._bOrderDirty ? this._aSectionOrder : []);
+                this._setInactiveParams(oOp);
                 oOp.setParameter("rows", []);
-                return oOp.execute("$direct").then(function () { this._bOrderDirty = false; }.bind(this));
+                return oOp.execute("$direct").then(function () {
+                    this._bOrderDirty = false;
+                    this._bInactiveDirty = false;
+                }.bind(this));
             }.bind(this));
         },
 
@@ -697,6 +721,82 @@ sap.ui.define([
             ]);
             // Apply colors to group headers after rendering
             setTimeout(this._colorGroupHeaders.bind(this), 100);
+            this._markInactiveSections();
+            this._syncSectionChecks();
+        },
+
+        // "Inactive" mark on the headers of the deactivated sections
+        _markInactiveSections: function () {
+            this.byId("fieldsTable").getItems().forEach(function (oItem) {
+                if (oItem.isA("sap.m.GroupHeaderListItem")) { this._decorateHeader(oItem); }
+            }, this);
+        },
+
+        // ── Activate / deactivate sections for this role ─────────────
+        // An inactive section is not shown on Create / Change / Extend BP. Saved with the role.
+        onToggleSectionsActive: function () {
+            var aIds = this._tickedSections();
+            if (!aIds.length) { return; }
+            var bDeactivate = aIds.some(function (s) { return !this._mInactive[s]; }.bind(this));
+            aIds.forEach(function (s) {
+                if (bDeactivate) { this._mInactive[s] = true; } else { delete this._mInactive[s]; }
+            }.bind(this));
+            this._bInactiveDirty = true;
+            this._oViewModel.setProperty("/isDirty", true);
+            // untick, so the sections are not removed by accident with "Remove Selected"
+            this.byId("fieldsTable").removeSelections(true);
+            this.onFieldSelectionChange();
+            this._markInactiveSections();
+            MessageToast.show(aIds.length + " section(s) " + (bDeactivate ? "deactivated" : "activated") + ". Save the role to keep the change.");
+        },
+
+        // ids of the sections with all of their fields ticked
+        _tickedSections: function () {
+            var mAll = {};
+            this.byId("fieldsTable").getItems().forEach(function (oItem) {
+                var oCtx = !oItem.isA("sap.m.GroupHeaderListItem") && oItem.getBindingContext("assigned");
+                if (!oCtx || !oCtx.getProperty("field_id")) { return; }
+                var s = oCtx.getProperty("sub_group") || oCtx.getProperty("main_group");
+                mAll[s] = (mAll[s] === undefined || mAll[s]) && oItem.getSelected();
+            });
+            return Object.keys(mAll).filter(function (s) { return s && mAll[s]; });
+        },
+
+        // a main section is inactive when all of its sections are
+        _isInactive: function (sSectionId, bMain) {
+            var aIds = {};
+            this._items().forEach(function (o) {
+                if (!o.field_id) { return; }
+                var s = o.sub_group || o.main_group;
+                if (bMain ? o.main_group === sSectionId : s === sSectionId) { aIds[s] = true; }
+            });
+            aIds = Object.keys(aIds);
+            return aIds.length > 0 && aIds.every(function (s) { return this._mInactive[s]; }.bind(this));
+        },
+
+        // save_inactive: the deactivated sections among those the role has now
+        _setInactiveParams: function (oOp) {
+            var aIds = this._sections().map(function (s) { return s.id; });
+            oOp.setParameter("save_inactive", this._bInactiveDirty);
+            oOp.setParameter("inactive_sections", this._bInactiveDirty
+                ? aIds.filter(function (s) { return this._mInactive[s]; }.bind(this)) : []);
+        },
+
+        // "Inactive" mark in a section header
+        _decorateHeader: function (oHeader) {
+            var sId   = oHeader.data("sectionId");
+            var bOff  = this._isInactive(sId, oHeader.hasStyleClass("mdmParentGroupHeader"));
+            oHeader.toggleStyleClass("mdmSectionOff", bOff);
+            var oDom   = oHeader.getDomRef();
+            var oTitle = oDom && oDom.querySelector(".sapMGHLITitle");
+            if (!oTitle) { return; }
+            oDom.querySelectorAll(".mdmSectionOffTag").forEach(function (e) { e.remove(); });
+            if (bOff) {
+                var oTag = document.createElement("span");
+                oTag.className = "mdmSectionOffTag";
+                oTag.textContent = "Inactive";
+                oTitle.parentNode.insertBefore(oTag, oTitle.nextSibling);
+            }
         },
 
 
@@ -734,9 +834,18 @@ sap.ui.define([
 
         // the role's sections [{ id, main }] in display order
         _sections: function () {
-            return SectionOrder.sort(this._items().map(function (o) {
+            var aOrder = SectionOrder.sort(this._items().map(function (o) {
                 return { section: o.sub_group || o.main_group, main: o.main_group, sequence: o.sequence };
             }), this._aSectionOrder, this._mGroupSeq);
+            // a main section without own fields is only the heading of its sub sections: always
+            // above them (last, as when it is not in the saved order, it looked like an empty section)
+            this._items().forEach(function (o) {
+                if (!o._parentPlaceholder) { return; }
+                var iOwn   = aOrder.findIndex(function (x) { return x.id === o.main_group; });
+                var iFirst = aOrder.findIndex(function (x) { return x.main === o.main_group; });
+                if (iOwn > iFirst) { aOrder.splice(iFirst, 0, aOrder.splice(iOwn, 1)[0]); }
+            });
+            return aOrder;
         },
 
         // ── Section order: drag a group header up or down (Edit mode) ──
@@ -820,6 +929,7 @@ sap.ui.define([
             oHeader.addStyleClass(sCls);
             oHeader.addStyleClass("mdmClickableHeader");
             oHeader.addEventDelegate({
+                onAfterRendering: function () { that._decorateHeader(oHeader); },
                 onclick: function () {
                     // Edit mode: the header selects / deselects the whole section with its fields
                     // (a parent section with its child sections), to remove it with "Remove Selected"
@@ -867,6 +977,10 @@ sap.ui.define([
                 oItem.toggleStyleClass("mdmSectionChecked",
                     aRows.length > 0 && aRows.every(function (o) { return o.getSelected(); }));
             }, this);
+            var aTicked = this._tickedSections();
+            this._oViewModel.setProperty("/sectionTicked", aTicked.length > 0);
+            this._oViewModel.setProperty("/sectionBtnText",
+                aTicked.length && aTicked.every(function (s) { return this._mInactive[s]; }.bind(this)) ? "Activate" : "Deactivate");
         },
 
         // ── Prerequisite Fields tab ──────────────────────────────────
@@ -945,7 +1059,8 @@ sap.ui.define([
                 ? aFilters[0]
                 : new Filter({ filters: aFilters, and: true });
 
-            oModel.bindList(oConfig.collection, null, null, [oFilter])
+            // returned, so several rows can be removed one after the other before the list is reloaded
+            return oModel.bindList(oConfig.collection, null, null, [oFilter])
                 .requestContexts(0, 1)
                 .then(function (aCtx) {
                     if (!aCtx || !aCtx.length) {

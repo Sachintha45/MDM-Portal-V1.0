@@ -412,21 +412,31 @@ sap.ui.define([
                 return "role_role_id eq '" + s.replace(/'/g, "''") + "'";
             }).join(" or ");
 
-            return fetchJson(
+            return Promise.all([fetchJson(
                 sBase + "/BPRoleFields?$filter=" + encodeURIComponent(sFilter) +
                 "&$select=role_role_id,field_field_id,field_status,sequence" +
                 "&$orderby=role_role_id,sequence&$top=5000"
-            ).then(function (aRows) {
+            ), fetchJson(
+                sBase + "/BPRoleInactiveSections?$filter=" + encodeURIComponent(sFilter) +
+                "&$select=role_role_id,section_id&$top=5000"
+            )]).then(function (aRes) {
+                var aRows = aRes[0];
                 if (!Array.isArray(aRows)) { return; }
+                // Sections deactivated for the role: their empty fields are left out;
+                // a value the request holds stays visible, since it is posted
+                var mOff = {};
+                (Array.isArray(aRes[1]) ? aRes[1] : []).forEach(function (o) { mOff[o.role_role_id + "|" + o.section_id] = true; });
                 var mSaved = {}, aList = [];
                 that._aCrFieldValues.forEach(function (fv) { mSaved[fv.role_id + "|" + fv.field_id] = fv; });
                 aRows.forEach(function (rf) {
                     var sKey = rf.role_role_id + "|" + rf.field_field_id;
-                    if (rf.field_status === "REQUIRED") { that._mRequired[sKey] = true; }
+                    var oMeta = that._mFieldMeta[rf.field_field_id] || {};
+                    var bOff  = mOff[rf.role_role_id + "|" + (oMeta.subGroup || oMeta.mainGroup)];
+                    if (rf.field_status === "REQUIRED" && !bOff) { that._mRequired[sKey] = true; }
                     if (mSaved[sKey]) {
                         aList.push(mSaved[sKey]);
                         delete mSaved[sKey];
-                    } else if (rf.field_status !== "SUPPRESS" && that._mFieldMeta[rf.field_field_id]) {
+                    } else if (rf.field_status !== "SUPPRESS" && !bOff && that._mFieldMeta[rf.field_field_id]) {
                         // (an assignment whose field was deleted is skipped)
                         aList.push({
                             role_id: rf.role_role_id, field_id: rf.field_field_id,
