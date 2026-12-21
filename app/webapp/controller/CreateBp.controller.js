@@ -969,11 +969,30 @@ sap.ui.define([
             });
         },
 
+        // The portal role for a BP's general data. Every BP has the general role in
+        // S/4 (000000), but S/4 does not list it among the BP's roles.
+        _generalRole: function () {
+            var aItems = this.getView().getModel("roles").getProperty("/items") || [];
+            var oRole;
+            ["000000", "BUP001", "GEN_DATA"].some(function (sTech) {
+                oRole = aItems.find(function (i) { return i.technicalName === sTech; });
+                return !!oRole;
+            });
+            return oRole ? oRole.key : "";
+        },
+
         // Popup after the BP search: one line per role the BP has and per combination
         // of its prerequisite fields. Copy fills the form with the chosen line.
         _openExtendCopyDialog: function (oBp) {
             var aItems = this.getView().getModel("roles").getProperty("/items") || [];
-            var aRoles = (oBp.existing_roles || []).filter(function (k) {
+            // The general role always comes first; it also counts as a role the BP has
+            var sGeneral = this._generalRole();
+            var aHave    = (oBp.existing_roles || []).filter(function (k) { return k !== sGeneral; });
+            if (sGeneral) {
+                aHave.unshift(sGeneral);
+                this._oRt.setProperty("/extendBpData/existing_roles", aHave);
+            }
+            var aRoles = aHave.filter(function (k) {
                 return aItems.some(function (i) { return i.key === k; });
             });
             if (!aRoles.length) {
