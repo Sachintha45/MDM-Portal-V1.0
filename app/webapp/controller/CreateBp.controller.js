@@ -2117,12 +2117,23 @@ sap.ui.define([
                     this._loadAndRenderExtStrip(sActive, oExtStrip, aPrereqFields, oPrereqForm);
                 }
 
+                // Extend BP: copy the data of one of the BP's existing extensions under
+                // this role; shown bottom right once it is known there are any
+                var oCopyBtn = this._oCopyFromExistingBtn = new Button({
+                    text : "Copy from existing",
+                    type : "Transparent",
+                    icon : "sap-icon://copy",
+                    press: this._openCopyFromExisting.bind(this, sActive, null)
+                });
+                var oCopyBar = new HBox({ justifyContent: "End", visible: false, items: [oCopyBtn] })
+                    .addStyleClass("sapUiSmallMarginEnd sapUiTinyMarginBottom");
+
                 oPrereqVBox.addItem(new Panel({
                     headerText  : "Required before proceeding (" + aPrereqFields.length +
                                   " field" + (aPrereqFields.length > 1 ? "s" : "") + ")",
                     expandable  : false,
                     expanded    : true,
-                    content     : [oPrereqForm]
+                    content     : [oPrereqForm, oCopyBar]
                 }).addStyleClass("sapUiNoContentPadding"));
 
                 oTabs.addItem(new IconTabFilter({
@@ -2446,6 +2457,14 @@ sap.ui.define([
                     if (this._isExtendingBp()) {
                         // Extend BP: the user fills the prerequisites, or copies an existing extension
                         if (vSel === undefined) { this._oRt.setProperty("/roleInstance/" + sRoleId, "new"); }
+                        // no strip here: only the Copy from existing button under the prerequisite fields
+                        var oBtn = this._oCopyFromExistingBtn;
+                        if (oBtn && !oBtn.isDestroyed() && this._oRt.getProperty("/activeRole") === sRoleId) {
+                            oBtn.setText("Copy from existing (" + aInst.length + ")");
+                            oBtn.getParent().setVisible(true);
+                        }
+                        this._fnExtStatus = null;
+                        return;
                     } else if (vSel === undefined && !this._oRt.getProperty("/crId")) {
                         this._bQuietPick = true;
                         this._pickRoleInstance(sRoleId, aInst[0].instance_no, "edit", aInst, aPrereqFields, oPrereqForm, oStripPanel);
@@ -2477,7 +2496,6 @@ sap.ui.define([
             var sInstMode= oRt.getProperty("/roleInstanceMode/" + sRoleId) || "edit";
 
             var bChoose  = oRt.getProperty("/flow") === "CHANGE" && iCount > 1;
-            var bCopy    = this._isExtendingBp() && iCount > 0;
 
             var sStatus;
             if (iSel === "new") {
@@ -2508,7 +2526,7 @@ sap.ui.define([
                         new sap.m.Title({ text: sRoleId + " — " + sRoleDesc, level: "H6" }),
                         oStatus
                     ]}),
-                    new sap.m.ToolbarSpacer({ visible: bChoose || bCopy }),
+                    new sap.m.ToolbarSpacer({ visible: bChoose }),
                     new Button({
                         visible: bChoose,
                         text : "Show extensions (" + iCount + ")",
@@ -2517,14 +2535,6 @@ sap.ui.define([
                         press: function () {
                             this._openRoleInstancesDialog(sRoleId, aInstances, aPrereqFields, oPrereqForm, oStripPanel);
                         }.bind(this)
-                    }),
-                    // Extend BP: copy the data of one of the BP's extensions under this role
-                    new Button({
-                        visible: bCopy,
-                        text : "Copy from existing (" + iCount + ")",
-                        type : "Transparent",
-                        icon : "sap-icon://copy",
-                        press: this._openCopyFromExisting.bind(this, sRoleId, null)
                     })
                 ]
             }).addStyleClass("sapUiSmallMarginBeginEnd sapUiSmallMarginTopBottom"));
