@@ -74,6 +74,12 @@ const OWN_PARTNER_FUNCTIONS_ON_CREATE = ['SP', 'BP', 'PY', 'SH'];
 const PERSONNEL_PARTNER_FUNCTIONS = ['SE', 'VE', 'ZM', 'ER'];
 const CONTACT_PARTNER_FUNCTIONS   = ['CP', 'AP'];
 
+// The personnel number field of a customer sales area (technical name or source field).
+// When it has a value, the sales area gets partner function SE (sales employee) with
+// that personnel number, unless the Partner Functions grid already has an SE row.
+const PERSONNEL_NUMBER_FIELD = 'PERSON_NUM';
+const SALES_EMPLOYEE_FUNCTION = 'SE';
+
 // Moves the partner number of a customer partner function row to the property
 // its partner type uses in S/4HANA (PersonnelNumber / ContactPerson).
 function routePartnerNumber(oRow) {
@@ -572,6 +578,7 @@ function buildBusinessPartnerPayload(oInput) {
     const mBuckets  = {};
     const aKna1Tax  = [];
     const aUnmapped = [];
+    const aPersonnelNumbers = [];   // PERSON_NUM values → partner function SE (step 10)
 
     aFieldValues.forEach((oFv) => {
         const sValue = oFv.new_value === null || oFv.new_value === undefined
@@ -585,6 +592,12 @@ function buildBusinessPartnerPayload(oInput) {
         let aTarget = resolveTarget(oMeta, oFv, sCategory, oInput.apiMappings, gridName(oFv, mFieldMeta));
         const sFieldName = s4FieldName(sFieldId, mFieldMeta);
         const sLabel = oFv.column_name ? `${sFieldName}/${oFv.column_name}` : sFieldName;
+
+        if (!oFv.column_name && [sFieldName, oMeta && oMeta.source_field]
+            .some((s) => String(s || '').toUpperCase() === PERSONNEL_NUMBER_FIELD)) {
+            aPersonnelNumbers.push({ role_id: oFv.role_id || '', instance_no: oFv.instance_no || 1, value: sValue, label: sLabel });
+            return;
+        }
 
         if (!aTarget) {
             aUnmapped.push(sLabel);
@@ -706,6 +719,8 @@ function buildBusinessPartnerPayload(oInput) {
         }
     });
     if (Object.keys(oAddress).length) {
+        // S/4HANA needs the address language (LANGU): the BP language unless one is captured.
+        if (!oAddress.Language && oPayload.Language) { oAddress.Language = oPayload.Language; }
         oPayload.to_BusinessPartnerAddress = [oAddress];
     }
     const sCountry = oAddress.Country || '';
@@ -838,6 +853,22 @@ function buildBusinessPartnerPayload(oInput) {
             oSeen.add(sRow);
             aRows.push(oRow);
         });
+    });
+    // Personnel number of a sales area → its sales employee (SE) partner function.
+    aPersonnelNumbers.forEach((oPn) => {
+        const sWhere = `role ${s4RoleName(oPn.role_id, mRoleMeta) || '(none)'} instance ${oPn.instance_no}`;
+        const oSalesBucket = mBuckets[`sales|${oPn.role_id}|${oPn.instance_no}`];
+        if (!oSalesBucket || !oSalesBucket.row || sideOfRole(oPn.role_id, mRoleMeta, oAccountGroup) !== 'customer') {
+            aWarnings.push(`${oPn.label} (${sWhere}) not sent as partner function SE — no customer sales area captured for it.`);
+            return;
+        }
+        const aPf = oSalesBucket.row.to_PartnerFunction = oSalesBucket.row.to_PartnerFunction || [];
+        const oSe = aPf.find((o) => String(o.PartnerFunction || '').toUpperCase() === SALES_EMPLOYEE_FUNCTION);
+        if (!oSe) {
+            aPf.push({ PartnerFunction: SALES_EMPLOYEE_FUNCTION, PersonnelNumber: oPn.value });
+        } else if (!oSe.PersonnelNumber) {
+            oSe.PersonnelNumber = oPn.value;
+        }
     });
     if (!bUpdate) {
         // S/4HANA refuses a new sales area without its mandatory partner functions
