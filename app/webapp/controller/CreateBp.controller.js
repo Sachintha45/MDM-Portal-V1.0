@@ -132,6 +132,23 @@ sap.ui.define([
                 return;
             }
 
+            // Business Partner, BP Roles and Account Group: a click into the field opens
+            // its search help (as before they could be typed); typing still works after it
+            [["inExtendBp", "onExtendSearch"], ["inRolesDisplay", "onBpRoleValueHelp"], ["selBpAg", "onBpAgValueHelp"]]
+                .forEach(function (a) {
+                    var oIn = this.byId(a[0]);
+                    if (!oIn) { return; }
+                    oIn.addEventDelegate({
+                        ontap: function (oEv) {
+                            var oT = oEv.target;
+                            // the value help icon opens it itself; a token's delete icon is no click into the field
+                            if (oT && oT.closest && oT.closest(".sapMInputBaseIconContainer, .sapMToken")) { return; }
+                            if (!oIn.getEditable() || !oIn.getEnabled() || this._oRt.getProperty("/display")) { return; }
+                            this[a[1]]();
+                        }
+                    }, this);
+                }, this);
+
             this.getOwnerComponent().getRouter()
                 .getRoute("createBP").attachPatternMatched(this._onRouteMatched, this);
             // Change BP and Extend BP: the same screen, started from the BP search
@@ -2029,7 +2046,7 @@ sap.ui.define([
 
             return oModel.bindList("/BPRolePrereqFields", null,
                 [new Sorter("sequence")], [oFilter], {
-                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,min_length,source_table)",
+                    $expand: "field($select=field_id,technical_name,description,data_type,display_type,length,min_length,source_table,search_help_code,value_table_source)",
                     $select: "role_role_id,field_field_id,sequence"
                 }
             ).requestContexts(0, 200).then(function (aCtx) {
@@ -2047,6 +2064,9 @@ sap.ui.define([
                         data_type  : c.getProperty("field/data_type") || "STRING",
                         display    : c.getProperty("field/display_type") || "INPUT",
                         sourceTable: c.getProperty("field/source_table") || "",
+                        // its Search Help: the list it is picked from (not the built-in lookup)
+                        valueTableSource: c.getProperty("field/value_table_source") || "",
+                        searchHelp : c.getProperty("field/search_help_code") || "",
                         length     : c.getProperty("field/length") || 0,
                         minLength  : c.getProperty("field/min_length") || 0,
                         status     : "REQUIRED",   // prereq fields are always required
