@@ -49,7 +49,8 @@
                         <Label text="Business Partner" required="true" labelFor="inExtendBp"/>
                         <Input id="inExtendBp" width="100%"
                                placeholder="{= ${rt>/flow} === 'CHANGE' ? 'Search the BP to change…' : 'Search the BP to extend…' }"
-                               showValueHelp="true" valueHelpOnly="true" valueHelpRequest=".onExtendSearch"
+                               showValueHelp="true" valueHelpOnly="false" valueHelpRequest=".onExtendSearch"
+                               change=".onExtendBpTyped"
                                editable="{= !${rt>/crId} }"
                                value="{rt>/extendBp}"/>
                     </VBox>
@@ -80,10 +81,11 @@
                         <Label text="BP Roles" required="true" labelFor="inRolesDisplay" class="sapUiSmallMarginEnd" wrapping="false" width="7rem"/>
                     <!-- Change BP: only the roles the BP already has, none can be added -->
                     <MultiInput id="inRolesDisplay" class="mdmRolesInput"
-                                placeholder="{= ${rt>/display} ? '' : ${rt>/flow} === 'CHANGE' ? 'The roles of the BP' : 'Click to select BP roles...' }"
+                                placeholder="{= ${rt>/display} ? '' : ${rt>/flow} === 'CHANGE' ? 'The roles of the BP' : 'Type a role or click to select...' }"
                                 editable="{= ${rt>/flow} !== 'CHANGE' &amp;&amp; !${rt>/display} }"
                                 showValueHelp="true"
-                                valueHelpOnly="true"
+                                valueHelpOnly="false"
+                                change=".onRoleTyped"
                                 tokens="{rt>/roleTokens}"
                                 valueHelpRequest=".onBpRoleValueHelp"
                                 tokenUpdate=".onBpRoleTokenUpdate">
@@ -98,11 +100,12 @@
                     <HBox alignItems="Center" class="sapUiTinyMarginTop" width="100%">
                         <Label text="Account Group" required="true" labelFor="selBpAg" class="sapUiSmallMarginEnd" wrapping="false" width="7rem"/>
                         <Input id="selBpAg"
-                               placeholder="Click to select..."
+                               placeholder="Type or click to select..."
                                value="{rt>/bpAgDisp}"
                                editable="{= !${rt>/display} }"
                                showValueHelp="true"
-                               valueHelpOnly="true"
+                               valueHelpOnly="false"
+                               change=".onAgTyped"
                                valueHelpRequest=".onBpAgValueHelp">
                             <layoutData><FlexItemData growFactor="1"/></layoutData>
                         </Input>

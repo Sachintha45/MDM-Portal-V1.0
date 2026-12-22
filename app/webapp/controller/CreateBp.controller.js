@@ -707,6 +707,110 @@ sap.ui.define([
             this._openBpSearchDialog();
         },
 
+        // ── Typing instead of picking (Business Partner, BP Roles, Account Group) ──
+        // The entry of aItems whose code or name (aProps) is the typed text, else the
+        // only one that contains it (case-insensitive). null: none or several.
+        _matchTyped: function (aItems, sTyped, aProps) {
+            var s = String(sTyped || "").trim().toLowerCase();
+            if (!s) { return null; }
+            var fnVals = function (o) {
+                return aProps.map(function (p) { return String(o[p] || "").toLowerCase(); });
+            };
+            var aExact = aItems.filter(function (o) {
+                var a = fnVals(o);
+                return a.indexOf(s) >= 0 || (a[0] + " \u2014 " + a[1]) === s;
+            });
+            if (aExact.length === 1) { return aExact[0]; }
+            var aPart = aItems.filter(function (o) {
+                return fnVals(o).some(function (v) { return v && v.indexOf(s) >= 0; });
+            });
+            return aPart.length === 1 ? aPart[0] : null;
+        },
+
+        // Business Partner typed (BP number or name): one match in S/4 is taken
+        // straight away, otherwise the search opens with what was typed
+        onExtendBpTyped: function (oEvent) {
+            var oInput = oEvent.getSource();
+            var sTyped = (oInput.getValue() || "").trim();
+            // the value is bound: /extendBp holds the typed text by now, not the chosen BP
+            var oHave  = this._oRt.getProperty("/extendBpData");
+            var sHave  = oHave ? oHave.bp_number + " \u2014 " + (oHave.name || "") : "";
+            oInput.setValue(sHave);
+            if (!sTyped || sTyped === sHave) { return; }
+            var oBinding = this.getOwnerComponent().getModel().bindContext("/SearchExistingBPs(...)")
+                .setParameter("query", sTyped).setParameter("country", "").setParameter("category", "");
+            oInput.setBusy(true);
+            oBinding.execute().then(function () {
+                var aRows = (oBinding.getBoundContext().getObject() || {}).value || [];
+                var fnNorm = function (v) { return String(v || "").replace(/^0+/, "").toLowerCase(); };
+                var aExact = aRows.filter(function (r) { return fnNorm(r.bp_number) === fnNorm(sTyped); });
+                var oRow = aExact.length === 1 ? aExact[0] : aRows.length === 1 ? aRows[0] : null;
+                if (oRow) { this._selectExistingBp(oRow); return; }
+                this._openBpSearchDialog();
+                this._oBpSearchModel.setProperty("/query", sTyped);
+                this._runBpSearch();
+            }.bind(this)).catch(function (oErr) {
+                MessageToast.show("SAP search failed: " + ((oErr && oErr.message) || "unknown error"));
+            }).finally(function () { oInput.setBusy(false); });
+        },
+
+        // BP Roles typed (role id, technical name or description), several separated by commas
+        onRoleTyped: function (oEvent) {
+            var oInput = oEvent.getSource();
+            var sTyped = (oInput.getValue() || "").trim();
+            if (!sTyped) { oInput.setValueState("None"); return; }
+            var aItems = this.getView().getModel("roles").getProperty("/items") || [];
+            var aKeys  = (this._oRt.getProperty("/roleKeys") || []).slice();
+            var aBad   = [];
+            sTyped.split(",").forEach(function (sPart) {
+                if (!sPart.trim()) { return; }
+                var o = this._matchTyped(aItems, sPart, ["key", "description", "technicalName"]);
+                if (!o) { aBad.push(sPart.trim()); return; }
+                if (aKeys.indexOf(o.key) < 0) { aKeys.push(o.key); }
+            }.bind(this));
+            oInput.setValue(aBad.join(", "));
+            if (aBad.length) {
+                oInput.setValueState("Error");
+                oInput.setValueStateText("No BP role found for: " + aBad.join(", ") + ". Type the role ID or name, or pick it from the list.");
+            } else {
+                oInput.setValueState("None");
+            }
+            if (aKeys.length !== (this._oRt.getProperty("/roleKeys") || []).length) {
+                aItems.forEach(function (i) { i.selected = aKeys.indexOf(i.key) >= 0; });
+                this.getView().getModel("roles").setProperty("/items", aItems);
+                this._onRoleKeysChanged(aKeys);
+            }
+        },
+
+        // Account Group typed (code or description), from the groups that fit the roles
+        onAgTyped: function (oEvent) {
+            var oInput = oEvent.getSource();
+            var sTyped = (oEvent.getParameter("value") || "").trim();
+            // the value is bound: /bpAgDisp holds the typed text by now, so compare with the chosen group
+            var sAgId  = this._oRt.getProperty("/bpAgId");
+            var oAgNow = sAgId && (this.getView().getModel("ag").getProperty("/items") || []).find(function (i) { return i.key === sAgId; });
+            if (oAgNow && sTyped === oAgNow.text) {
+                oInput.setValueState("None");
+                return;
+            }
+            if (!sTyped) {
+                this._oRt.setProperty("/bpAgId", "");
+                oInput.setValueState("None");
+                this._recomputeCanSave();
+                return;
+            }
+            var o = this._matchTyped(this._getRelevantAgItems(), sTyped, ["key", "description"]);
+            if (o) {
+                oInput.setValueState("None");
+                this._applyAgSelection(o.key);
+            } else {
+                this._oRt.setProperty("/bpAgId", "");
+                oInput.setValueState("Error");
+                oInput.setValueStateText("No account group found for \"" + sTyped + "\". Type its code or name, or pick it from the list.");
+                this._recomputeCanSave();
+            }
+        },
+
         // ── Existing-BP search dialog ────────────────────────────────
         _openBpSearchDialog: function () {
             var oView = this.getView();
@@ -825,12 +929,16 @@ sap.ui.define([
         },
 
         _onBpSearchRowPress: function (oEvent) {
-            var oCtx    = oEvent.getSource().getBindingContext("bpSearch");
-            var sBpNum  = oCtx.getProperty("bp_number");
-            var sName   = oCtx.getProperty("name");
-            var sCat    = oCtx.getProperty("category");
-            var sAg     = oCtx.getProperty("account_group");
             this._oBpSearchDialog.close();
+            this._selectExistingBp(oEvent.getSource().getBindingContext("bpSearch").getObject());
+        },
+
+        // A BP of the search (or typed) is opened
+        _selectExistingBp: function (oRow) {
+            var sBpNum  = oRow.bp_number;
+            var sName   = oRow.name;
+            var sCat    = oRow.category;
+            var sAg     = oRow.account_group;
             // Another BP than the one on screen: start from an empty form so
             // nothing of the previous BP is carried over
             if (this._oRt.getProperty("/extendBpData")) {
@@ -1570,6 +1678,7 @@ sap.ui.define([
 
             this._oRt.setProperty("/bpAgId",   sKey);
             this._oRt.setProperty("/bpAgDisp",  sDisp);
+            if (this.byId("selBpAg")) { this.byId("selBpAg").setValueState("None"); }   // a typed value was wrong before
 
             if (oAg) {
                 var sNr      = oAg.number_range_id + " (" + oAg.assignment_mode + ")";
@@ -3116,7 +3225,7 @@ sap.ui.define([
                 var sVhWidth = this._fieldWidth(f, true, 6);
                 var oVhInput = new Input({
                     value        : sPath,
-                    editable     : true,
+                    editable     : bEditable,
                     valueHelpOnly: false,
                     showValueHelp: true,
                     width        : sVhWidth,
@@ -4121,7 +4230,10 @@ sap.ui.define([
             var aOut = [];
             oData.fields.forEach(function (sf) {
                 if (!sf.imp || !sf.ref || !f || !f.role) { return; }
-                var v = oForm.getProperty("/values/" + f.role + "/" + this._shRef(sf.ref, f));
+                var sRef = this._shRef(sf.ref, f);
+                // the field's own value does not narrow its own list (all values stay pickable)
+                if (sRef === f.field_id) { return; }
+                var v = oForm.getProperty("/values/" + f.role + "/" + sRef);
                 if (v === undefined || v === null || String(v).trim() === "") { return; }
                 aOut.push({ pos: sf.pos, value: String(v).trim(), label: sf.desc || sf.tech });
             }.bind(this));
