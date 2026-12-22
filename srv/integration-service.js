@@ -66,6 +66,25 @@ const ROLE_INSTANCE_SEGMENTS = ['company', 'sales', 'purchasing'];
 // mandatory in S/4HANA, BP (bill-to), PY (payer) and SH (ship-to) are sent with it.
 const OWN_PARTNER_FUNCTIONS_ON_CREATE = ['SP', 'BP', 'PY', 'SH'];
 
+// The partner of these customer partner functions is not a customer: an employee
+// (personnel number, e.g. SE sales employee, which S/4HANA can make mandatory per
+// sales area) or a contact person. The screen has one partner number column (KTONR),
+// sent as BPCustomerNumber; for these functions it is sent in their own property.
+// Add the system's own employee / contact person functions (Z…) here.
+const PERSONNEL_PARTNER_FUNCTIONS = ['SE', 'VE', 'ZM', 'ER'];
+const CONTACT_PARTNER_FUNCTIONS   = ['CP', 'AP'];
+
+// Moves the partner number of a customer partner function row to the property
+// its partner type uses in S/4HANA (PersonnelNumber / ContactPerson).
+function routePartnerNumber(oRow) {
+    const sFn = String(oRow.PartnerFunction || '').trim().toUpperCase();
+    const sProp = PERSONNEL_PARTNER_FUNCTIONS.includes(sFn) ? 'PersonnelNumber'
+        : CONTACT_PARTNER_FUNCTIONS.includes(sFn) ? 'ContactPerson' : '';
+    if (!sProp || !oRow.BPCustomerNumber || oRow[sProp]) { return; }
+    oRow[sProp] = oRow.BPCustomerNumber;
+    delete oRow.BPCustomerNumber;
+}
+
 // Segments whose rows belong to ONE company code / sales area / purchasing org
 // row of the same role + instance, several rows each. Per side (customer /
 // supplier): the parent segment, the navigation property on it, the entity set
@@ -796,6 +815,7 @@ function buildBusinessPartnerPayload(oInput) {
             const aOther = (oDef.notHere || []).filter((sProp) => sProp in oRow);
             aOther.forEach((sProp) => { delete oRow[sProp]; });
             if (aOther.length) { aWarnings.push(`${sWhat}: ${aOther.join(', ')} not sent — S/4HANA does not have it for a ${sSide}.`); }
+            if (sSegment === 'partnerFunction' && sSide === 'customer') { routePartnerNumber(oRow); }
             // on a create a partner function may come without the partner's number
             const aNoNumberOk = bUpdate ? [] : (CHILD_SEGMENTS[sSegment].numberOptionalOnCreate || []);
             const aMissing = oDef.required.filter((sProp) => !oRow[sProp] && !aNoNumberOk.includes(sProp));
