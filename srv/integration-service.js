@@ -72,6 +72,9 @@ const OWN_PARTNER_FUNCTIONS_ON_CREATE = ['SP', 'BP', 'PY', 'SH'];
 // sent as BPCustomerNumber; for these functions it is sent in their own property.
 // Add the system's own employee / contact person functions (Z…) here.
 const PERSONNEL_PARTNER_FUNCTIONS = ['SE', 'VE', 'ZM', 'ER'];
+// Partner-function fields that older S/4 releases do not have; their value then goes
+// into BPCustomerNumber (see keepKnownProps).
+const PARTNER_NUMBER_ALIASES = ['PersonnelNumber', 'ContactPerson'];
 const CONTACT_PARTNER_FUNCTIONS   = ['CP', 'AP'];
 
 // The personnel number field of a customer sales area (technical name or source field).
@@ -1362,7 +1365,7 @@ function parseMetadata(sXml) {
 function keepKnownProps(oRow, sSet, oModel, aWarnings) {
     const oSet = oModel && oModel.sets[sSet];
     if (!oSet) { return; }
-    const mUnknown = {}, mFixed = {};
+    const mUnknown = {}, mFixed = {}, mMoved = {};
     const add = (m, sType, s) => { (m[sType] = m[sType] || new Set()).add(s); };
     const walk = (o, sType) => {
         const oType = oModel.types[sType];
@@ -1375,6 +1378,17 @@ function keepKnownProps(oRow, sSet, oModel, aWarnings) {
                 return;
             }
             const oProp = oType.props[s];
+            // Older S/4 releases have no PersonnelNumber / ContactPerson on a partner
+            // function: there BPCustomerNumber is the generic partner number, which S/4
+            // reads by the partner function's type (personnel number for SE, etc.).
+            if (!oProp && PARTNER_NUMBER_ALIASES.includes(s) && oType.props.BPCustomerNumber) {
+                if (o[s] && !o.BPCustomerNumber) {
+                    o.BPCustomerNumber = o[s];
+                    add(mMoved, sEntity, `${s} → BPCustomerNumber`);
+                }
+                delete o[s];
+                return;
+            }
             if (!oProp) { add(mUnknown, sEntity, s); delete o[s]; }
             else if (oProp.fixed && !oProp.key) { add(mFixed, sEntity, s); delete o[s]; }
         });
@@ -1385,6 +1399,9 @@ function keepKnownProps(oRow, sSet, oModel, aWarnings) {
     });
     list(mUnknown, "this S/4HANA system's API_BUSINESS_PARTNER does not have it");
     list(mFixed, 'S/4HANA fills it itself (read-only in API_BUSINESS_PARTNER)');
+    Object.keys(mMoved).forEach((s) => {
+        console.log(`[s4] ${s}: ${Array.from(mMoved[s]).join(', ')} — this S/4HANA release has no separate field, sent as the partner number.`);
+    });
 }
 
 /**
@@ -1900,6 +1917,14 @@ async function updateBusinessPartner(cr) {
                 s.Division === oWant.Division);
             const sArea = `${oWant.SalesOrganization}/${oWant.DistributionChannel}/${oWant.Division}`;
             if (!oHave) {
+                // A new sales area needs its mandatory partner functions (SP, BP, PY, SH);
+                // their partner is this customer itself.
+                const aPf = oWant.to_PartnerFunction = asArray(oWant.to_PartnerFunction);
+                OWN_PARTNER_FUNCTIONS_ON_CREATE.forEach((sFn) => {
+                    if (!aPf.some((o) => String(o.PartnerFunction || '').toUpperCase() === sFn)) {
+                        aPf.push({ PartnerFunction: sFn, BPCustomerNumber: sCustomer });
+                    }
+                });
                 await oRunner.post(`Extend customer to sales area ${sArea}`,
                     `${sCustomerPath}/to_CustomerSalesArea`, Object.assign({ Customer: sCustomer }, numberPartners(oWant)));
             } else {
