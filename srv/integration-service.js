@@ -1678,7 +1678,10 @@ async function updateBusinessPartner(cr) {
     let bRoleAdded = false;
     for (const oRole of (payload.to_BusinessPartnerRole || [])) {
         const oHaveRole = asArray(oBp.to_BusinessPartnerRole).find((r) => r.BusinessPartnerRole === oRole.BusinessPartnerRole);
-        if (!oHaveRole) {
+        if (!oHaveRole && cr.request_type === 'CHANGE') {
+            // a change never adds a role to the BP, that is what Extend BP is for
+            console.log(`[s4] CR ${cr.cr_id} is a change request: role ${oRole.BusinessPartnerRole} is not on BP ${sBp} and is not added`);
+        } else if (!oHaveRole) {
             await oRunner.post(`Add role ${oRole.BusinessPartnerRole}`, `${sBpPath}/to_BusinessPartnerRole`, withBp(oRole));
             bRoleAdded = true;
         } else {

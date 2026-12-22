@@ -65,17 +65,17 @@
 
                 <!-- ── EXTEND mode context strip ─────────────────────── -->
                 <MessageStrip id="msExtendCtx"
-                              visible="{= ${rt>/mode} === 'EXTEND' &amp;&amp; !!${rt>/extendBp} &amp;&amp; !${rt>/display} &amp;&amp; (${rt>/flow} !== 'EXTEND' || ${rt>/hasRoles}) }"
+                              visible="{= ${rt>/mode} === 'EXTEND' &amp;&amp; !!${rt>/extendBp} &amp;&amp; !${rt>/display} &amp;&amp; ${rt>/hasRoles} }"
                               type="Information"
                               showIcon="true"
                               showCloseButton="true"
                               class="sapUiSmallMarginTop"
                               text="{= ${rt>/flow} === 'CHANGE'
                                     ? 'BP ' + ${rt>/extendBp} + ': its current S/4HANA data is filled in. Change the fields you need and submit to update the BP in S/4HANA. Roles cannot be added here, use Extend BP for that.'
-                                    : 'BP ' + ${rt>/extendBp} + ': the data of the role you copied is filled in. Add another role under BP Roles, or change the prerequisite fields to a new combination, and submit to extend the BP in S/4HANA.' }"/>
+                                    : 'BP ' + ${rt>/extendBp} + ': its general data is filled in. Add the role to extend to under BP Roles. If the BP already has extensions under that role, you can copy the data of one (Copy from existing at the prerequisites) and change the prerequisite fields to the new combination. Submit to extend the BP in S/4HANA.' }"/>
 
                 <!-- ── BP Roles + Account Group block ─────────────────── -->
-                <VBox id="rolesBlock" visible="{= !!${rt>/started} &amp;&amp; (${rt>/flow} !== 'EXTEND' || !!${rt>/extendBp}) }" class="sapUiSmallMarginTop">
+                <VBox id="rolesBlock" visible="{= !!${rt>/started} &amp;&amp; (${rt>/flow} === 'CREATE' || !!${rt>/extendBp}) }" class="sapUiSmallMarginTop">
                     <HBox alignItems="Center" width="100%">
                         <Label text="BP Roles" required="true" labelFor="inRolesDisplay" class="sapUiSmallMarginEnd" wrapping="false" width="7rem"/>
                     <!-- Change BP: only the roles the BP already has, none can be added -->
@@ -90,7 +90,7 @@
                         <layoutData><FlexItemData growFactor="1"/></layoutData>
                         <tokens>
                             <Token key="{rt>key}" text="{rt>text}"
-                                   editable="{= !${rt>isPrereq} }"/>
+                                   editable="{= !${rt>isPrereq} &amp;&amp; !${rt>fixed} }"/>
                         </tokens>
                     </MultiInput>
                     </HBox>
