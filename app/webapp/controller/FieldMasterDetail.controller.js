@@ -76,10 +76,16 @@ sap.ui.define(
         if (sStatus === "REQUIRED") { return "Required"; }
         if (sStatus === "OPTIONAL") { return "Optional"; }
         if (sStatus === "SUPPRESS") { return "Suppress"; }
+        if (sStatus === "PREREQ")   { return "Prerequisite"; }
         return sStatus || "—";
       },
+      // a role that also has the field as a prerequisite field: "Required · Prerequisite"
+      formatUsageStatusText: function (sStatus, bPrereq) {
+        var sText = this.formatStatusText(sStatus);
+        return bPrereq && sStatus !== "PREREQ" ? sText + " · Prerequisite" : sText;
+      },
       formatStatusState: function (sStatus) {
-        if (sStatus === "REQUIRED") { return "Warning"; }
+        if (sStatus === "REQUIRED" || sStatus === "PREREQ") { return "Warning"; }
         if (sStatus === "SUPPRESS") { return "Error"; }
         return "Information";
       },
@@ -279,6 +285,7 @@ sap.ui.define(
         this._oViewModel.setProperty("/gridColumnCount", "");
         this._sVtShown = undefined;   // force the Value Table Details box to refresh
         this.getView().getModel("pend").setProperty("/saved", []);
+        this.getView().getModel("pend").setProperty("/prereq", []);
         this._resetDataEntry();
         this._refreshUsageRows();
 
@@ -1519,11 +1526,20 @@ sap.ui.define(
       // Rebuilds the single usage list: saved assignments + pending ones.
       _refreshUsageRows: function () {
         var oPend = this.getView().getModel("pend");
-        var aSaved = oPend.getProperty("/saved") || [];
+        // roles that use the field as a prerequisite field (BP Role > Prerequisite Fields)
+        var aPrereq = oPend.getProperty("/prereq") || [];
+        var mPrereq = {};
+        aPrereq.forEach(function (o) { mPrereq[o.role_id] = true; });
+        var aSaved = (oPend.getProperty("/saved") || []).map(function (o) {
+          return Object.assign({}, o, { prereq: !!mPrereq[o.role_id] });
+        });
+        var aPrereqOnly = aPrereq.filter(function (o) {
+          return !aSaved.some(function (x) { return x.role_id === o.role_id; });
+        });
         var aPending = (oPend.getProperty("/items") || []).map(function (o) {
           return Object.assign({}, o, { pending: true });
         });
-        var aRows = aSaved.concat(aPending);
+        var aRows = aSaved.concat(aPrereqOnly, aPending);
         oPend.setProperty("/rows", aRows);
       },
 
@@ -2126,6 +2142,7 @@ sap.ui.define(
         // showing the previous field's data while the new context settles.
         if (this._oViewModel.getProperty("/isNew")) {
           oPend.setProperty("/saved", []);
+          oPend.setProperty("/prereq", []);
           this._refreshUsageRows();
           return;
         }
@@ -2144,6 +2161,21 @@ sap.ui.define(
               field_status: c.getProperty("field_status"),
               sequence: c.getProperty("sequence"),
               read_only: !!c.getProperty("read_only")
+            };
+          }));
+          this._refreshUsageRows();
+        }.bind(this)).catch(function () {});
+
+        this.getView().getModel().bindList("/BPRolePrereqFields", null, [new Sorter("sequence")], [
+          new Filter("field_field_id", FilterOperator.EQ, sFieldId)
+        ], { $expand: "role($select=role_id,technical_name,description)", $$groupId: "$direct" }).requestContexts(0, 500).then(function (aCtx) {
+          oPend.setProperty("/prereq", aCtx.map(function (c) {
+            return {
+              role_id: c.getProperty("role_role_id"),
+              technical_name: c.getProperty("role/technical_name") || "",
+              description: c.getProperty("role/description") || "",
+              field_status: "PREREQ",
+              sequence: c.getProperty("sequence")
             };
           }));
           this._refreshUsageRows();

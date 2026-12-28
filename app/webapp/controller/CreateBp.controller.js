@@ -4579,6 +4579,21 @@ sap.ui.define([
             this._aAllAssignments.forEach(function (a) {
                 if (aAllRoleIds.indexOf(a.role) < 0) { aAllRoleIds.push(a.role); }
             });
+            Object.keys(this._mRolePrereqFields || {}).forEach(function (sRoleId) {
+                if (aAllRoleIds.indexOf(sRoleId) < 0) { aAllRoleIds.push(sRoleId); }
+            });
+
+            // The fields of a role whose values are saved: its prerequisite fields
+            // (always, also when they are not in the role's Field Assignment or are
+            // suppressed there) and its assigned fields that are not suppressed.
+            var fnSavedFields = function (sRoleId) {
+                var aPrereq = this._mRolePrereqFields[sRoleId] || [];
+                var mPrereq = {};
+                aPrereq.forEach(function (f) { mPrereq[f.field_id] = true; });
+                return aPrereq.concat(this._aAllAssignments.filter(function (a) {
+                    return a.role === sRoleId && a.status !== "SUPPRESS" && !mPrereq[a.field_id];
+                }));
+            }.bind(this);
 
             // ── 2. Build CRBPRole rows — one per role per instance ───
             // _mRoleInstances[roleId] = array of { instance_no, key1, key2, fieldValues }
@@ -4635,9 +4650,7 @@ sap.ui.define([
                             auto_pulled: bAutoPull
                         });
 
-                        this._aAllAssignments.forEach(function (a) {
-                            if (a.role !== sRoleId) { return; }
-                            if (a.status === "SUPPRESS") { return; }
+                        fnSavedFields(sRoleId).forEach(function (a) {
                             var mRoleVals = oFormVals[sRoleId] || {};
                             var sVal;
                             if (bActiveInstance && mRoleVals[a.field_id] !== undefined) {
@@ -4659,9 +4672,7 @@ sap.ui.define([
                         auto_pulled: bAutoPull
                     });
 
-                    this._aAllAssignments.forEach(function (a) {
-                        if (a.role !== sRoleId) { return; }
-                        if (a.status === "SUPPRESS") { return; }
+                    fnSavedFields(sRoleId).forEach(function (a) {
                         var mRoleVals = oFormVals[sRoleId] || {};
                         var sVal = mRoleVals[a.field_id];
                         this._pushFieldValueEntries(aCRFieldVals, mSeen, sRoleId, 1, a, sVal, mPrereqSet);

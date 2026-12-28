@@ -459,7 +459,7 @@
                                         <Text text="{pend>role_id}"/>
                                         <Text text="{pend>description}"/>
                                         <ObjectStatus
-                                            text="{path: 'pend>field_status', formatter: '.formatStatusText'}"
+                                            text="{parts: [{path: 'pend>field_status'}, {path: 'pend>prereq'}], formatter: '.formatUsageStatusText'}"
                                             state="{path: 'pend>field_status', formatter: '.formatStatusState'}"/>
                                     </cells>
                                 </ColumnListItem>
