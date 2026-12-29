@@ -522,10 +522,12 @@ sap.ui.define([
                 : (this._oRt.getProperty("/flow") || "CREATE");
             this._oRt.setData(this._freshState());
             this._oRt.setProperty("/flow", sFlow);
+            this._pGroupParents = null;   // sections (Field Groups) read again: new / renamed ones show their name
             this._aAllAssignments = [];
             this._mRolePrereqFields = {};
             this._mRoleInstances = {};
             this._mS4Instances = {};     // role_id -> combinations the BP has in S/4
+            this._sTabsRenderedFor = null;   // see the end of _renderTabsForActiveRole
             this._fnExtStatus = null;
             if (this._oExtendCopyDialog) {
                 var oOldDlg = this._oExtendCopyDialog;
@@ -1223,6 +1225,7 @@ sap.ui.define([
             this._oRt.setProperty("/activeRole", sRoleId);
             var oBar = this.byId("cbpRoleBar");
             if (oBar) { oBar.setSelectedKey(sRoleId); }
+            this._bShowPrereqs = true;    // the copied prerequisites are changed next
             this._renderTabsForActiveRole();
             MessageToast.show("Copied. Change the prerequisite fields to extend the role to a new combination.");
         },
@@ -2346,6 +2349,14 @@ sap.ui.define([
             // Gate main tabs on first render — unlock immediately if all prereqs
             // are already filled (e.g. user switched roles and came back).
             this._checkAndGateTabs();
+            // Extend BP: a role that is opened (added, or switched to in the role bar)
+            // starts on its Prerequisites tab, where the new combination is entered
+            if (this._isExtendingBp() && aPrereqFields.length &&
+                    (this._sTabsRenderedFor !== sActive || this._bShowPrereqs)) {
+                oTabs.setSelectedKey("__prereqs");
+            }
+            this._bShowPrereqs = false;
+            this._sTabsRenderedFor = sActive;
             this._lockForDisplay(oTabs);
         },
 
@@ -4452,18 +4463,24 @@ sap.ui.define([
             }
             var sFlowProblem = this._flowProblem(false);
             if (sFlowProblem) { MessageBox.warning(sFlowProblem); return; }
-            // A draft is allowed to be INCOMPLETE (required fields still
-            // empty is fine — that's the point of a draft) but not WRONG —
-            // a value that fails Length or doesn't resolve against its
-            // Value Table is never acceptable, draft or not. Pass false to
-            // skip the required-field check while still running Length and
-            // value-list validation.
-            var aInvalid = this._validateRequired(false);
-            if (aInvalid.length) {
-                MessageBox.warning("Please fix the following before saving:\n\n" + aInvalid.join("\n"));
-                return;
-            }
-            this._saveCR(false);
+            // A draft may be incomplete and may still have problems (Length, value
+            // list, validation rules): it is saved with them as warnings, so the data
+            // entered is not lost. They must be fixed before the request is submitted
+            // (Save & Create runs the same checks and blocks).
+            var aProblems = this._validateRequired(false).concat(this._aValNotes || []);
+            if (!aProblems.length) { this._saveCR(false); return; }
+            MessageBox.warning(
+                "The draft has the following problems. They must be fixed before the request " +
+                "is submitted:\n\n" + aProblems.join("\n") + "\n\nSave the draft anyway?",
+                {
+                    title           : "Save Draft",
+                    actions         : ["Save Draft", MessageBox.Action.CANCEL],
+                    emphasizedAction: "Save Draft",
+                    onClose         : function (sAction) {
+                        if (sAction === "Save Draft") { this._saveCR(false); }
+                    }.bind(this)
+                }
+            );
         },
 
         onSaveCreate: function () {
@@ -4837,6 +4854,9 @@ sap.ui.define([
                     aErrors.push("\u2022 " + a.description + " is required.");
                     return;
                 }
+                // A check box holds true / false (or "X" / ""): its Length (1) and the
+                // value-list checks are about the S/4 value, not about this text
+                if (a.display === "CHECKBOX" || a.data_type === "BOOLEAN") { return; }
                 // Length safety net — grid fields excluded here since their
                 // value is an array of row-objects, not a single string;
                 // each grid cell already enforces its own Length live.

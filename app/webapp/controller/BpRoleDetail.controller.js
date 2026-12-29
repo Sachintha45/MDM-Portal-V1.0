@@ -61,7 +61,15 @@ sap.ui.define([
             this._bInactiveDirty = false;
             this._oEditModeBinding = this._oViewModel.bindProperty("/editMode");
             this._oEditModeBinding.attachChange(function () {
-                this.byId("fieldsTable").toggleStyleClass("mdmSectionDrag", !!this._oViewModel.getProperty("/editMode"));
+                var bEdit = !!this._oViewModel.getProperty("/editMode");
+                this.byId("fieldsTable").toggleStyleClass("mdmSectionDrag", bEdit);
+                // Remove Selected only in edit mode: leaving it (Cancel, Save, back)
+                // drops the ticks, so the button does not stay behind
+                if (!bEdit) {
+                    this.byId("fieldsTable").removeSelections(true);
+                    this.byId("btnRemoveSelected").setVisible(false);
+                    this._syncSectionChecks();
+                }
                 this._oViewModel.setProperty("/groupsOnly", false);
                 this.onGroupsOnly();
             }.bind(this));
@@ -137,6 +145,7 @@ sap.ui.define([
             var sRaw = decodeURIComponent(oEvent.getParameter("arguments").roleId);
             var sId = (sRaw === "NEW") ? sRaw : sRaw.toUpperCase();
             this._oRouteArgs = oEvent.getParameter("arguments");
+            this._pGroupParents = null;   // sections (Field Groups) read again: new / renamed ones show their name
             this._oViewModel.setProperty("/isDirty", false);
             this._oViewModel.setProperty("/editMode", false);
             this._oViewModel.setProperty("/selectedTab", "general");
@@ -1114,7 +1123,7 @@ sap.ui.define([
             var aSelected = oTable.getSelectedItems().filter(function (o) {
                 return !o.isA("sap.m.GroupHeaderListItem") && o.getBindingContext("assigned");
             });
-            this.byId("btnRemoveSelected").setVisible(aSelected.length > 0);
+            this.byId("btnRemoveSelected").setVisible(aSelected.length > 0 && !!this._oViewModel.getProperty("/editMode"));
             this._syncSectionChecks();
         },
 
