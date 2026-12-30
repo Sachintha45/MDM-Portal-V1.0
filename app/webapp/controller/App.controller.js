@@ -12,10 +12,14 @@ sap.ui.define([
     "sap/m/Text",
     "mdm/portal/util/LeaveGuard",
     "sap/m/ToggleButton",
-    "sap/m/Button"
+    "sap/m/Button",
+    "sap/m/MessageBox"
 ], function (Controller, JSONModel, Filter, FilterOperator, MessageToast, Fragment, ApprovalHelper,
-    Popover, VBox, Title, Text, LeaveGuard, ToggleButton, Button) {
+    Popover, VBox, Title, Text, LeaveGuard, ToggleButton, Button, MessageBox) {
     "use strict";
+
+    // the app router's logout endpoint (app/router/xs-app.json, "logout")
+    var SIGN_OUT_URL = "/do/logout";
 
     // Browser-local memory of the user's pin choice for the side menu.
     var PIN_STORAGE_KEY = "mdm.portal.sideMenuPinned";
@@ -600,6 +604,14 @@ sap.ui.define([
                                 new Text({
                                     text: "{ui>/userId}",
                                     class: "sapUiTinyMarginTop"
+                                }),
+                                new Button({
+                                    text: "Sign Out",
+                                    icon: "sap-icon://log",
+                                    type: "Transparent",
+                                    width: "100%",
+                                    class: "sapUiSmallMarginTop",
+                                    press: this.onSignOut.bind(this)
                                 })
                             ]
                         })
@@ -608,6 +620,24 @@ sap.ui.define([
                 this.getView().addDependent(this._oUserPopover);
             }
             this._oUserPopover.openBy(oEvent.getSource());
+        },
+
+        // Signs the user out of SAP BTP: the app router's logout endpoint (xs-app.json
+        // "logout") ends the app session and the XSUAA login, then shows logout.html.
+        // Unsaved work on the open page is asked about first (LeaveGuard).
+        onSignOut: function () {
+            if (this._oUserPopover) { this._oUserPopover.close(); }
+            MessageBox.confirm("Sign out of the MDM Portal?\n\nYou are signed out of SAP BTP as well and need to sign in again to continue.", {
+                title: "Sign Out",
+                actions: ["Sign Out", MessageBox.Action.CANCEL],
+                emphasizedAction: "Sign Out",
+                onClose: function (sAction) {
+                    if (sAction !== "Sign Out") { return; }
+                    LeaveGuard.leaveApp(function () {
+                        window.location.replace(SIGN_OUT_URL);
+                    });
+                }
+            });
         }
     });
 });

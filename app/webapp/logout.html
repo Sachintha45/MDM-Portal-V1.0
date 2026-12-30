@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Signed Out - MDM Portal</title>
+    <!-- Shown by the app router after Sign Out (xs-app.json "logout"); needs no login. -->
+    <style>
+        html, body { height: 100%; margin: 0; }
+        body {
+            display: flex; align-items: center; justify-content: center;
+            background: #f5f6f7;
+            font-family: "72", "72full", Arial, Helvetica, sans-serif;
+            color: #1d2d3e;
+        }
+        .card {
+            background: #fff; border-radius: 12px; padding: 2.5rem 3rem; text-align: center;
+            box-shadow: 0 0 0.125rem rgba(34, 53, 72, 0.15), 0 0.5rem 1rem rgba(34, 53, 72, 0.15);
+            max-width: 26rem;
+        }
+        h1 { font-size: 1.25rem; font-weight: 700; margin: 0 0 0.5rem; }
+        p { font-size: 0.875rem; color: #556b82; margin: 0 0 1.75rem; line-height: 1.4; }
+        a.btn {
+            display: inline-block; padding: 0.5rem 1.25rem; border-radius: 8px;
+            background: #0070f2; color: #fff; text-decoration: none; font-size: 0.875rem; font-weight: 600;
+        }
+        a.btn:hover { background: #0064d9; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>You have been signed out</h1>
+        <p>Your MDM Portal session and your SAP BTP sign-in have ended. Close this tab, or sign in again to continue.</p>
+        <a class="btn" href="index.html">Sign In Again</a>
+    </div>
+</body>
+</html>

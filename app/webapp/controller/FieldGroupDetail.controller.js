@@ -48,7 +48,9 @@ sap.ui.define([
                 selectedTab     : "general",
                 subGroupCount   : "0",
                 isSub           : false,      // a sub group has no Sub Groups tab
-                assignedFieldCount: "0"
+                assignedFieldCount: "0",
+                fieldSearch     : "",         // Assigned Fields search text
+                fieldSearchInfo : ""
             });
             this.getView().setModel(this._oViewModel, "view");
 
@@ -145,6 +147,8 @@ sap.ui.define([
             this.byId("inDescription").setValueState("None");
             this._oViewModel.setProperty("/isDirty", false);
             this._oViewModel.setProperty("/editMode", false);
+            this._oViewModel.setProperty("/fieldSearch", "");   // another section: no search left over
+            this._oViewModel.setProperty("/fieldSearchInfo", "");
             this._oViewModel.setProperty("/selectedTab", "general");
             this.byId("detailTabs").setSelectedKey("general");
             this.getView().getModel("subGroups").setProperty("/items", []);
@@ -564,9 +568,59 @@ sap.ui.define([
                 }.bind(this));
                 this.getView().getModel("assignedFields").setProperty("/items", aFinal);
                 this._oViewModel.setProperty("/assignedFieldCount", String(iFieldCount));
+                this._applyFieldSearch();   // keep a search after a reload
             }.bind(this)).catch(function (e) {
                 MessageBox.error("Could not load fields: " + e.message);
             });
+        },
+
+        // ── Assigned Fields search ────────────────────────────────────
+        // Filters the table by field ID / technical name / description and by the
+        // ID or description of the section the field is on (this one or a child
+        // section). A child section's header row stays when one of its fields matches.
+        _fieldMatchesSearch: function (o, sQuery) {
+            if (!o || o._isSeparator) { return false; }
+            var sSection = o.sub_group_group_id || o.main_group_group_id || "";
+            var sLabel = (this._oGroupLabels && this._oGroupLabels[sSection]) || "";
+            if (!sLabel && o.group_key === "0_SELF") { sLabel = this.byId("inDescription").getValue() || ""; }
+            return [o.field_id, o.technical_name, o.description, sSection, sLabel]
+                .some(function (s) { return s && String(s).toLowerCase().indexOf(sQuery) >= 0; });
+        },
+
+        onFieldSearch: function (oEvent) {
+            var sValue = oEvent && oEvent.getParameter
+                ? oEvent.getParameter(oEvent.getId() === "search" ? "query" : "newValue") : undefined;
+            if (sValue !== undefined && sValue !== null) { this._oViewModel.setProperty("/fieldSearch", sValue); }
+            this._applyFieldSearch();
+        },
+
+        _applyFieldSearch: function () {
+            var oTable = this.byId("fieldsTable");
+            var oBinding = oTable && oTable.getBinding("items");
+            if (!oBinding) { return; }
+            var sQuery = String(this._oViewModel.getProperty("/fieldSearch") || "").trim().toLowerCase();
+            var aAll = this.getView().getModel("assignedFields").getProperty("/items") || [];
+            var that = this;
+            if (!sQuery) {
+                oBinding.filter([]);
+                this._oViewModel.setProperty("/fieldSearchInfo", "");
+                return;
+            }
+            // child sections with a matching field keep their header row
+            var mSections = {};
+            aAll.forEach(function (o) {
+                if (that._fieldMatchesSearch(o, sQuery)) { mSections[o.group_key] = true; }
+            });
+            oBinding.filter([new Filter({
+                path: "",
+                test: function (o) {
+                    if (o && o._isSeparator) { return !!mSections["1_" + o._sepGroupId]; }
+                    return that._fieldMatchesSearch(o, sQuery);
+                }
+            })]);
+            var iHits = aAll.filter(function (o) { return that._fieldMatchesSearch(o, sQuery); }).length;
+            this._oViewModel.setProperty("/fieldSearchInfo",
+                iHits + " of " + this._oViewModel.getProperty("/assignedFieldCount") + " fields");
         },
 
         // After the assigned fields table renders, style separator rows

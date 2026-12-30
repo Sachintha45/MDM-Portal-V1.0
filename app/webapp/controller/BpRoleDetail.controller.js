@@ -33,6 +33,8 @@ sap.ui.define([
                 editMode         : false,
                 isDirty          : false,
                 groupsOnly       : false,
+                fieldSearch      : "",      // Field Assignment search text
+                fieldSearchInfo  : "",
                 sectionTicked    : false,         // a whole section is ticked (Edit mode)
                 sectionBtnText   : "Deactivate",
                 selectedTab      : "general",
@@ -148,6 +150,8 @@ sap.ui.define([
             this._pGroupParents = null;   // sections (Field Groups) read again: new / renamed ones show their name
             this._oViewModel.setProperty("/isDirty", false);
             this._oViewModel.setProperty("/editMode", false);
+            this._oViewModel.setProperty("/fieldSearch", "");   // another role: no search left over
+            this._oViewModel.setProperty("/fieldSearchInfo", "");
             this._oViewModel.setProperty("/selectedTab", "general");
             this.byId("detailTabs").setSelectedKey("general");
             this.getView().getModel("assigned").setProperty("/items", []);
@@ -500,6 +504,7 @@ sap.ui.define([
 
                     this.getView().getModel("assigned").setProperty("/items", aItems);
                     this._oViewModel.setProperty("/fieldCount", String(aItems.filter(function (o) { return !o._parentPlaceholder; }).length));
+                    if (this._oViewModel.getProperty("/fieldSearch")) { this._applyFieldSearch(); }   // keep the search after a reload
 
                     // Apply grouping to the table binding
                     this._applyFieldTableGrouping();
@@ -839,6 +844,56 @@ sap.ui.define([
 
         _items: function () {
             return this.getView().getModel("assigned").getProperty("/items") || [];
+        },
+
+        // ── Field Assignment search ───────────────────────────────────
+        // Filters the table by field technical name / ID / description and by the
+        // ID or description of its section or parent section; a section header stays
+        // when one of its fields matches. Drag & drop of sections is off meanwhile.
+        _fieldMatchesSearch: function (o, sQuery) {
+            if (!o || o._parentPlaceholder) { return false; }
+            return [o.technical_name, o.field_id, o.description,
+                o.main_group, this._groupText(o.main_group),
+                o.sub_group, o.sub_group ? this._groupText(o.sub_group) : ""
+            ].some(function (s) { return s && String(s).toLowerCase().indexOf(sQuery) >= 0; });
+        },
+
+        onFieldSearch: function (oEvent) {
+            var sValue = oEvent && oEvent.getParameter
+                ? oEvent.getParameter(oEvent.getId() === "search" ? "query" : "newValue") : undefined;
+            if (sValue !== undefined && sValue !== null) { this._oViewModel.setProperty("/fieldSearch", sValue); }
+            this._applyFieldSearch();
+        },
+
+        _applyFieldSearch: function () {
+            var oBinding = this.byId("fieldsTable").getBinding("items");
+            if (!oBinding) { return; }
+            var sQuery = String(this._oViewModel.getProperty("/fieldSearch") || "").trim().toLowerCase();
+            var that = this;
+            if (!sQuery) {
+                oBinding.filter([]);
+                this._oViewModel.setProperty("/fieldSearchInfo", "");
+            } else {
+                oBinding.filter([new Filter({
+                    path: "",
+                    test: function (o) {
+                        if (o && o._parentPlaceholder) {
+                            // the empty row that makes a parent section's header: kept
+                            // when a field of that parent section matches
+                            return that._items().some(function (x) {
+                                return x.main_group === o.main_group && that._fieldMatchesSearch(x, sQuery);
+                            });
+                        }
+                        return that._fieldMatchesSearch(o, sQuery);
+                    }
+                })]);
+                var iHits = this._items().filter(function (o) { return that._fieldMatchesSearch(o, sQuery); }).length;
+                this._oViewModel.setProperty("/fieldSearchInfo",
+                    iHits + " of " + this._oViewModel.getProperty("/fieldCount") + " fields");
+            }
+            setTimeout(this._colorGroupHeaders.bind(this), 100);
+            this._markInactiveSections();
+            this._syncSectionChecks();
         },
 
         // the role's sections [{ id, main }] in display order

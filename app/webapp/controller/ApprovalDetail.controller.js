@@ -479,6 +479,60 @@ sap.ui.define([
             });
         },
 
+        // The BP roles in the scope of a release code; null when the code has
+        // no BP role scope rows (it then covers every role).
+        _scopeRolesOf: function (sReleaseCode) {
+            var aRoles = (this._aAllScopeRows || []).filter(function (s) {
+                return s.release_code_release_code_id === sReleaseCode && s.scope_type === "BP_ROLE";
+            }).map(function (s) { return s.scope_id; });
+            return aRoles.length ? aRoles : null;
+        },
+
+        // Whether a role of the request is in the scope of the approver's own code.
+        _isRoleInMyScope: function (sRoleId) {
+            var aMine = this._sMyReleaseCode ? this._scopeRolesOf(this._sMyReleaseCode) : null;
+            return !aMine || aMine.indexOf(sRoleId) >= 0;
+        },
+
+        // The text above the role bar: which roles of this request the approver's
+        // code covers. Shown only when the code is restricted to some BP roles.
+        _updateScopeStrip: function () {
+            var oVm = this._oViewModel;
+            var aMine = this._sMyReleaseCode ? this._scopeRolesOf(this._sMyReleaseCode) : null;
+            var aCrRoles = this._aCrRoleIds || [];
+            if (!aMine || !aCrRoles.length) {
+                oVm.setProperty("/scopeVisible", false);
+                return;
+            }
+            var that = this;
+            var fnName = function (s) { return s + (that._mRoleMeta[s] ? " (" + that._mRoleMeta[s] + ")" : ""); };
+            var aIn = aCrRoles.filter(function (s) { return aMine.indexOf(s) >= 0; });
+            var sText;
+            if (!aIn.length) {
+                sText = "None of the roles in this request is in the scope of your release code " +
+                    this._sMyReleaseCode + " (" + aMine.join(", ") + "). All roles are shown for information.";
+            } else if (aIn.length === aCrRoles.length) {
+                sText = "All roles in this request are in the scope of your release code " + this._sMyReleaseCode + ".";
+            } else {
+                sText = "Your release code " + this._sMyReleaseCode + " covers " + aIn.map(fnName).join(", ") +
+                    ". The other roles are shown for information only.";
+            }
+            oVm.setProperty("/scopeText", sText);
+            oVm.setProperty("/scopeType", aIn.length ? "Information" : "Warning");
+            oVm.setProperty("/scopeVisible", true);
+        },
+
+        // The note above the tabs when the selected role is outside the approver's scope.
+        _updateActiveRoleScope: function () {
+            var sRoleId = this._sActiveRoleId;
+            var bOut = !!sRoleId && !this._isRoleInMyScope(sRoleId);
+            this._oViewModel.setProperty("/activeRoleOutOfScope", bOut);
+            this._oViewModel.setProperty("/activeRoleScopeText", bOut
+                ? "Role " + sRoleId + (this._mRoleMeta[sRoleId] ? " (" + this._mRoleMeta[sRoleId] + ")" : "") +
+                  " is outside the scope of your release code " + this._sMyReleaseCode + " \u2014 shown for information."
+                : "");
+        },
+
         // ── Render ────────────────────────────────────────────────────
 
         _renderAll: function () {
@@ -558,14 +612,21 @@ sap.ui.define([
                 sMeta = "Pending";
             }
 
+            var aItems = [
+                new ObjectStatus({ icon: sIcon, state: sState, class: "sapUiTinyMarginBottom" }),
+                new Text({ text: sCodeLabel, class: "mdmScopeTitle" }),
+                new Text({ text: sMeta })
+            ];
+            // the BP roles this step's code is responsible for (none = all roles)
+            var aScope = this._scopeRolesOf(step.release_code_release_code_id);
+            if (aScope) {
+                aItems.push(new Text({ text: "Scope: " + aScope.join(", "), class: "sapUiTinyMarginTop" }));
+            }
+
             return new VBox({
                 width: "12rem",
                 class: "sapUiSmallMarginEnd sapUiTinyMarginTop",
-                items: [
-                    new ObjectStatus({ icon: sIcon, state: sState, class: "sapUiTinyMarginBottom" }),
-                    new Text({ text: sCodeLabel, class: "mdmScopeTitle" }),
-                    new Text({ text: sMeta })
-                ]
+                items: aItems
             });
         },
 
@@ -717,7 +778,7 @@ sap.ui.define([
 
                 oTabs.addItem(new IconTabFilter({
                     key: sTabKey,
-                    text: sTabLabel,
+                    text: sTabLabel,
                     count: String(iTotal),
                     content: [oTabVBox]
                 }));
@@ -837,15 +898,22 @@ sap.ui.define([
 
             oBar.destroyItems();
             var that = this;
+            // roles outside the approver's scope are marked "view only"
+            var bRestricted = !!(this._sMyReleaseCode && this._scopeRolesOf(this._sMyReleaseCode));
             aRoleIds.forEach(function (sRoleId) {
                 var sDesc = that._mRoleMeta[sRoleId] || "";
+                var bIn = that._isRoleInMyScope(sRoleId);
                 oBar.addItem(new SegmentedButtonItem({
-                    key : sRoleId,
-                    text: sRoleId + (sDesc ? " — " + sDesc : "")
+                    key    : sRoleId,
+                    icon   : bRestricted ? (bIn ? "sap-icon://employee-approvals" : "sap-icon://show") : undefined,
+                    tooltip: bRestricted ? (bIn ? "In your scope" : "Outside your scope \u2014 view only") : undefined,
+                    text   : sRoleId + (sDesc ? " — " + sDesc : "") + (bRestricted && !bIn ? " (view only)" : "")
                 }));
             });
 
-            this._sActiveRoleId = aRoleIds[0] || null;
+            // open on the first role in the approver's scope
+            this._sActiveRoleId = aRoleIds.filter(function (s) { return that._isRoleInMyScope(s); })[0] ||
+                aRoleIds[0] || null;
             if (aRoleIds.length > 1 && this._sActiveRoleId) {
                 oBar.setSelectedKey(this._sActiveRoleId);
             }
@@ -866,6 +934,8 @@ sap.ui.define([
             oTabs.destroyItems();
 
             this._buildRoleBar();
+            this._updateScopeStrip();
+            this._updateActiveRoleScope();
 
             // General (non-role) fields — CATEGORY/ACCOUNT_GROUP-level values
             // aren't tied to any one role, so these stay visible regardless
@@ -887,6 +957,7 @@ sap.ui.define([
         // History are always rebuilt fresh here rather than re-added.
         onApprovalRoleChange: function (oEvent) {
             this._sActiveRoleId = oEvent.getParameter("key");
+            this._updateActiveRoleScope();
 
             var oTabs = this.byId("approvalTabs");
             if (!oTabs) { return; }

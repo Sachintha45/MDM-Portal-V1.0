@@ -30,6 +30,7 @@ sap.ui.define([
     var sAllowHash = null;      // hash the user agreed to leave for
     var bAsking = false;
     var aKeep = [];             // called when the user stays on the page
+    var bLeavingApp = false;    // the user agreed to leave the app (e.g. Sign Out): no browser prompt
 
     function viewModel() {
         return oCurView && oCurView.getModel ? oCurView.getModel("view") : null;
@@ -124,11 +125,22 @@ sap.ui.define([
 
             // reload / close tab
             window.addEventListener("beforeunload", function (e) {
-                if (warning()) { e.preventDefault(); e.returnValue = ""; }
+                if (!bLeavingApp && warning()) { e.preventDefault(); e.returnValue = ""; }
             });
         },
 
         /** fn is called when the user chooses to stay on the page (e.g. to put the menu selection back) */
-        attachKeep: function (fn) { aKeep.push(fn); }
+        attachKeep: function (fn) { aKeep.push(fn); },
+
+        /**
+         * Leaves the app (e.g. Sign Out): asks first when the open page has unsaved work,
+         * then calls fnLeave without the browser's own "Leave site?" prompt.
+         */
+        leaveApp: function (fnLeave) {
+            var sMsg = warning();
+            var fnGo = function () { bLeavingApp = true; fnLeave(); };
+            if (!sMsg) { fnGo(); return; }
+            ask(sMsg, fnGo);
+        }
     };
 });

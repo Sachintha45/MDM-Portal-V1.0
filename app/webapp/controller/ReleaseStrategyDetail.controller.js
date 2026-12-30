@@ -27,6 +27,9 @@ sap.ui.define([
 ) {
     "use strict";
 
+    // most approval levels (steps) one approval flow may have
+    var MAX_APPROVAL_LEVELS = 8;
+
     return Controller.extend("mdm.portal.controller.ReleaseStrategyDetail", {
 
         // ── Lifecycle ────────────────────────────────────────────────
@@ -771,6 +774,11 @@ sap.ui.define([
                 MessageToast.show("Save the approval flow first before adding approval levels.");
                 return;
             }
+            if (this._getLoadedStepRows().length >= MAX_APPROVAL_LEVELS) {
+                MessageBox.warning("An approval flow can have at most " + MAX_APPROVAL_LEVELS +
+                    " approval levels. Remove one before adding another.");
+                return;
+            }
             this._openStepDialog(null);
         },
 
@@ -784,7 +792,7 @@ sap.ui.define([
 
             if (!this._oStepDialog) {
                 var oCodeSelect = new SearchComboBox({ width: "100%" });
-                var oSeqInput   = new Input({ type: "Number", placeholder: "e.g. 1", maxLength: 3 });
+                var oSeqInput   = new Input({ type: "Number", placeholder: "1 \u2013 " + MAX_APPROVAL_LEVELS, maxLength: 1 });
                 var oFlowSelect = new Select({
                     selectedKey: "SEQ",
                     items: [
@@ -823,7 +831,10 @@ sap.ui.define([
                             var oCtxBeingEdited = this._oStepDialog._oEditingCtx;
 
                             if (!sCodeId) { MessageBox.error("Approval Level is required."); return; }
-                            if (!iSeq || iSeq < 1) { MessageBox.error("Sequence must be a positive number."); return; }
+                            if (!iSeq || iSeq < 1 || iSeq > MAX_APPROVAL_LEVELS) {
+                                MessageBox.error("Sequence must be a number from 1 to " + MAX_APPROVAL_LEVELS + ".");
+                                return;
+                            }
 
                             var iEditingSeq = oCtxBeingEdited ? oCtxBeingEdited.getProperty("step_number") : null;
                             var aExisting = this._getLoadedStepRows().filter(function (o) {
@@ -892,6 +903,11 @@ sap.ui.define([
                         var iNextSeq = aExisting.reduce(function (iMax, o) {
                             return Math.max(iMax, o.step_number || 0);
                         }, 0) + 1;
+                        // past the last allowed sequence: the first free one
+                        if (iNextSeq > MAX_APPROVAL_LEVELS) {
+                            var aUsed = aExisting.map(function (o) { return o.step_number; });
+                            for (iNextSeq = 1; iNextSeq <= MAX_APPROVAL_LEVELS && aUsed.indexOf(iNextSeq) >= 0; iNextSeq++) { /* next */ }
+                        }
                         oSeqInput.setValue(String(iNextSeq));
                         oFlowSelect.setSelectedKey("SEQ");
                         oMandatorySwitch.setState(true);

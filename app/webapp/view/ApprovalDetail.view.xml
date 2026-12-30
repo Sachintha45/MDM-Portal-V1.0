@@ -93,6 +93,13 @@
                 <!-- ── Role switcher (mirrors My Requests / Create BP ACTIVE ROLE bar) ──
                      Field values are grouped exactly the way the requester filled
                      them in: pick a role here, its Field-Group tabs render below. ── -->
+                <!-- Which roles of the request the approver's release code covers (its BP role scope) -->
+                <MessageStrip text="{view>/scopeText}"
+                               type="{= ${view>/scopeType} || 'Information' }"
+                               showIcon="true"
+                               class="sapUiSmallMarginBottom"
+                               visible="{= !!${view>/scopeVisible} }"/>
+
                 <Label text="ACTIVE ROLE" class="sapUiTinyMarginBottom mdmRoleBarLabel"
                        visible="{= ${view>/roleCount} > 1 }"/>
                 <SegmentedButton id="approvalRoleBar"
@@ -102,6 +109,12 @@
                                  class="sapUiSmallMarginBottom"/>
 
                 <!-- ── Tabs: General / active role's Field Groups / Attachments / History ─── -->
+                <MessageStrip text="{view>/activeRoleScopeText}"
+                               type="Warning"
+                               showIcon="true"
+                               class="sapUiSmallMarginBottom"
+                               visible="{= !!${view>/activeRoleOutOfScope} }"/>
+
                 <IconTabBar id="approvalTabs" expanded="true" headerMode="Inline"
                             class="sapUiResponsiveContentPadding"/>
 

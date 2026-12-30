@@ -104,6 +104,12 @@
                             
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="Field Assignment" level="H4"/>
+                                <!-- filters the table: field technical name / ID / description, section ID / description -->
+                                <SearchField id="fieldSearch" width="22rem" class="sapUiSmallMarginBegin"
+                                             value="{view>/fieldSearch}"
+                                             placeholder="Search field, description or section"
+                                             liveChange=".onFieldSearch" search=".onFieldSearch"/>
+                                <Text text="{view>/fieldSearchInfo}" visible="{= !!${view>/fieldSearch} }" class="sapUiTinyMarginBegin"/>
                                 <ToolbarSpacer/>
                                 <!-- one button for both: works on the ticked sections -->
                                 <Button id="btnSectionActive" text="{view>/sectionBtnText}"
@@ -132,7 +138,7 @@
                                    }">
                                 <dragDropConfig>
                                     <dnd:DragDropInfo sourceAggregation="items" targetAggregation="items"
-                                                      dropPosition="Between" enabled="{view>/editMode}"
+                                                      dropPosition="Between" enabled="{= ${view>/editMode} &amp;&amp; !${view>/fieldSearch} }"
                                                       dragStart=".onSectionDragStart" drop=".onSectionDrop"/>
                                 </dragDropConfig>
                                 <columns>

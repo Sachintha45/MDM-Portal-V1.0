@@ -13,6 +13,21 @@ const integration = require('./integration-service');
 // padding once the number itself is longer than SEQ_WIDTH digits.
 const SEQ_WIDTH = 10;
 
+// Most approval levels (steps) one approval flow (release strategy) may have.
+const MAX_APPROVAL_LEVELS = 8;
+
+// Technical names of the fields whose value a request carries in its header,
+// not as a field value — a release strategy characteristic on one of them is
+// matched against the request's Account Group / BP Category / BP Roles /
+// Request Type (see determineReleaseStrategy).
+const HEADER_CHARACTERISTIC_FIELDS = {
+    ACCOUNT_GROUP: 'account_group', BU_GROUP: 'account_group', KTOKD: 'account_group', KTOKK: 'account_group',
+    BP_GROUPING: 'account_group', GROUPING: 'account_group',
+    BP_CATEGORY: 'bp_category', BU_TYPE: 'bp_category', CATEGORY: 'bp_category',
+    BP_ROLE: 'bp_role', BU_ROLE: 'bp_role', ROLE: 'bp_role', RLTYP: 'bp_role', BPROLE: 'bp_role',
+    REQUEST_TYPE: 'request_type'
+};
+
 /**
  * Generates the next sequential Change Request ID as a single global,
  * zero-padded running number — no category or year prefix (e.g. "0000000001",
@@ -229,7 +244,15 @@ class MDMPortalService extends cds.ApplicationService {
                     fieldValues.map((fv) => ({
                         field_id: fv.field_field_id,
                         value: fv.new_value,
-                    }))
+                    })),
+                    {
+                        cr_id,
+                        account_group: cr.account_group_account_group_id,
+                        bp_category: cr.bp_category_category_id,
+                        request_type: cr.request_type,
+                        roles: (await SELECT.from('mdm.portal.CRBPRole').columns('role_role_id')
+                            .where({ cr_cr_id: cr_id })).map(r => r.role_role_id)
+                    }
                 );
 
                 if (!strategyResult || !strategyResult.strategy_id) {
@@ -707,6 +730,37 @@ class MDMPortalService extends cds.ApplicationService {
             }
         };
 
+        // A request's header data as strategy values: { account_group: [...],
+        // bp_category: [...], request_type: [...], bp_role: [...] }. Account group
+        // and BP role are given by their portal ID and by their S/4HANA name
+        // (grouping / role, e.g. ZFDO, FLCU01), so a condition may use either.
+        this._strategyHeaderValues = async function (oHeader) {
+            const o = {};
+            if (!oHeader) { return o; }
+            const add = (sKind, a) => {
+                const aVals = [...new Set(a.filter(Boolean).map(String))];
+                if (aVals.length) { o[sKind] = aVals; }
+            };
+            try {
+                if (oHeader.account_group) {
+                    const ag = await SELECT.one.from('mdm.portal.AccountGroup')
+                        .columns('technical_name', 'bp_account_group').where({ account_group_id: oHeader.account_group });
+                    add('account_group', [oHeader.account_group, ag && ag.technical_name, ag && ag.bp_account_group]);
+                }
+                add('bp_category', [oHeader.bp_category]);
+                add('request_type', [oHeader.request_type]);
+                const aRoles = (oHeader.roles || []).filter(Boolean);
+                if (aRoles.length) {
+                    const aRows = await SELECT.from('mdm.portal.BPRole')
+                        .columns('role_id', 'technical_name').where({ role_id: { in: aRoles } });
+                    add('bp_role', aRoles.concat(aRows.map(r => r.technical_name)));
+                }
+            } catch (e) {
+                console.error('[strategy] Could not read the header values of the request:', e.message);
+            }
+            return o;
+        };
+
         // Determines the release strategy (approval flow) for a submitted
         // request by matching its field values against each active
         // strategy's ReleaseStrategyValue conditions. Only condition rows
@@ -718,18 +772,43 @@ class MDMPortalService extends cds.ApplicationService {
         // Strategies are tried in priority order (lowest first); the first
         // one whose conditions are all met wins. A strategy with NO condition
         // rows at all (the "Fallback" pattern) matches unconditionally.
+        // Only strategies valid today count (Valid From ≤ today ≤ Valid To).
+        // oHeader (optional): the request's header data — { account_group,
+        // bp_category, request_type, roles: [role_id …] }. These are not field
+        // values of the request, so a characteristic on such a field (Account
+        // Group, BP Category, BP Role, Request Type — see HEADER_CHARACTERISTIC_FIELDS)
+        // is matched against them when the request has no field value for it.
+        // Every decision is logged as "[strategy] CR …" for the functional team.
         this.determineReleaseStrategy = async function (
             masterDataTypeId,
             scenarioCode,
-            values
+            values,
+            oHeader
         ) {
-            const strategies = await SELECT.from('mdm.portal.ReleaseStrategy')
+            const sLogCr = (oHeader && oHeader.cr_id) || '(new)';
+            const sToday = new Date().toISOString().slice(0, 10);
+            const aAll = await SELECT.from('mdm.portal.ReleaseStrategy')
                 .where({ master_data_type_master_data_type_id: masterDataTypeId, active: true })
-                .orderBy('priority');
+                .orderBy('priority', 'strategy_id');
+            const strategies = aAll.filter((o) => {
+                const sFrom = o.valid_from ? String(o.valid_from).slice(0, 10) : '';
+                const sTo = o.valid_to ? String(o.valid_to).slice(0, 10) : '';
+                const bValid = (!sFrom || sFrom <= sToday) && (!sTo || sTo >= sToday);
+                if (!bValid) {
+                    console.log(`[strategy] CR ${sLogCr}: ${o.strategy_id} skipped — valid ${sFrom || '…'} to ${sTo || '…'}, today is ${sToday}`);
+                }
+                return bValid;
+            });
 
             if (!strategies.length) {
+                console.warn(`[strategy] CR ${sLogCr}: no active strategy valid today for ${masterDataTypeId}`);
                 return null;
             }
+
+            // header values the request carries outside its field values
+            const oHeaderValues = await this._strategyHeaderValues(oHeader);
+            // field_id -> technical name, read once per call
+            const oTechCache = {};
 
             // Group the CR's own submitted values by field_id. A field can
             // have more than one value if the BP is being extended to
@@ -762,7 +841,10 @@ class MDMPortalService extends cds.ApplicationService {
                     // instead of silently matching to something that can
                     // never notify an approver.
                     const oResult = await this._finalizeStrategyMatch(Object.assign({}, oStrategy, { _fallback: true }));
-                    if (oResult) { return oResult; }
+                    if (oResult) {
+                        console.log(`[strategy] CR ${sLogCr}: ${oStrategy.strategy_id} (priority ${oStrategy.priority}) selected — fallback, no conditions`);
+                        return oResult;
+                    }
                     continue;
                 }
 
@@ -799,11 +881,29 @@ class MDMPortalService extends cds.ApplicationService {
                     // the request's value(s) for this field; a field with several
                     // values (e.g. two sales orgs) meets the row when one of them
                     // does. A field the request left empty never meets it.
-                    const aCrValues = Array.from(oCrValuesByField[oChar.field_field_id] || []);
+                    let aCrValues = Array.from(oCrValuesByField[oChar.field_field_id] || []);
+                    let sSource = 'field value';
+                    if (!aCrValues.length) {
+                        if (!(oChar.field_field_id in oTechCache)) {
+                            const oFm = await SELECT.one.from('mdm.portal.FieldMaster')
+                                .columns('technical_name').where({ field_id: oChar.field_field_id });
+                            oTechCache[oChar.field_field_id] = oFm && oFm.technical_name
+                                ? String(oFm.technical_name).toUpperCase() : '';
+                        }
+                        const sKind = HEADER_CHARACTERISTIC_FIELDS[oTechCache[oChar.field_field_id]];
+                        if (sKind && oHeaderValues[sKind]) {
+                            aCrValues = oHeaderValues[sKind];
+                            sSource = 'request ' + sKind.replace(/_/g, ' ');
+                        }
+                    }
                     const bRowMet = aCrValues.some((sCrVal) =>
                         this._evaluateStrategyCondition(oCheck, sCrVal, oChar.data_type));
 
                     if (!bRowMet) {
+                        console.log(`[strategy] CR ${sLogCr}: ${oStrategy.strategy_id} (priority ${oStrategy.priority}) not met — ` +
+                            `${sCharacteristicId} (field ${oChar.field_field_id}) ${oCond.operator} ` +
+                            `${[oCond.value_from, oCond.value_to].filter(Boolean).join('..')}; request has ` +
+                            `${aCrValues.length ? aCrValues.join(', ') + ' (' + sSource + ')' : 'no value'}`);
                         bStrategyMatches = false;
                         break; // one condition not met: this strategy does not apply
                     }
@@ -811,7 +911,11 @@ class MDMPortalService extends cds.ApplicationService {
 
                 if (bStrategyMatches) {
                     const oResult = await this._finalizeStrategyMatch(oStrategy);
-                    if (oResult) { return oResult; }
+                    if (oResult) {
+                        console.log(`[strategy] CR ${sLogCr}: ${oStrategy.strategy_id} (priority ${oStrategy.priority}) selected — all conditions met`);
+                        return oResult;
+                    }
+                    console.warn(`[strategy] CR ${sLogCr}: ${oStrategy.strategy_id} matches but has no approval steps — skipped`);
                     // Matched on conditions but has zero steps configured —
                     // same reasoning as the unconditional branch above:
                     // don't treat it as usable, keep looking.
@@ -1133,27 +1237,30 @@ class MDMPortalService extends cds.ApplicationService {
             return aStages;
         };
 
-        // Looks up the real approver for ONE specific release step, via
-        // ReleaseCodeUser (the users/groups actively assigned to that
-        // step's release code). Falls back to fallbackId if no active
-        // approver exists. If a release code has multiple active users
-        // assigned, this just takes the first one — a real design might
-        // notify all of them, or define a single "primary" approver concept.
-        this._lookupApproverForStep = async function (step, fallbackId) {
+        // Every active user of ONE release step's release code (ReleaseCodeUser),
+        // in a stable order; [] when the code has none or the lookup fails.
+        // Each of them may approve the step, so each one is notified.
+        this._lookupApproversForStep = async function (step) {
             try {
-                if (!step || !step.release_code_release_code_id) { return fallbackId; }
-
-                const approver = await SELECT.one.from('mdm.portal.ReleaseCodeUser')
+                if (!step || !step.release_code_release_code_id) { return []; }
+                const aUsers = await SELECT.from('mdm.portal.ReleaseCodeUser')
+                    .columns('user_id')
                     .where({
                         release_code_release_code_id: step.release_code_release_code_id,
                         active: true
-                    });
-
-                return approver ? approver.user_id : fallbackId;
+                    })
+                    .orderBy('user_id');
+                return [...new Set(aUsers.map(u => u.user_id).filter(Boolean))];
             } catch (e) {
-                console.error(`[workflow] Approver lookup failed for step ${step && step.step_number}, falling back:`, e.message);
-                return fallbackId;
+                console.error(`[workflow] Approver lookup failed for step ${step && step.step_number}:`, e.message);
+                return [];
             }
+        };
+
+        // The first active user of a step's release code, fallbackId when there is none.
+        this._lookupApproverForStep = async function (step, fallbackId) {
+            const aUsers = await this._lookupApproversForStep(step);
+            return aUsers[0] || fallbackId;
         };
 
         // Convenience used at CR-submission time — looks up the approver
@@ -1273,8 +1380,11 @@ class MDMPortalService extends cds.ApplicationService {
             }
         };
 
+        // approverEmail: one user, or an array of users — every active user of the
+        // step's release code may approve it, so each one gets the notification.
         this._triggerApprovalWorkflow = async function (crId, stepNumber, strategyId, approverEmail, releaseCodeId) {
-            // In-app notification for the approver — written independently
+            const aRecipients = [...new Set([].concat(approverEmail || []).filter(Boolean))];
+            // In-app notification for the approver(s) — written independently
             // of the BPA call below (own try/catch) so a temporarily broken
             // destination/BPA definition still leaves a visible, queryable
             // record that this step is now theirs to act on.
@@ -1284,22 +1394,24 @@ class MDMPortalService extends cds.ApplicationService {
             try {
                 const sLevel = await this._approvalLevelLabel(releaseCodeId);
                 const sAbout = await this._crShortDescription(crId);
-                await cds.db.run(
-                    INSERT.into('mdm.portal.Notification').entries([{
-                        notification_id: uuid(),
-                        cr_cr_id: crId,
-                        event_type: 'ASSIGNED',
-                        recipient: approverEmail,
-                        channel: 'IN_APP',
-                        subject: sLevel
-                            ? `Change Request ${crId} needs your approval as ${sLevel}`
-                            : `Change Request ${crId} needs your approval`,
-                        body: `Change request ${crId}${sAbout} is waiting for your approval` +
-                            (sLevel ? ` as ${sLevel}` : '') + `. Open My Approvals to review it.`,
-                        status: 'SENT',
-                        sent_at: new Date()
-                    }])
-                );
+                if (aRecipients.length) {
+                    await cds.db.run(
+                        INSERT.into('mdm.portal.Notification').entries(aRecipients.map(sRecipient => ({
+                            notification_id: uuid(),
+                            cr_cr_id: crId,
+                            event_type: 'ASSIGNED',
+                            recipient: sRecipient,
+                            channel: 'IN_APP',
+                            subject: sLevel
+                                ? `Change Request ${crId} needs your approval as ${sLevel}`
+                                : `Change Request ${crId} needs your approval`,
+                            body: `Change request ${crId}${sAbout} is waiting for your approval` +
+                                (sLevel ? ` as ${sLevel}` : '') + `. Open My Approvals to review it.`,
+                            status: 'SENT',
+                            sent_at: new Date()
+                        })))
+                    );
+                }
             } catch (notifyError) {
                 console.error(
                     `[notify] Failed to write ASSIGNED notification for CR ${crId} step ${stepNumber}:`,
@@ -1318,11 +1430,12 @@ class MDMPortalService extends cds.ApplicationService {
                             cr_id: crId,
                             step_number: stepNumber,
                             Strategy_id: strategyId,
-                            approverEmail: approverEmail
+                            // several approvers: comma-separated, as BPA's task recipients take them
+                            approverEmail: aRecipients.join(',')
                         }
                     }
                 });
-                console.log(`[workflow] Started BPA workflow instance for CR ${crId}, step ${stepNumber} (approver: ${approverEmail})`);
+                console.log(`[workflow] Started BPA workflow instance for CR ${crId}, step ${stepNumber} (approver(s): ${aRecipients.join(', ')})`);
             } catch (workflowError) {
                 console.error(
                     `[workflow] Failed to start BPA workflow for ${crId} step ${stepNumber}:`,
@@ -1336,28 +1449,29 @@ class MDMPortalService extends cds.ApplicationService {
         // Triggers a workflow instance for EVERY step in one "stage" (a
         // stage has more than one step when they're marked Parallel — e.g.
         // SMG + FIN running together) — each gets notified simultaneously.
-        // The step's real approver (an active user of its release code) is
-        // also written to CRReleaseStep.assigned_to, so the request shows who
-        // each parallel step went to. When the code has no active user the
-        // notification goes to fallbackApproverId (unchanged) and assigned_to
-        // stays empty.
+        // Every active user of a step's release code is notified, as any of
+        // them may approve it. When the code has exactly one active user, that
+        // user is written to CRReleaseStep.assigned_to, so the request shows who
+        // the step went to; with several users it stays empty (the release
+        // code says who may act). When the code has no active user the
+        // notification goes to fallbackApproverId and assigned_to stays empty.
         this._triggerStage = async function (crId, strategyId, stage, fallbackApproverId) {
             for (const step of (stage || [])) {
-                const sRealApprover = await this._lookupApproverForStep(step, null);
-                const sApprover = sRealApprover || fallbackApproverId;
-                if (sRealApprover) {
+                const aApprovers = await this._lookupApproversForStep(step);
+                if (aApprovers.length === 1) {
                     try {
                         await cds.db.run(UPDATE('mdm.portal.CRReleaseStep')
-                            .set({ assigned_to: sRealApprover })
+                            .set({ assigned_to: aApprovers[0] })
                             .where({ cr_cr_cr_id: crId, step_number: step.step_number, sequence_within_step: step.sequence_within_step }));
                     } catch (e) {
                         console.error(`[workflow] Could not record the approver of CR ${crId} step ${step.step_number}:`, e.message);
                     }
-                } else {
+                } else if (!aApprovers.length) {
                     console.warn(`[workflow] CR ${crId} step ${step.step_number}: release code ` +
                         `${step.release_code_release_code_id} has no active user — notifying ${fallbackApproverId} instead.`);
                 }
-                await this._triggerApprovalWorkflow(crId, step.step_number, strategyId, sApprover, step.release_code_release_code_id);
+                const aRecipients = aApprovers.length ? aApprovers : [fallbackApproverId];
+                await this._triggerApprovalWorkflow(crId, step.step_number, strategyId, aRecipients, step.release_code_release_code_id);
             }
         };
 
@@ -1366,8 +1480,15 @@ class MDMPortalService extends cds.ApplicationService {
         // not block the change itself.
         this._notifyApproversOfChange = async function (crId, actorId) {
             try {
+                // the stage waiting for approval: the first one with a step not yet approved
                 const aStages = await this._computeApprovalStages(crId);
-                const aApprovers = [...new Set((aStages[0] || []).map(s => s.assigned_to).filter(Boolean))];
+                const aOpen = (aStages.find(st => st.some(s => s.status !== 'APPROVED')) || [])
+                    .filter(s => s.status !== 'APPROVED');
+                const aApprovers = [];
+                for (const s of aOpen) {
+                    const aUsers = await this._lookupApproversForStep(s);
+                    (aUsers.length ? aUsers : [s.assigned_to]).forEach(u => { if (u && !aApprovers.includes(u)) { aApprovers.push(u); } });
+                }
                 if (!aApprovers.length) { return; }
                 const sAbout = await this._crShortDescription(crId);
                 await cds.db.run(INSERT.into('mdm.portal.Notification').entries(aApprovers.map(a => ({
@@ -1842,6 +1963,45 @@ class MDMPortalService extends cds.ApplicationService {
             // dropdown values belong to the field
             await DELETE.from('mdm.portal.FieldOption').where({ field_field_id: sFieldId });
             await DELETE.from('mdm.portal.GridColumnOption').where({ field_field_id: sFieldId });
+        });
+
+        // =====================================================================
+        //  APPROVAL LEVELS: an approval flow (release strategy) has at most
+        //  MAX_APPROVAL_LEVELS steps, numbered (Sequence) 1 to MAX_APPROVAL_LEVELS.
+        // =====================================================================
+        const checkStepNumber = (req, iStep) => {
+            if (iStep === undefined || iStep === null) { return true; }
+            const n = Number(iStep);
+            if (!Number.isInteger(n) || n < 1 || n > MAX_APPROVAL_LEVELS) {
+                req.error(400, `Sequence must be a number from 1 to ${MAX_APPROVAL_LEVELS}.`);
+                return false;
+            }
+            return true;
+        };
+        this.before(['CREATE', 'UPDATE'], 'ReleaseStrategySteps', async (req) => {
+            const d = req.data || {};
+            if (!checkStepNumber(req, d.step_number)) { return; }
+            if (req.event !== 'CREATE') { return; }
+            // the approval flow: in the data, or the parent of /ReleaseStrategies(...)/steps
+            const oParent = (req.params && req.params[0] && typeof req.params[0] === 'object') ? req.params[0] : {};
+            const sStrategy = d.strategy_strategy_id || oParent.strategy_id;
+            const sMdt = d.strategy_master_data_type_master_data_type_id || oParent.master_data_type_master_data_type_id;
+            if (!sStrategy) { return; }
+            const oWhere = { strategy_strategy_id: sStrategy };
+            if (sMdt) { oWhere.strategy_master_data_type_master_data_type_id = sMdt; }
+            const aSteps = await SELECT.from('mdm.portal.ReleaseStrategyStep').columns('step_number').where(oWhere);
+            const iOthers = aSteps.filter(o => o.step_number !== Number(d.step_number)).length;
+            if (iOthers >= MAX_APPROVAL_LEVELS) {
+                req.error(400, `An approval flow can have at most ${MAX_APPROVAL_LEVELS} approval levels.`);
+            }
+        });
+        this.before(['CREATE', 'UPDATE'], 'ReleaseStrategies', (req) => {
+            const aSteps = (req.data && req.data.steps) || null;
+            if (!Array.isArray(aSteps)) { return; }
+            if (aSteps.length > MAX_APPROVAL_LEVELS) {
+                return req.error(400, `An approval flow can have at most ${MAX_APPROVAL_LEVELS} approval levels.`);
+            }
+            aSteps.every(o => checkStepNumber(req, o.step_number));
         });
 
         // =====================================================================
@@ -2463,7 +2623,14 @@ class MDMPortalService extends cds.ApplicationService {
                         strategyResult = await this.determineReleaseStrategy(
                             'BUSINESS PARTNER', // this action always creates BP requests — see the INSERT above
                             'BP_CREATE',
-                            aFvRows.map(fv => ({ field_id: fv.field_id, value: fv.new_value }))
+                            aFvRows.map(fv => ({ field_id: fv.field_id, value: fv.new_value })),
+                            {
+                                cr_id: sCrId,
+                                account_group,
+                                bp_category,
+                                request_type,
+                                roles: bp_roles.map(r => r.role_id)
+                            }
                         );
                     } catch (eStrategy) {
                         console.error(`[SaveBPChangeRequest] Failed to determine release strategy for CR ${sCrId}:`, eStrategy.message);
