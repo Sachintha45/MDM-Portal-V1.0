@@ -73,7 +73,7 @@
                                     <VBox>
                                         <Label text="Source Field" required="true" labelFor="selField"/>
                                         <mdm:SearchComboBox id="selField" width="100%" editable="{view>/editMode}" selectionChange=".onFieldChange"
-                                                items="{path: '/FieldMasters', sorter: {path: 'field_id'}}">
+                                                items="{path: '/FieldMasters', sorter: {path: 'field_id'}, length: 5000}">
                                             <core:Item key="{field_id}" text="{field_id} — {technical_name} — {description}"/>
                                         </mdm:SearchComboBox>
 

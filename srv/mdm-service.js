@@ -1257,20 +1257,6 @@ class MDMPortalService extends cds.ApplicationService {
             }
         };
 
-        // The users who must ALL approve a step before it counts as approved:
-        // the active USER entries of its release code, lower case. [] when it
-        // has none (then one approval completes the step, as before).
-        // GROUP entries are left out: a group never approves by itself.
-        this._requiredApproversForStep = async function (step) {
-            if (!step || !step.release_code_release_code_id) { return []; }
-            const aUsers = await SELECT.from('mdm.portal.ReleaseCodeUser')
-                .columns('user_id', 'assignment_type')
-                .where({ release_code_release_code_id: step.release_code_release_code_id, active: true });
-            return [...new Set(aUsers
-                .filter(u => u.user_id && u.assignment_type !== 'GROUP')
-                .map(u => String(u.user_id).toLowerCase()))].sort();
-        };
-
         // Who approved this step in the current approval round (lower case).
         // A new round (resubmission) creates the step rows again, so only
         // decisions made after the step was created count.
@@ -1579,10 +1565,9 @@ class MDMPortalService extends cds.ApplicationService {
                 throw oDone;
             }
 
-            // Every active user of the step's release code must approve it.
-            // Until the last of them has, the step stays IN_PROGRESS and the
-            // request does not move on. One reject / send back ends it.
-            let aStillWaiting = [];
+            // The users of a step's release code approve in parallel: the first
+            // approval by any one of them completes the step and the request moves
+            // on to the next level. One reject / send back ends it.
             if (decision === 'APPROVE') {
                 const sActor = String(actorId || '').toLowerCase();
                 const aApprovedBy = await this._approvalsOfStep(crId, step);
@@ -1591,14 +1576,11 @@ class MDMPortalService extends cds.ApplicationService {
                     oTwice.status = 400;
                     throw oTwice;
                 }
-                const aRequired = await this._requiredApproversForStep(step);
-                aStillWaiting = aRequired.filter(u => u !== sActor && !aApprovedBy.includes(u));
             }
-            const bStepDone = !aStillWaiting.length;
 
             // Final approval: run the SAP checks again (SAP data may have changed since
             // the request was submitted). E / T stop the approval before anything is written.
-            if (decision === 'APPROVE' && bStepDone) {
+            if (decision === 'APPROVE') {
                 const aStagesPre = await this._computeApprovalStages(crId);
                 const iIdx = aStagesPre.findIndex(st => st.some(s => s.step_number === stepNumber));
                 if (iIdx >= 0 && iIdx === aStagesPre.length - 1) {
@@ -1616,7 +1598,7 @@ class MDMPortalService extends cds.ApplicationService {
                     sequence_within_step: step.sequence_within_step
                 })
                 .set({
-                    status: decision === 'APPROVE' ? (bStepDone ? 'APPROVED' : 'IN_PROGRESS')
+                    status: decision === 'APPROVE' ? 'APPROVED'
                         : decision === 'REJECT' ? 'REJECTED' : 'SENT_BACK',
                     acted_by: actorId,
                     acted_at: new Date(),
@@ -1724,15 +1706,9 @@ class MDMPortalService extends cds.ApplicationService {
                 oPostResult = await this._postApprovedCr(crId, actorId);
             }
 
-            if (aStillWaiting.length) {
-                console.log(`[approval] CR ${crId} step ${stepNumber}: approved by ${actorId}, still waiting for ${aStillWaiting.join(', ')}`);
-            }
-
             return {
                 success: true,
-                message: aStillWaiting.length
-                    ? `Your approval of ${crId} is recorded. It still needs the approval of ${aStillWaiting.join(', ')}.`
-                    : `${crId} ${({ APPROVE: 'approved', REJECT: 'rejected', SEND_BACK: 'sent back' })[decision]}.`,
+                message: `${crId} ${({ APPROVE: 'approved', REJECT: 'rejected', SEND_BACK: 'sent back' })[decision]}.`,
                 nextStageTriggered: bTriggeredNextStage,
                 fullyApproved: bFullyApproved,
                 postingAttempted: !!oPostResult,
