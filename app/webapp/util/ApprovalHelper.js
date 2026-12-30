@@ -63,6 +63,20 @@ sap.ui.define([], function () {
         return [];
     }
 
+    // The users who approved a step in its current round, from a request's decisions.
+    function _approversOfStep(aDecisions, step) {
+        var tFrom = step.createdAt ? new Date(step.createdAt).getTime() : 0;
+        var aUsers = [];
+        (aDecisions || []).forEach(function (d) {
+            if (d.action === "APPROVE" && d.step_number === step.step_number && d.acted_by &&
+                (!d.acted_at || new Date(d.acted_at).getTime() >= tFrom) &&
+                aUsers.indexOf(d.acted_by) < 0) {
+                aUsers.push(d.acted_by);
+            }
+        });
+        return aUsers;
+    }
+
     return {
 
         /**
@@ -73,6 +87,9 @@ sap.ui.define([], function () {
          * every step is already APPROVED (CR fully released).
          */
         currentStageSteps: _currentStageSteps,
+
+        /** The users who approved a step in its current round (aDecisions: CRApprovalDecisions of the request). */
+        approversOfStep: _approversOfStep,
 
         /** Resolves the logged-in user's ID via the getCurrentUser function. */
         getCurrentUserId: function (oModel) {
