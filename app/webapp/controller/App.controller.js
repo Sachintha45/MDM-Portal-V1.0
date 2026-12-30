@@ -464,7 +464,22 @@ sap.ui.define([
                     REJECTED: "High", SENT_BACK: "Medium", ASSIGNED: "Medium",
                     APPROVED: "Low", ESCALATED: "High", POSTED: "Low", POSTING_FAILED: "High"
                 };
+                // Newest first: a waiting request is dated by when it reached this
+                // user (its latest ASSIGNED notification), else by its submit date.
+                var fnTime = function (v) {
+                    var t = v ? new Date(v).getTime() : NaN;
+                    return isNaN(t) ? 0 : t;
+                };
+                var mAssignedAt = {};
+                aRes[1].forEach(function (n) {
+                    if (n.event_type !== "ASSIGNED" || !n.cr_cr_id) { return; }
+                    var t = fnTime(n.sent_at || n.createdAt);
+                    if (t > (mAssignedAt[n.cr_cr_id] || 0)) { mAssignedAt[n.cr_cr_id] = t; }
+                });
                 var aPending = aRes[0].map(function (r) {
+                    return { r: r, t: mAssignedAt[r.cr_id] || fnTime(r.submitted_at) };
+                }).sort(function (a, b) { return b.t - a.t; }).map(function (o) {
+                    var r = o.r;
                     var aDesc = [];
                     if (r.requester)         { aDesc.push("Requested by " + r.requester); }
                     if (r.release_code_id)   { aDesc.push("Release code " + r.release_code_id); }
@@ -474,7 +489,7 @@ sap.ui.define([
                         step_number: r.step_number,
                         title      : "CR " + r.cr_id + (r.subject ? " \u2014 " + r.subject : ""),
                         body       : aDesc.join(" \u00B7 "),
-                        displayDate: that._formatNotificationDate(r.submitted_at),
+                        displayDate: that._formatNotificationDate(o.t ? new Date(o.t) : null),
                         priority   : r.due_at && new Date(r.due_at) < new Date() ? "High" : "Medium"
                     };
                 });
@@ -484,6 +499,8 @@ sap.ui.define([
                 aRes[0].forEach(function (r) { mPendingCr[r.cr_id] = true; });
                 var aLog = aRes[1].filter(function (n) {
                     return !(n.event_type === "ASSIGNED" && mPendingCr[n.cr_cr_id]);
+                }).sort(function (a, b) {
+                    return fnTime(b.sent_at || b.createdAt) - fnTime(a.sent_at || a.createdAt);
                 });
                 var aItems = aLog.map(function (n) {
                     return {
