@@ -179,7 +179,7 @@
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar>
                                 <Title text="{i18n>fieldGroupDetail.assignedFieldsDesc}" level="H4"/>
                                 <!-- filters the table: field ID / technical name / description, section ID / description -->
-                                <SearchField id="fieldSearch" width="22rem" class="sapUiSmallMarginBegin"
+                                <SearchField id="fieldSearch" width="22rem" class="sapUiSmallMarginBegin mdmToolbarSearch"
                                              value="{view>/fieldSearch}"
                                              placeholder="Search field, description or section"
                                              liveChange=".onFieldSearch" search=".onFieldSearch"/>

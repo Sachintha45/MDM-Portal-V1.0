@@ -165,7 +165,7 @@ sap.ui.define([
             var pSteps = fetchJson(
                 sBase + "/CRReleaseSteps?$filter=cr_cr_cr_id eq " + sCrKey +
                 "&$select=cr_cr_cr_id,step_number,sequence_within_step,parallel," +
-                "release_code_release_code_id,assigned_to,status,due_at,acted_by,acted_at,comment" +
+                "release_code_release_code_id,assigned_to,status,due_at,acted_by,acted_at,comment,createdAt" +
                 "&$orderby=step_number,sequence_within_step&$top=200"
             );
 
@@ -459,7 +459,11 @@ sap.ui.define([
             } else if (step.status === "SENT_BACK") {
                 sStatusText = "Sent back by " + (step.acted_by || "—") + " · " + this._fmtDate(step.acted_at);
             } else if (bIsCurrentStage) {
-                sStatusText = "Awaiting approval" + (step.due_at ? " · Due " + this._fmtDate(step.due_at) : "");
+                // every approver of the release code approves; show who already has
+                var aApprovedBy = ApprovalHelper.approversOfStep(this._aRsDecisions, step);
+                sStatusText = aApprovedBy.length
+                    ? "Approved by " + aApprovedBy.join(", ") + " · waiting for the other approvers"
+                    : "Awaiting approval" + (step.due_at ? " · Due " + this._fmtDate(step.due_at) : "");
             } else {
                 sStatusText = "Not yet reached";
             }

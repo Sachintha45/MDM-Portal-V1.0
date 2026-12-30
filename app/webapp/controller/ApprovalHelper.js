@@ -54,7 +54,36 @@ sap.ui.define([], function () {
         return [];
     }
 
+    // True when one of the decisions (the user's own APPROVE decisions) is
+    // for this step in its current round — made after the step was created.
+    function _approvedByMe(aMyApprovals, step) {
+        var tFrom = step.createdAt ? new Date(step.createdAt).getTime() : 0;
+        return (aMyApprovals || []).some(function (d) {
+            return d.cr_cr_id === step.cr_cr_cr_id && d.step_number === step.step_number &&
+                (!d.acted_at || new Date(d.acted_at).getTime() >= tFrom);
+        });
+    }
+
+    // The users who approved a step in its current round, from a request's decisions.
+    function _approversOfStep(aDecisions, step) {
+        var tFrom = step.createdAt ? new Date(step.createdAt).getTime() : 0;
+        var aUsers = [];
+        (aDecisions || []).forEach(function (d) {
+            if (d.action === "APPROVE" && d.step_number === step.step_number && d.acted_by &&
+                (!d.acted_at || new Date(d.acted_at).getTime() >= tFrom) &&
+                aUsers.indexOf(d.acted_by) < 0) {
+                aUsers.push(d.acted_by);
+            }
+        });
+        return aUsers;
+    }
+
     return {
+
+        approvedByMe: _approvedByMe,
+
+        /** The users who approved a step in its current round (aDecisions: CRApprovalDecisions of the request). */
+        approversOfStep: _approversOfStep,
 
         /**
          * Groups steps (already filtered to ONE cr_id) by step_number and
@@ -99,9 +128,16 @@ sap.ui.define([], function () {
                 "' and active eq true&$select=release_code_release_code_id&$top=200"
             );
 
-            return Promise.all([pCrs, pMyCodes]).then(function (aResults) {
+            // my approvals — a step I already approved waits only for the others
+            var pMyApprovals = _fetchJson(
+                sBase + "/CRApprovalDecisions?$filter=acted_by eq '" + encodeURIComponent(sUserId.replace(/'/g, "''")) +
+                "' and action eq 'APPROVE'&$select=cr_cr_id,step_number,acted_at&$orderby=acted_at desc&$top=5000"
+            );
+
+            return Promise.all([pCrs, pMyCodes, pMyApprovals]).then(function (aResults) {
                 var aCrs     = aResults[0] || [];
                 var aMyCodes = (aResults[1] || []).map(function (c) { return c.release_code_release_code_id; });
+                var aMyApprovals = aResults[2] || [];
 
                 if (!aCrs.length) { return []; }
 
@@ -124,7 +160,7 @@ sap.ui.define([], function () {
                     return _fetchJson(
                         sBase + "/CRReleaseSteps?$filter=(" + aChunk.join(" or ") + ")" +
                         "&$select=cr_cr_cr_id,step_number,sequence_within_step," +
-                        "release_code_release_code_id,assigned_to,status,due_at&$top=5000"
+                        "release_code_release_code_id,assigned_to,status,due_at,createdAt&$top=5000"
                     );
                 });
 
@@ -142,10 +178,10 @@ sap.ui.define([], function () {
                     Object.keys(mStepsByCr).forEach(function (sCrId) {
                         var aCurrentStage = _currentStageSteps(mStepsByCr[sCrId]);
                         aCurrentStage.forEach(function (step) {
-                            var bMine = step.status === "PENDING" && (
+                            var bMine = (step.status === "PENDING" || step.status === "IN_PROGRESS") && (
                                 (step.assigned_to && step.assigned_to === sUserId) ||
                                 aMyCodes.indexOf(step.release_code_release_code_id) >= 0
-                            );
+                            ) && !_approvedByMe(aMyApprovals, step);
                             if (!bMine) { return; }
 
                             var cr = mCrById[sCrId] || {};

@@ -772,3 +772,22 @@ html body .sapMListTbl th.mdmGridBtnCol .sapMColumnHeader { overflow: visible !i
 .mdmBpDisplay > .sapMPage { height: auto !important; }
 .mdmBpDisplay > .sapMPage { position: static; }
 .mdmBpDisplay > .sapMPage > section { position: static; overflow: visible; }
+
+/* ---------- Search field in a panel toolbar (Field Assignment of a BP role, Assigned
+   Fields of a section): the same height and font size as the toolbar buttons (1.75rem,
+   see .sapMITBContent .sapMBtn in IntellectTheme.css) ---------- */
+html body .mdmToolbarSearch.sapMSF { height: 1.75rem !important; min-height: 1.75rem !important; margin-top: 0 !important; margin-bottom: 0 !important; }
+html body .mdmToolbarSearch.sapMSF .sapMSFF {
+    height: 1.75rem !important; min-height: 1.75rem !important; box-sizing: border-box !important;
+}
+html body .mdmToolbarSearch.sapMSF .sapMSFI,
+html body .mdmToolbarSearch.sapMSF input {
+    height: 100% !important; font-size: 0.875rem !important; line-height: normal !important;
+}
+html body .mdmToolbarSearch.sapMSF input::placeholder { font-size: 0.875rem !important; }
+html body .mdmToolbarSearch.sapMSF .sapMSFB {
+    height: 1.625rem !important; width: 1.75rem !important; min-width: 1.75rem !important;
+    line-height: 1.625rem !important; display: inline-flex !important; align-items: center !important; justify-content: center !important;
+}
+html body .mdmToolbarSearch.sapMSF .sapMSFB::before,
+html body .mdmToolbarSearch.sapMSF .sapMSFB .sapUiIcon { font-size: 0.875rem !important; line-height: 1.625rem !important; }

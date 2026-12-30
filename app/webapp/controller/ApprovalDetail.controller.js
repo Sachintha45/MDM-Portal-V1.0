@@ -22,13 +22,14 @@ sap.ui.define([
     "sap/m/Button",
     "sap/m/Input",
     "sap/ui/core/Icon",
-    "mdm/portal/util/ApprovalHelper"
+    "mdm/portal/util/ApprovalHelper",
+    "sap/ui/core/mvc/XMLView"
 ], function (
     Controller, JSONModel, MessageBox, MessageToast, MessageStrip,
     IconTabFilter, SegmentedButtonItem, Panel, Title, Label, Text, ObjectStatus,
     Table, Column, ColumnListItem, ObjectIdentifier,
     VBox, HBox, Dialog, TextArea, Button, Input, Icon,
-    ApprovalHelper
+    ApprovalHelper, XMLView
 ) {
     "use strict";
 
@@ -53,6 +54,16 @@ sap.ui.define([
             this._mRoleMeta  = {};
             this._mReleaseCodeMeta = {};
 
+            // The request in the Create BP layout (as in My Requests): display mode,
+            // with the roles in the approver's scope editable (setEditableRoles)
+            this._pBpView = this.getOwnerComponent().runAsOwner(function () {
+                return XMLView.create({ viewName: "mdm.portal.view.CreateBp", viewData: { display: true } });
+            }).then(function (oView) {
+                oView.addStyleClass("mdmBpDisplay");
+                this.byId("bpFormHost").addItem(oView);
+                return oView;
+            }.bind(this));
+
             var oRouter = this.getOwnerComponent().getRouter();
             oRouter.getRoute("approvalDetail").attachPatternMatched(this._onRouteMatched, this);
         },
@@ -76,6 +87,10 @@ sap.ui.define([
             oVm.setProperty("/busy", true);
             oVm.setProperty("/crId", this._sCrId);
             oVm.setProperty("/hdr", {});
+            oVm.setProperty("/editNote", "");
+            this._aEditRoles = [];
+            var oMainTabs = this.byId("approvalMainTabs");
+            if (oMainTabs) { oMainTabs.setSelectedKey("data"); }
             var oTabs = this.byId("approvalTabs");
             if (oTabs) { oTabs.destroyItems(); }
             var oProgressBox = this.byId("releaseProgressBox");
@@ -96,7 +111,7 @@ sap.ui.define([
                 var pSteps = fetchJson(
                     sBase + "/CRReleaseSteps?$filter=cr_cr_cr_id eq " + sCrKey +
                     "&$select=cr_cr_cr_id,step_number,sequence_within_step,parallel," +
-                    "release_code_release_code_id,assigned_to,status,due_at,acted_by,acted_at,comment" +
+                    "release_code_release_code_id,assigned_to,status,due_at,acted_by,acted_at,comment,createdAt" +
                     "&$orderby=step_number,sequence_within_step&$top=200"
                 );
 
@@ -208,6 +223,7 @@ sap.ui.define([
                     };
                 });
 
+                that._aDecisionsRaw = aDecisionsRaw;
                 that._aDecisions = aDecisionsRaw.map(function (d) {
                     return {
                         action    : d.action || "",
@@ -319,7 +335,13 @@ sap.ui.define([
                 // in a parallel stage that is more than the stage's first step
                 var bIsCurrentStage  = aCurrentStage.some(function (s) { return s.step_number === that._iStepNumber; });
                 var bIdentityMatch   = !!oIdentityStep;
-                var bPending         = !!(that._myStep && that._myStep.status === "PENDING");
+                // every user of the release code approves the step; it stays open
+                // (IN_PROGRESS) until the last of them has
+                var sMe = String(that._sUserId || "").toLowerCase();
+                var bApprovedByMe    = !!that._myStep && ApprovalHelper.approversOfStep(aDecisionsRaw, that._myStep)
+                    .some(function (u) { return String(u).toLowerCase() === sMe; });
+                var bPending         = !!(that._myStep && (that._myStep.status === "PENDING" ||
+                    that._myStep.status === "IN_PROGRESS")) && !bApprovedByMe;
                 var bHeaderInApproval = that._oCr.status === "IN_APPROVAL";
 
                 var bActionable = bIdentityMatch && bPending && bIsCurrentStage && bHeaderInApproval;
@@ -334,6 +356,8 @@ sap.ui.define([
                     sBanner = "This step isn't the active stage right now \u2014 it may already have been actioned, or an earlier stage is still pending.";
                 } else if (!bIdentityMatch) {
                     sBanner = "You aren't an assigned approver for this step \u2014 showing read-only.";
+                } else if (bApprovedByMe && that._myStep.status === "IN_PROGRESS") {
+                    sBanner = "You have already approved this step. It is waiting for the approval of the other approvers.";
                 } else if (!bPending) {
                     sBanner = "This step has already been " + (that._myStep.status || "").toLowerCase().replace(/_/g, " ") + ".";
                 }
@@ -362,6 +386,7 @@ sap.ui.define([
                 ]);
             }).then(function () {
                 that._renderAll();
+                that._showRequestForm();
                 oVm.setProperty("/busy", false);
             }).catch(function (oErr) {
                 oVm.setProperty("/busy", false);
@@ -603,8 +628,11 @@ sap.ui.define([
             } else if (bIsCurrentStage) {
                 var bIsMine = this._myStep && this._myStep.step_number === step.step_number &&
                     this._myStep.release_code_release_code_id === step.release_code_release_code_id;
+                var aApprovedBy = ApprovalHelper.approversOfStep(this._aDecisionsRaw, step);
                 sState = "Warning"; sIcon = "sap-icon://pending";
-                sMeta = bIsMine
+                sMeta = aApprovedBy.length
+                    ? "Approved by " + aApprovedBy.join(", ") + " \u00b7 waiting for the other approvers"
+                    : bIsMine
                     ? "Assigned to you" + (step.due_at ? " \u00b7 Due " + this._fmtDate(step.due_at) : "")
                     : "Pending" + (step.assigned_to ? " (" + step.assigned_to + ")" : "");
             } else {
@@ -975,9 +1003,86 @@ sap.ui.define([
             if (aItems.length) { oTabs.setSelectedKey(aItems[0].getKey()); }
         },
 
+        // The Request Data tab: the request in the Create BP layout. While the approver
+        // can decide, the roles in their scope can be changed there; the changes are
+        // saved when they approve.
+        _showRequestForm: function () {
+            var that = this;
+            var bActionable = !!this._oViewModel.getProperty("/actionable");
+            this._aEditRoles = bActionable
+                ? (this._aCrRoleIds || []).filter(function (s) { return that._isRoleInMyScope(s); })
+                : [];
+            var fnName = function (s) { return s + (that._mRoleMeta[s] ? " (" + that._mRoleMeta[s] + ")" : ""); };
+            this._oViewModel.setProperty("/editNote", this._aEditRoles.length
+                ? "You can change the data of " + this._aEditRoles.map(fnName).join(", ") +
+                  " before you approve. Your changes are saved when you approve; they are not kept when you reject or send back." +
+                  (this._aEditRoles.length < (this._aCrRoleIds || []).length ? " The other roles are view only." : "")
+                : "");
+            var sCrId = this._sCrId;
+            this._pBpView.then(function (oView) {
+                var oCtl = oView.getController();
+                oCtl.setEditableRoles(that._aEditRoles);
+                oCtl.displayRequest(sCrId);
+            });
+        },
+
         // ── Actions ───────────────────────────────────────────────────
 
-        onApprove:  function () { this._openDecisionDialog("APPROVE"); },
+        onApprove: function () {
+            var that = this;
+            if (!(this._aEditRoles || []).length) { this._openDecisionDialog("APPROVE"); return; }
+            this._pBpView.then(function (oView) {
+                var oChanges = oView.getController().getApproverChanges();
+                if (oChanges.errors.length) {
+                    that.byId("approvalMainTabs").setSelectedKey("data");
+                    MessageBox.error("Please correct the data before approving:\n\n" + oChanges.errors.join("\n"),
+                        { title: "Check the Data" });
+                    return;
+                }
+                that._oApproverChanges = oChanges;
+                if (oChanges.notes.length) {
+                    MessageBox.warning("Please check:\n\n" + oChanges.notes.join("\n") + "\n\nApprove anyway?", {
+                        actions: [MessageBox.Action.OK, MessageBox.Action.CANCEL],
+                        onClose: function (sAct) {
+                            if (sAct === MessageBox.Action.OK) { that._openDecisionDialog("APPROVE"); }
+                        }
+                    });
+                    return;
+                }
+                that._openDecisionDialog("APPROVE");
+            });
+        },
+
+        // Approve with changes: save the approver's changes first; resolves with the
+        // modifiedAt the decision is made on.
+        _saveApproverChanges: function () {
+            var oChanges = this._oApproverChanges;
+            var sSeen = (this._oCr && this._oCr.modifiedAt) || null;
+            if (!oChanges || !(this._aEditRoles || []).length) { return Promise.resolve(sSeen); }
+            var sUrl = this.getOwnerComponent().getModel().getServiceUrl().replace(/\/$/, "") + "/saveApproverChanges";
+            return fetch(sUrl, {
+                method : "POST",
+                headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                body   : JSON.stringify({
+                    cr_id: this._sCrId,
+                    step_number: this._iStepNumber,
+                    seen_modified_at: sSeen,
+                    field_values: oChanges.field_values
+                })
+            }).then(function (r) {
+                return r.json().then(function (d) {
+                    if (!r.ok) {
+                        var oErr = new Error("Your changes could not be saved: " + ((d.error && d.error.message) || "HTTP " + r.status));
+                        oErr.changed = r.status === 409;
+                        throw oErr;
+                    }
+                    var oRes = (d && d.value) ? d.value : d;
+                    return (oRes && oRes.modified_at) || sSeen;
+                });
+            });
+        },
+
+        onReject:   function () { this._openDecisionDialog("REJECT"); },
         onReject:   function () { this._openDecisionDialog("REJECT"); },
         onSendBack: function () { this._openDecisionDialog("SEND_BACK"); },
 
@@ -1036,17 +1141,24 @@ sap.ui.define([
 
             oVm.setProperty("/busy", true);
 
-            fetch(sUrl, {
-                method : "POST",
-                headers: { "Content-Type": "application/json", "Accept": "application/json" },
-                body   : JSON.stringify({
-                    cr_id: this._sCrId,
-                    step_number: this._iStepNumber,
-                    comment: sComment,
-                    action: sAction,
-                    // the version on screen: refused if the requester changed it since
-                    seen_modified_at: (this._oCr && this._oCr.modifiedAt) || null
-                })
+            // Approve: the approver's own changes are saved first
+            var pSeen = sAction === "APPROVE"
+                ? this._saveApproverChanges()
+                : Promise.resolve((this._oCr && this._oCr.modifiedAt) || null);
+
+            pSeen.then(function (sSeen) {
+                return fetch(sUrl, {
+                    method : "POST",
+                    headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                    body   : JSON.stringify({
+                        cr_id: that._sCrId,
+                        step_number: that._iStepNumber,
+                        comment: sComment,
+                        action: sAction,
+                        // the version on screen: refused if the requester changed it since
+                        seen_modified_at: sSeen
+                    })
+                });
             })
             .then(function (r) {
                 if (!r.ok) {

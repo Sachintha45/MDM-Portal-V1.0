@@ -100,23 +100,46 @@
                                class="sapUiSmallMarginBottom"
                                visible="{= !!${view>/scopeVisible} }"/>
 
-                <Label text="ACTIVE ROLE" class="sapUiTinyMarginBottom mdmRoleBarLabel"
-                       visible="{= ${view>/roleCount} > 1 }"/>
-                <SegmentedButton id="approvalRoleBar"
-                                 width="100%"
-                                 visible="{= ${view>/roleCount} > 1 }"
-                                 select=".onApprovalRoleChange"
-                                 class="sapUiSmallMarginBottom"/>
+                <IconTabBar id="approvalMainTabs" expanded="true" headerMode="Inline"
+                            class="sapUiNoContentPadding">
+                    <items>
+                        <!-- ── The request in the Create BP layout: the roles in the approver's
+                             scope can be changed, the others are view only ── -->
+                        <IconTabFilter key="data" text="Request Data" icon="sap-icon://form">
+                            <VBox class="sapUiSmallMarginTop">
+                                <MessageStrip text="{view>/editNote}"
+                                              type="Information"
+                                              showIcon="true"
+                                              class="sapUiSmallMarginBottom"
+                                              visible="{= !!${view>/editNote} }"/>
+                                <VBox id="bpFormHost" class="mdmBpDisplayHost"/>
+                            </VBox>
+                        </IconTabFilter>
 
-                <!-- ── Tabs: General / active role's Field Groups / Attachments / History ─── -->
-                <MessageStrip text="{view>/activeRoleScopeText}"
-                               type="Warning"
-                               showIcon="true"
-                               class="sapUiSmallMarginBottom"
-                               visible="{= !!${view>/activeRoleOutOfScope} }"/>
+                        <!-- ── Old / new values per role, attachments and the decisions so far ── -->
+                        <IconTabFilter key="changes" text="Changes &amp; History" icon="sap-icon://history">
+                            <VBox class="sapUiSmallMarginTop">
+                                <Label text="ACTIVE ROLE" class="sapUiTinyMarginBottom mdmRoleBarLabel"
+                                       visible="{= ${view>/roleCount} > 1 }"/>
+                                <SegmentedButton id="approvalRoleBar"
+                                                 width="100%"
+                                                 visible="{= ${view>/roleCount} > 1 }"
+                                                 select=".onApprovalRoleChange"
+                                                 class="sapUiSmallMarginBottom"/>
 
-                <IconTabBar id="approvalTabs" expanded="true" headerMode="Inline"
-                            class="sapUiResponsiveContentPadding"/>
+                                <!-- ── Tabs: General / active role's Field Groups / Attachments / History ─── -->
+                                <MessageStrip text="{view>/activeRoleScopeText}"
+                                               type="Warning"
+                                               showIcon="true"
+                                               class="sapUiSmallMarginBottom"
+                                               visible="{= !!${view>/activeRoleOutOfScope} }"/>
+
+                                <IconTabBar id="approvalTabs" expanded="true" headerMode="Inline"
+                                            class="sapUiResponsiveContentPadding"/>
+                            </VBox>
+                        </IconTabFilter>
+                    </items>
+                </IconTabBar>
 
             </VBox>
         </content>

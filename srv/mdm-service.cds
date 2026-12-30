@@ -822,6 +822,32 @@ service MDMPortalService {
         strategy_id: String;
     };
 
+    // An approver changes the data of the BP roles in their release code's
+    // scope before deciding (see the handler in mdm-service.js).
+    @(requires: 'Approver')
+    action saveApproverChanges(
+        cr_id            : String(20),
+        step_number      : Integer,
+        // modifiedAt of the request as the approver saw it
+        seen_modified_at : String,
+        field_values     : array of {
+            role_id        : String(10);
+            instance_no    : Integer;
+            field_id       : String(40);
+            column_name    : String(20);
+            counter        : Integer;
+            new_value      : String(2000);
+            source_level   : String(20);
+            prereq_indicator : Boolean;
+        }
+    ) returns {
+        success     : Boolean;
+        message     : String;
+        changed     : Integer;
+        // the request's modifiedAt after the change: the version the decision is made on
+        modified_at : String;
+    };
+
     // Release/Approve a step in the workflow — human decision made inside
     // the app's own UI, so this is gated by the normal Approver scope.
     @(requires: 'Approver')

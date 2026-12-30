@@ -125,6 +125,8 @@ sap.ui.define([
             // Request Details (MyRequestDetail.controller.js), filled by
             // displayRequest(). It does not follow the Create BP routes.
             this._bDisplay = !!(this.getView().getViewData() || {}).display;
+            // Approval (ApprovalDetail): the roles the approver may change, see setEditableRoles
+            this._aEditRoles = [];
             if (this._bDisplay) {
                 this._oRt.setProperty("/display", true);
                 var fnLock = function () { this._lockForDisplay(this.byId("cbpTabs")); }.bind(this);
@@ -168,11 +170,58 @@ sap.ui.define([
             }
         },
 
+        // Approval (ApprovalDetail): these roles of the request can be changed by the
+        // approver, as in Create BP; the other roles stay read-only. Call before
+        // displayRequest. [] = nothing editable (My Requests).
+        setEditableRoles: function (aRoles) {
+            this._aEditRoles = (aRoles || []).slice();
+        },
+
+        // Whether the fields of a role are shown read-only.
+        _isLockedRole: function (sRole) {
+            return this._bDisplay && (this._aEditRoles || []).indexOf(sRole) < 0;
+        },
+
+        // Approval: the values of the editable roles as they are on the screen, checked
+        // like Save & Create. Returns { errors: [text], notes: [text], field_values: [...] }
+        // — field_values in the shape of SaveBPChangeRequest, only of the editable roles
+        // and without their prerequisite fields (those cannot be changed here).
+        getApproverChanges: function () {
+            var aRoles = this._aEditRoles || [];
+            if (!aRoles.length || !(this._aAllAssignments || []).length) {
+                return { errors: [], notes: [], field_values: [] };
+            }
+            var aErrors = this._validateRequired(true, aRoles);
+            var oRows = this._collectRequestRows();
+            return {
+                errors: aErrors,
+                notes : this._aValNotes || [],
+                field_values: oRows.fieldValues.filter(function (fv) {
+                    return aRoles.indexOf(fv.role_id) >= 0 && !fv.prereq_indicator;
+                })
+            };
+        },
+
         // Display mode: every input under oRoot read-only, every button and file
         // upload hidden. Runs after the tabs render, and again on controls built
         // later (a grid's Standard Record view, a grid row popup).
+        // Approval: a role the approver may change stays editable, except its
+        // Prerequisites and Attachments tabs.
         _lockForDisplay: function (oRoot) {
             if (!this._bDisplay || !oRoot) { return; }
+            if (!this._isLockedRole(this._oRt.getProperty("/activeRole"))) {
+                if (oRoot !== this.byId("cbpTabs")) { return; }
+                oRoot.getItems().forEach(function (oTab) {
+                    if (oTab.getKey() === "__prereqs" || oTab.getKey() === "__attachments") {
+                        this._lockControls(oTab);
+                    }
+                }, this);
+                return;
+            }
+            this._lockControls(oRoot);
+        },
+
+        _lockControls: function (oRoot) {
             [oRoot].concat(oRoot.findAggregatedObjects(true)).forEach(function (c) {
                 if (c.isA("sap.m.Button") || c.isA("sap.ui.unified.FileUploader")) {
                     if (c.getVisible()) { c.setVisible(false); }
@@ -2023,6 +2072,13 @@ sap.ui.define([
             var sCurrent = this._oRt.getProperty("/activeRole");
             if (sCurrent && aRoleKeys.indexOf(sCurrent) >= 0) { return; }
 
+            // approval: open on the first role the approver may change
+            var sEditable = aRoleKeys.filter(function (k) { return !this._isLockedRole(k); }.bind(this))[0];
+            if (this._bDisplay && sEditable) {
+                this._oRt.setProperty("/activeRole", sEditable);
+                return;
+            }
+
             var sGeneral = "";
             for (var i = 0; i < aRoleKeys.length; i++) {
                 var oMeta = this._mRoleMeta[aRoleKeys[i]];
@@ -2103,9 +2159,15 @@ sap.ui.define([
             aResolvedRoles.forEach(function (k) {
                 var oMeta    = this._mRoleMeta[k] || {};
                 var bIsPrereq = aPickedRoles.indexOf(k) < 0;   // in resolved but not picked → auto-pulled
+                // approval: the roles the approver may change and the ones only shown
+                var bApproval = this._bDisplay && (this._aEditRoles || []).length > 0;
+                var bLocked = this._isLockedRole(k);
                 oBar.addItem(new SegmentedButtonItem({
                     key : k,
-                    text: k + " \u2014 " + (oMeta.description || k) + (bIsPrereq ? " (prereq)" : "")
+                    icon: bApproval ? (bLocked ? "sap-icon://show" : "sap-icon://edit") : undefined,
+                    tooltip: bApproval ? (bLocked ? "View only" : "You can change this role") : undefined,
+                    text: k + " \u2014 " + (oMeta.description || k) + (bIsPrereq ? " (prereq)" : "") +
+                        (bApproval && bLocked ? " (view only)" : "")
                 }));
             }.bind(this));
             oBar.setSelectedKey(this._oRt.getProperty("/activeRole"));
@@ -3532,7 +3594,7 @@ sap.ui.define([
         },
 
         _ensureBlankGridRows: function (f) {
-            if (this._bDisplay) { return; }   // display mode: only the saved rows
+            if (this._isLockedRole(f.role)) { return; }   // display mode: only the saved rows
             var oFormModel = this.getView().getModel("form");
             var sRolePath = "/values/" + f.role;
             if (!oFormModel.getProperty(sRolePath)) { oFormModel.setProperty(sRolePath, {}); }
@@ -3707,7 +3769,7 @@ sap.ui.define([
                     template: new ColumnListItem({
                         // a row opens in the popup editor only in edit mode (pencil); in
                         // display mode a filled row opens it read-only, to see every column
-                        type: this._bDisplay ? "Navigation"
+                        type: this._isLockedRole(f.role) ? "Navigation"
                             : { path: sEditPath, formatter: function (b) { return b === true ? "Navigation" : "Inactive"; } },
                         press: function (oEv) {
                             var oRowCtx = oEv.getSource().getBindingContext("form");
@@ -3821,9 +3883,10 @@ sap.ui.define([
             this._oGridRowDialogs[f.field_id] = oDialog;
 
             oDialog._iEditingIndex = bEdit ? iRowIndex : null;
-            oDialog.setTitle(f.description + (this._bDisplay ? "" : bEdit ? " \u2014 Edit Row" : " \u2014 Add Row"));
+            var bLockedRow = this._isLockedRole(f.role);
+            oDialog.setTitle(f.description + (bLockedRow ? "" : bEdit ? " \u2014 Edit Row" : " \u2014 Add Row"));
             oDialog.getBeginButton().setText(bEdit ? "Save" : "Add");
-            if (this._bDisplay) {
+            if (bLockedRow) {
                 // display mode: the row's columns read-only, only Close
                 this._lockForDisplay(oSimpleForm);
                 oDialog.getBeginButton().setVisible(false);
@@ -4588,6 +4651,31 @@ sap.ui.define([
         // ── Core save logic ──────────────────────────────────────────
         _saveCR: function (bSubmit) {
             var oRt       = this._oRt;
+            var oRows       = this._collectRequestRows();
+            var aCRBPRoles  = oRows.roles;
+            var aCRFieldVals = oRows.fieldValues;
+
+            // ── 4. Assemble the full payload ─────────────────────────
+            var oPayload = {
+                cr_id                : oRt.getProperty("/crId") || "",
+                request_type         : this._requestType(),
+                bp_category          : oRt.getProperty("/categoryId") || "",
+                account_group        : oRt.getProperty("/bpAgId") || "",
+                reference_object_no  : (oRt.getProperty("/extendBpData/bp_number")) || "",
+                bp_number            : oRt.getProperty("/bpNumber") || "",
+                business_justification: "",
+                priority             : oRt.getProperty("/priority") || "NORMAL",
+                submit               : bSubmit,
+                bp_roles             : aCRBPRoles,
+                field_values         : aCRFieldVals
+            };
+            return this._postCR(oPayload, bSubmit);
+        },
+
+        // The CRBPRole and CRFieldValue rows of the request as it is on the screen:
+        // { roles: [...], fieldValues: [...] } in the shape of SaveBPChangeRequest.
+        _collectRequestRows: function () {
+            var oRt       = this._oRt;
             var oFormVals = this.getView().getModel("form").getProperty("/values") || {};
 
             // ── 1. Collect all resolved role IDs ─────────────────────
@@ -4697,20 +4785,13 @@ sap.ui.define([
                 }
             }.bind(this));
 
-            // ── 4. Assemble the full payload ─────────────────────────
-            var oPayload = {
-                cr_id                : oRt.getProperty("/crId") || "",
-                request_type         : this._requestType(),
-                bp_category          : oRt.getProperty("/categoryId") || "",
-                account_group        : oRt.getProperty("/bpAgId") || "",
-                reference_object_no  : (oRt.getProperty("/extendBpData/bp_number")) || "",
-                bp_number            : oRt.getProperty("/bpNumber") || "",
-                business_justification: "",
-                priority             : oRt.getProperty("/priority") || "NORMAL",
-                submit               : bSubmit,
-                bp_roles             : aCRBPRoles,
-                field_values         : aCRFieldVals
-            };
+            return { roles: aCRBPRoles, fieldValues: aCRFieldVals };
+        },
+
+        _postCR: function (oPayload, bSubmit) {
+            var oRt          = this._oRt;
+            var aCRBPRoles   = oPayload.bp_roles;
+            var aCRFieldVals = oPayload.field_values;
 
             // ── 5. Call SaveBPChangeRequest via direct HTTP POST ─────
             oRt.setProperty("/busy", true);
@@ -4828,7 +4909,8 @@ sap.ui.define([
         // correct); false for Save Draft (may be incomplete, but whatever
         // IS filled in must still be correct — Length and value-list
         // checks always run regardless of this flag).
-        _validateRequired: function (bCheckRequired) {
+        // aOnlyRoles (optional): check only the fields of these roles
+        _validateRequired: function (bCheckRequired, aOnlyRoles) {
             var aErrors = [];
             this._aValNotes = [];   // non-blocking Warning / Information messages
             this._mSapChecks = this._mSapChecks || {};
@@ -4842,6 +4924,7 @@ sap.ui.define([
             var mSeen = {};
             this._aAllAssignments.forEach(function (a) {
                 if (a.status === "SUPPRESS") { return; }
+                if (aOnlyRoles && aOnlyRoles.indexOf(a.role) < 0) { return; }
                 var sKey = a.role + "|" + a.field_id;
                 if (mSeen[sKey]) { return; }
                 mSeen[sKey] = true;

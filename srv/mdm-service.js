@@ -1257,6 +1257,33 @@ class MDMPortalService extends cds.ApplicationService {
             }
         };
 
+        // The users who must ALL approve a step before it counts as approved:
+        // the active USER entries of its release code, lower case. [] when it
+        // has none (then one approval completes the step, as before).
+        // GROUP entries are left out: a group never approves by itself.
+        this._requiredApproversForStep = async function (step) {
+            if (!step || !step.release_code_release_code_id) { return []; }
+            const aUsers = await SELECT.from('mdm.portal.ReleaseCodeUser')
+                .columns('user_id', 'assignment_type')
+                .where({ release_code_release_code_id: step.release_code_release_code_id, active: true });
+            return [...new Set(aUsers
+                .filter(u => u.user_id && u.assignment_type !== 'GROUP')
+                .map(u => String(u.user_id).toLowerCase()))].sort();
+        };
+
+        // Who approved this step in the current approval round (lower case).
+        // A new round (resubmission) creates the step rows again, so only
+        // decisions made after the step was created count.
+        this._approvalsOfStep = async function (crId, step) {
+            const aDecisions = await SELECT.from('mdm.portal.CRApprovalDecision')
+                .columns('acted_by', 'acted_at')
+                .where({ cr_cr_id: crId, step_number: step.step_number, action: 'APPROVE' });
+            const tFrom = step.createdAt ? new Date(step.createdAt).getTime() : 0;
+            return [...new Set(aDecisions
+                .filter(d => d.acted_by && (!d.acted_at || new Date(d.acted_at).getTime() >= tFrom))
+                .map(d => String(d.acted_by).toLowerCase()))];
+        };
+
         // The first active user of a step's release code, fallbackId when there is none.
         this._lookupApproverForStep = async function (step, fallbackId) {
             const aUsers = await this._lookupApproversForStep(step);
@@ -1545,9 +1572,33 @@ class MDMPortalService extends cds.ApplicationService {
                 throw new Error(`Invalid decision: ${decision}`);
             }
 
+            if (step.status !== 'PENDING' && step.status !== 'IN_PROGRESS') {
+                const oDone = new Error(`Step ${stepNumber} of request ${crId} was already ` +
+                    `${String(step.status || '').toLowerCase().replace(/_/g, ' ')}.`);
+                oDone.status = 400;
+                throw oDone;
+            }
+
+            // Every active user of the step's release code must approve it.
+            // Until the last of them has, the step stays IN_PROGRESS and the
+            // request does not move on. One reject / send back ends it.
+            let aStillWaiting = [];
+            if (decision === 'APPROVE') {
+                const sActor = String(actorId || '').toLowerCase();
+                const aApprovedBy = await this._approvalsOfStep(crId, step);
+                if (aApprovedBy.includes(sActor)) {
+                    const oTwice = new Error(`You have already approved step ${stepNumber} of request ${crId}.`);
+                    oTwice.status = 400;
+                    throw oTwice;
+                }
+                const aRequired = await this._requiredApproversForStep(step);
+                aStillWaiting = aRequired.filter(u => u !== sActor && !aApprovedBy.includes(u));
+            }
+            const bStepDone = !aStillWaiting.length;
+
             // Final approval: run the SAP checks again (SAP data may have changed since
             // the request was submitted). E / T stop the approval before anything is written.
-            if (decision === 'APPROVE') {
+            if (decision === 'APPROVE' && bStepDone) {
                 const aStagesPre = await this._computeApprovalStages(crId);
                 const iIdx = aStagesPre.findIndex(st => st.some(s => s.step_number === stepNumber));
                 if (iIdx >= 0 && iIdx === aStagesPre.length - 1) {
@@ -1565,7 +1616,8 @@ class MDMPortalService extends cds.ApplicationService {
                     sequence_within_step: step.sequence_within_step
                 })
                 .set({
-                    status: decision === 'APPROVE' ? 'APPROVED' : decision === 'REJECT' ? 'REJECTED' : 'SENT_BACK',
+                    status: decision === 'APPROVE' ? (bStepDone ? 'APPROVED' : 'IN_PROGRESS')
+                        : decision === 'REJECT' ? 'REJECTED' : 'SENT_BACK',
                     acted_by: actorId,
                     acted_at: new Date(),
                     comment
@@ -1672,9 +1724,15 @@ class MDMPortalService extends cds.ApplicationService {
                 oPostResult = await this._postApprovedCr(crId, actorId);
             }
 
+            if (aStillWaiting.length) {
+                console.log(`[approval] CR ${crId} step ${stepNumber}: approved by ${actorId}, still waiting for ${aStillWaiting.join(', ')}`);
+            }
+
             return {
                 success: true,
-                message: `${crId} ${({ APPROVE: 'approved', REJECT: 'rejected', SEND_BACK: 'sent back' })[decision]}.`,
+                message: aStillWaiting.length
+                    ? `Your approval of ${crId} is recorded. It still needs the approval of ${aStillWaiting.join(', ')}.`
+                    : `${crId} ${({ APPROVE: 'approved', REJECT: 'rejected', SEND_BACK: 'sent back' })[decision]}.`,
                 nextStageTriggered: bTriggeredNextStage,
                 fullyApproved: bFullyApproved,
                 postingAttempted: !!oPostResult,
@@ -2385,6 +2443,133 @@ class MDMPortalService extends cds.ApplicationService {
             [fv.role_id || '', fv.instance_no || 1, fv.field_field_id || fv.field_id, fv.column_name || '', fv.counter || 0].join('/'),
             String(fv.new_value ?? '')
         ]));
+
+        // An approver changes the data of the BP roles their release code covers
+        // (its BP_ROLE scope; no scope = every role of the request) before deciding.
+        // Only the values of those roles are replaced; prerequisite fields and the
+        // other roles stay as they are. Refused when the request was changed since
+        // the approver opened it (seen_modified_at), when the step is not open for
+        // them, or when they already approved it.
+        this.on('saveApproverChanges', async (req) => {
+            const { cr_id: sCrId, step_number: iStep, seen_modified_at, field_values } = req.data;
+            const sActor = req.user.id;
+            const sActorLc = String(sActor || '').toLowerCase();
+
+            const oHeader = await SELECT.one.from('mdm.portal.CRHeader').where({ cr_id: sCrId }).forUpdate();
+            if (!oHeader) { return req.error(404, `Request ${sCrId} not found.`); }
+            if (oHeader.status !== 'IN_APPROVAL') {
+                return req.error(400, `Request ${sCrId} is not waiting for approval and cannot be changed.`);
+            }
+            if (seen_modified_at && oHeader.modifiedAt &&
+                new Date(seen_modified_at).getTime() !== new Date(oHeader.modifiedAt).getTime()) {
+                return req.error(409, `Request ${sCrId} was changed after you opened it. ` +
+                    'Please review the current data and make your changes again.');
+            }
+
+            const step = await SELECT.one.from('mdm.portal.CRReleaseStep').where({ cr_cr_cr_id: sCrId, step_number: iStep });
+            if (!step || (step.status !== 'PENDING' && step.status !== 'IN_PROGRESS')) {
+                return req.error(400, `Step ${iStep} of request ${sCrId} is not open for approval.`);
+            }
+            const aStages = await this._computeApprovalStages(sCrId);
+            const aCurrent = aStages.find(st => st.some(s => s.status !== 'APPROVED')) || [];
+            if (!aCurrent.some(s => s.step_number === iStep)) {
+                return req.error(400, `Step ${iStep} of request ${sCrId} is not the current approval level.`);
+            }
+            const aUsers = (await this._lookupApproversForStep(step)).map(u => String(u).toLowerCase());
+            if (!aUsers.includes(sActorLc) && String(step.assigned_to || '').toLowerCase() !== sActorLc) {
+                return req.error(403, `You are not an approver of step ${iStep} of request ${sCrId}.`);
+            }
+            if ((await this._approvalsOfStep(sCrId, step)).includes(sActorLc)) {
+                return req.error(400, `You have already approved step ${iStep} of request ${sCrId}.`);
+            }
+
+            // the roles this approver may change
+            const aCrRoles = [...new Set((await SELECT.from('mdm.portal.CRBPRole').columns('role_role_id')
+                .where({ cr_cr_id: sCrId })).map(r => r.role_role_id))];
+            const aScope = (await SELECT.from('mdm.portal.ReleaseCodeScope').columns('scope_id')
+                .where({ release_code_release_code_id: step.release_code_release_code_id, scope_type: 'BP_ROLE' }))
+                .map(s => s.scope_id);
+            const aEditable = aScope.length ? aCrRoles.filter(r => aScope.includes(r)) : aCrRoles;
+
+            const aRows = (field_values || []).filter(fv =>
+                fv.new_value !== null && fv.new_value !== undefined && String(fv.new_value).trim() !== '');
+            const aOutside = [...new Set(aRows.filter(fv => !aEditable.includes(fv.role_id)).map(fv => fv.role_id || '(none)'))];
+            if (aOutside.length) {
+                return req.error(400, `You can only change the roles ${aEditable.join(', ') || '(none)'}; ` +
+                    `not ${aOutside.join(', ')}.`);
+            }
+            if (!aEditable.length) { return { success: true, message: 'Nothing to change.', changed: 0, modified_at: oHeader.modifiedAt }; }
+
+            const aOld = await SELECT.from('mdm.portal.CRFieldValue')
+                .where({ cr_cr_id: sCrId, role_id: { in: aEditable } });
+            const fnKey = fv => [fv.role_id || '', fv.instance_no || 1, fv.field_field_id || fv.field_id,
+                fv.column_name || '', fv.counter || 0].join('/');
+            const mPrereq = {};
+            aOld.filter(fv => fv.prereq_indicator).forEach(fv => { mPrereq[fnKey(fv)] = true; });
+            // prerequisite fields are not changed here
+            const aNew = aRows.filter(fv => !fv.prereq_indicator && !mPrereq[fnKey(fv)]);
+            const aOldData = aOld.filter(fv => !fv.prereq_indicator);
+
+            const mOld = fieldValueMap(aOldData), mNew = fieldValueMap(aNew);
+            const oBefore = {}, oAfter = {};
+            new Set([...Object.keys(mOld), ...Object.keys(mNew)]).forEach(k => {
+                if ((mOld[k] || '') === (mNew[k] || '')) { return; }
+                oBefore[k] = mOld[k] || '';
+                oAfter[k] = mNew[k] || '';
+            });
+            const iChanged = Object.keys(oAfter).length;
+            if (!iChanged) {
+                return { success: true, message: 'No changes.', changed: 0, modified_at: oHeader.modifiedAt };
+            }
+
+            // the value S/4HANA had (old_value) stays with its field
+            const mOldValue = {};
+            aOldData.forEach(fv => { mOldValue[fnKey(fv)] = fv.old_value; });
+            await DELETE.from('mdm.portal.CRFieldValue')
+                .where({ cr_cr_id: sCrId, role_id: { in: aEditable }, prereq_indicator: false });
+            if (aNew.length) {
+                await INSERT.into('mdm.portal.CRFieldValue').entries(aNew.map(fv => ({
+                    cr_cr_id: sCrId,
+                    role_id: fv.role_id,
+                    instance_no: fv.instance_no || 1,
+                    field_field_id: fv.field_id,
+                    column_name: fv.column_name || '',
+                    counter: fv.counter || 0,
+                    old_value: mOldValue[fnKey(fv)] ?? null,
+                    new_value: String(fv.new_value),
+                    source_level: fv.source_level || 'ROLE',
+                    prereq_indicator: false
+                })));
+            }
+            const dNow = new Date();
+            await UPDATE('mdm.portal.CRHeader').where({ cr_id: sCrId }).set({ modifiedAt: dNow });
+            await this.createAuditLog('CRHeader', sCrId, 'UPDATE', sActor,
+                { changed_by_approver: true, step_number: iStep, values: oBefore },
+                { changed_by_approver: true, step_number: iStep, values: oAfter });
+
+            try {
+                if (oHeader.requester) {
+                    await INSERT.into('mdm.portal.Notification').entries([{
+                        notification_id: uuid(),
+                        cr_cr_id: sCrId,
+                        event_type: 'ASSIGNED',
+                        recipient: oHeader.requester,
+                        channel: 'IN_APP',
+                        subject: `Change Request ${sCrId} was changed by an approver`,
+                        body: `${sActor} changed ${iChanged} value(s) of your change request ${sCrId} (roles ${aEditable.join(', ')}) during approval.`,
+                        status: 'SENT',
+                        sent_at: dNow
+                    }]);
+                }
+            } catch (e) {
+                console.error(`[notify] Failed to tell the requester about the approver's change of CR ${sCrId}:`, e.message);
+            }
+            console.log(`[approval] CR ${sCrId} step ${iStep}: ${sActor} changed ${iChanged} value(s) of ${aEditable.join(', ')}`);
+
+            const oSaved = await SELECT.one.from('mdm.portal.CRHeader').columns('modifiedAt').where({ cr_id: sCrId });
+            return { success: true, message: `${iChanged} value(s) changed.`, changed: iChanged,
+                modified_at: oSaved && oSaved.modifiedAt ? new Date(oSaved.modifiedAt).toISOString() : dNow.toISOString() };
+        });
 
         this.on('SaveBPChangeRequest', async (req) => {
             const db = cds.db;
