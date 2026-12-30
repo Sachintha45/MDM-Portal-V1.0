@@ -193,12 +193,31 @@ sap.ui.define([
             }
             var aErrors = this._validateRequired(true, aRoles);
             var oRows = this._collectRequestRows();
+            var aFv = oRows.fieldValues.filter(function (fv) {
+                return aRoles.indexOf(fv.role_id) >= 0 && !fv.prereq_indicator;
+            });
+            // The server changes only the fields sent: a field of these roles that is
+            // empty on the screen is sent with an empty value, so clearing it is saved
+            // (a grid field with no rows: one empty row clears all its cells).
+            var mSent = {};
+            aFv.forEach(function (fv) { mSent[fv.role_id + "|" + (fv.instance_no || 1) + "|" + fv.field_id] = true; });
+            oRows.roles.forEach(function (r) {
+                if (aRoles.indexOf(r.role_id) < 0) { return; }
+                var mPrereq = {};
+                (this._mRolePrereqFields[r.role_id] || []).forEach(function (f) { mPrereq[f.field_id] = true; });
+                this._aAllAssignments.forEach(function (a) {
+                    if (a.role !== r.role_id || a.status === "SUPPRESS" || mPrereq[a.field_id]) { return; }
+                    var sKey = r.role_id + "|" + r.instance_no + "|" + a.field_id;
+                    if (mSent[sKey]) { return; }
+                    mSent[sKey] = true;
+                    aFv.push({ role_id: r.role_id, instance_no: r.instance_no, field_id: a.field_id,
+                        new_value: "", source_level: "ROLE", prereq_indicator: false });
+                });
+            }, this);
             return {
                 errors: aErrors,
                 notes : this._aValNotes || [],
-                field_values: oRows.fieldValues.filter(function (fv) {
-                    return aRoles.indexOf(fv.role_id) >= 0 && !fv.prereq_indicator;
-                })
+                field_values: aFv
             };
         },
 

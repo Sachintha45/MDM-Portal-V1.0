@@ -2467,8 +2467,10 @@ class MDMPortalService extends cds.ApplicationService {
                 .map(s => s.scope_id);
             const aEditable = aScope.length ? aCrRoles.filter(r => aScope.includes(r)) : aCrRoles;
 
-            const aRows = (field_values || []).filter(fv =>
-                fv.new_value !== null && fv.new_value !== undefined && String(fv.new_value).trim() !== '');
+            // A row with an empty value clears that field (grid: all its cells).
+            const fnFilled = fv => fv.new_value !== null && fv.new_value !== undefined && String(fv.new_value).trim() !== '';
+            const aSent = field_values || [];
+            const aRows = aSent.filter(fnFilled);
             const aOutside = [...new Set(aRows.filter(fv => !aEditable.includes(fv.role_id)).map(fv => fv.role_id || '(none)'))];
             if (aOutside.length) {
                 return req.error(400, `You can only change the roles ${aEditable.join(', ') || '(none)'}; ` +
@@ -2480,11 +2482,28 @@ class MDMPortalService extends cds.ApplicationService {
                 .where({ cr_cr_id: sCrId, role_id: { in: aEditable } });
             const fnKey = fv => [fv.role_id || '', fv.instance_no || 1, fv.field_field_id || fv.field_id,
                 fv.column_name || '', fv.counter || 0].join('/');
-            const mPrereq = {};
-            aOld.filter(fv => fv.prereq_indicator).forEach(fv => { mPrereq[fnKey(fv)] = true; });
-            // prerequisite fields are not changed here
-            const aNew = aRows.filter(fv => !fv.prereq_indicator && !mPrereq[fnKey(fv)]);
-            const aOldData = aOld.filter(fv => !fv.prereq_indicator);
+            // the field a value belongs to (a grid field: all its cells)
+            const fnFieldKey = fv => [fv.role_id || '', fv.instance_no || 1, fv.field_field_id || fv.field_id].join('/');
+            const mPrereq = {}, mPrereqField = {};
+            aOld.filter(fv => fv.prereq_indicator).forEach(fv => { mPrereq[fnKey(fv)] = true; mPrereqField[fnFieldKey(fv)] = true; });
+            // Only the fields the screen sent are changed: a field it did not send keeps
+            // its stored value (never deleted because it was missing from the call).
+            // Prerequisite fields are not changed here.
+            const mTouched = {};
+            aSent.filter(fv => aEditable.includes(fv.role_id) && !fv.prereq_indicator && !mPrereqField[fnFieldKey(fv)])
+                .forEach(fv => { mTouched[fnFieldKey(fv)] = true; });
+            const aNew = aRows.filter(fv => !fv.prereq_indicator && !mPrereq[fnKey(fv)] && mTouched[fnFieldKey(fv)]);
+            const aOldData = aOld.filter(fv => !fv.prereq_indicator && mTouched[fnFieldKey(fv)]);
+            // Safety net: a role that has data but would be left with none was not read
+            // correctly by the screen — refuse rather than wipe it.
+            const aEmptied = aEditable.filter(r =>
+                aOldData.some(fv => fv.role_id === r) && !aNew.some(fv => fv.role_id === r) &&
+                !aOld.some(fv => fv.role_id === r && !fv.prereq_indicator && !mTouched[fnFieldKey(fv)]));
+            if (aEmptied.length) {
+                console.warn(`[approval] CR ${sCrId} step ${iStep}: refused — the call would remove all data of ${aEmptied.join(', ')}`);
+                return req.error(400, `Your changes were not saved: the data of role ${aEmptied.join(', ')} would be removed completely. ` +
+                    'Please reload the request and try again.');
+            }
 
             const mOld = fieldValueMap(aOldData), mNew = fieldValueMap(aNew);
             const oBefore = {}, oAfter = {};
@@ -2501,8 +2520,12 @@ class MDMPortalService extends cds.ApplicationService {
             // the value S/4HANA had (old_value) stays with its field
             const mOldValue = {};
             aOldData.forEach(fv => { mOldValue[fnKey(fv)] = fv.old_value; });
-            await DELETE.from('mdm.portal.CRFieldValue')
-                .where({ cr_cr_id: sCrId, role_id: { in: aEditable }, prereq_indicator: false });
+            for (const fv of aOldData) {
+                await DELETE.from('mdm.portal.CRFieldValue').where({
+                    cr_cr_id: sCrId, role_id: fv.role_id, instance_no: fv.instance_no,
+                    field_field_id: fv.field_field_id, column_name: fv.column_name, counter: fv.counter
+                });
+            }
             if (aNew.length) {
                 await INSERT.into('mdm.portal.CRFieldValue').entries(aNew.map(fv => ({
                     cr_cr_id: sCrId,
