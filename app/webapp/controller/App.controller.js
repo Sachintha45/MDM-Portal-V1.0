@@ -75,7 +75,7 @@ sap.ui.define([
                 userInitials: "?"
             });
             this.getView().setModel(oUiModel, "ui");
-            this._loadPendingApprovalCount();
+            this._startNotificationPolling();   // loads the badge count now and keeps it current
             this._loadCurrentUser();
  
             // The breadcrumb was previously only updated from onNavItemSelect,
@@ -173,18 +173,57 @@ sap.ui.define([
         _loadPendingApprovalCount: function () {
             var oModel  = this.getOwnerComponent().getModel();
             var oUiModel = this.getView().getModel("ui");
- 
-            ApprovalHelper.getCurrentUserId(oModel)
+
+            return ApprovalHelper.getCurrentUserId(oModel)
                 .then(function (sUserId) {
                     return ApprovalHelper.getMyPendingApprovals(oModel, sUserId);
                 })
                 .then(function (aRows) {
                     oUiModel.setProperty("/pendingApprovals", aRows.length);
+                    return aRows;
                 })
                 .catch(function (oErr) {
                     console.warn("Could not load pending approvals", oErr);
                     oUiModel.setProperty("/pendingApprovals", 0);
+                    return null;
                 });
+        },
+
+        // ── Live refresh of the bell ────────────────────────────────────
+        // Every 30 s while the browser tab is visible, and at once when the user
+        // comes back to the tab: the badge count is read again, the open bell
+        // list is reloaded, and a request newly waiting for the user is announced.
+        _startNotificationPolling: function () {
+            var that = this;
+            this._mKnownPending = null;   // cr|step of the requests already waiting (null: first check)
+            var fnCheck = function () {
+                if (document.hidden) { return; }
+                var p = that._loadPendingApprovalCount();
+                if (!p) { return; }
+                p.then(function (aRows) {
+                    if (!aRows) { return; }
+                    var mNow = {};
+                    aRows.forEach(function (r) { mNow[r.cr_id + "|" + r.step_number] = true; });
+                    var iNew = that._mKnownPending
+                        ? Object.keys(mNow).filter(function (k) { return !that._mKnownPending[k]; }).length : 0;
+                    that._mKnownPending = mNow;
+                    if (iNew) {
+                        MessageToast.show(iNew === 1
+                            ? "A new request is waiting for your approval."
+                            : iNew + " new requests are waiting for your approval.");
+                    }
+                    if (that._pNotificationsPopover) {
+                        that._pNotificationsPopover.then(function (oPopover) {
+                            if (oPopover.isOpen()) { that._loadNotifications(); }
+                        });
+                    }
+                });
+            };
+            this._fnNotifCheck = fnCheck;
+            this._iNotifTimer = setInterval(fnCheck, 30000);
+            this._fnNotifVisibility = function () { if (!document.hidden) { fnCheck(); } };
+            document.addEventListener("visibilitychange", this._fnNotifVisibility);
+            fnCheck();
         },
  
         // ── ShellBar breadcrumb helper ──────────────────────────────────
@@ -563,6 +602,8 @@ sap.ui.define([
             this.getOwnerComponent().getRouter().navTo("myRequestDetail", { crId: sCrId });
         },
         onExit: function () {
+            if (this._iNotifTimer) { clearInterval(this._iNotifTimer); }
+            if (this._fnNotifVisibility) { document.removeEventListener("visibilitychange", this._fnNotifVisibility); }
             if (this._oClipPathObserver) {
                 this._oClipPathObserver.disconnect();
             }
