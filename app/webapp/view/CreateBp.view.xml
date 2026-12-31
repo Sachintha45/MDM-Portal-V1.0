@@ -98,7 +98,7 @@
                     </HBox>
 
                     <HBox alignItems="Center" class="sapUiTinyMarginTop" width="100%">
-                        <Label text="Account Group" required="true" labelFor="selBpAg" class="sapUiSmallMarginEnd" wrapping="false" width="7rem"/>
+                        <Label text="Grouping" required="true" labelFor="selBpAg" class="sapUiSmallMarginEnd" wrapping="false" width="7rem"/>
                         <Input id="selBpAg"
                                placeholder="Type or click to select..."
                                value="{rt>/bpAgDisp}"
@@ -129,7 +129,7 @@
                                   type="{= ${rt>/bpNumber} ? 'Success' : 'Warning' }"
                                   text="{= ${rt>/bpNumber}
                                         ? ('BP Number set: ' + ${rt>/bpNumber} + '. You may proceed with the other tabs.')
-                                        : 'BP Number required. This account group uses external numbering — enter the BP number above to continue.' }"/>
+                                        : 'BP Number required. This grouping uses external numbering — enter the BP number above to continue.' }"/>
                 </VBox>
             </VBox>
     </content>

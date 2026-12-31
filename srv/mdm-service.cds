@@ -52,6 +52,27 @@ service MDMPortalService {
     @readonly
     entity SapCheckResults as projection on portal.SapCheckResult;
 
+    // Submit (Create / Change / Extend BP): the filled fields of the request that
+    // have no active API mapping, so they are not sent to S/4HANA. Shown as a warning.
+    action CheckUnmappedFields(
+        bp_category  : String(20),
+        field_values : array of {
+            role_id     : String(10);
+            instance_no : Integer;
+            field_id    : String(40);
+            column_name : String(20);
+            new_value   : String(2000);
+        }
+    ) returns array of {
+        role_id            : String(10);
+        field_id           : String(40);
+        column_name        : String(40);
+        description        : String(100);
+        column_description : String(100);
+        technical_name     : String(100);
+        values             : Integer;
+    };
+
     // Runs the mapped SAP checks of a request in one POST to
     // ZMDM_VALIDATION_SRV/ValidationRequestSet (Save & Create). Same field_values
     // shape as SaveBPChangeRequest. One result per check sent; the caller blocks on

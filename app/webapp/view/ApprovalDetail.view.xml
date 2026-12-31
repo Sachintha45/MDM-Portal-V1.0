@@ -65,7 +65,7 @@
                                 <Text text="{view>/hdr/category}"/>
                             </VBox>
                             <VBox class="mdmHdrField">
-                                <Label text="BP Account Group"/>
+                                <Label text="Grouping"/>
                                 <Text text="{view>/hdr/accountGroup}"/>
                             </VBox>
                             <VBox class="mdmHdrField">

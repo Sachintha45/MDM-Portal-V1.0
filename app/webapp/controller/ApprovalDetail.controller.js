@@ -403,7 +403,7 @@ sap.ui.define([
             };
             var pAg = sAg
                 ? fetchJson(sBase + "/AccountGroups('" + encodeURIComponent(sAg) +
-                    "')?$select=account_group_id,number_range_id,description")
+                    "')?$select=account_group_id,number_range_id,assignment_mode,description")
                 : Promise.resolve({});
 
             return pAg.then(function (oAg) {
@@ -415,7 +415,7 @@ sap.ui.define([
                     priority    : oCr.priority || sNone,
                     category    : oCr.bp_category_category_id || sNone,
                     accountGroup: fnWithText(sAg, oAg.description),
-                    numberRange : oAg.number_range_id || sNone,
+                    numberRange : oAg.assignment_mode === "EXTERNAL" ? "External" : oAg.assignment_mode ? "Internal" : sNone,
                     strategy    : oCr.strategy_strategy_id || sNone,
                     requester   : oCr.requester || sNone,
                     submittedOn : that._fmtDate(oCr.submitted_at) || sNone,

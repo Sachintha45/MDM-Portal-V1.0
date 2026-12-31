@@ -744,8 +744,10 @@ class MDMPortalService extends cds.ApplicationService {
             try {
                 if (oHeader.account_group) {
                     const ag = await SELECT.one.from('mdm.portal.AccountGroup')
-                        .columns('technical_name', 'bp_account_group').where({ account_group_id: oHeader.account_group });
-                    add('account_group', [oHeader.account_group, ag && ag.technical_name, ag && ag.bp_account_group]);
+                        .columns('technical_name', 'bp_account_group', 'customer_account_group', 'vendor_account_group')
+                        .where({ account_group_id: oHeader.account_group });
+                    add('account_group', [oHeader.account_group, ag && ag.technical_name, ag && ag.bp_account_group,
+                        ag && ag.customer_account_group, ag && ag.vendor_account_group]);
                 }
                 add('bp_category', [oHeader.bp_category]);
                 add('request_type', [oHeader.request_type]);
@@ -2420,6 +2422,35 @@ class MDMPortalService extends cds.ApplicationService {
             String(fv.new_value ?? '')
         ]));
 
+        // Grouping account groups, by its type: a Customer grouping needs a Customer
+        // Account Group, a Vendor grouping a Vendor Account Group, a grouping one of
+        // the two or both. Checked on create, and on change when one of them or the type
+        // is changed (an older grouping without them can still be changed otherwise).
+        this.before(['CREATE', 'UPDATE'], 'AccountGroups', async (req) => {
+            const d = req.data || {};
+            const bTouched = req.event === 'CREATE' ||
+                'customer_account_group' in d || 'vendor_account_group' in d || 'type' in d;
+            if (!bTouched) { return; }
+            let sCust = d.customer_account_group, sVend = d.vendor_account_group, sType = d.type;
+            if (req.event === 'UPDATE' && d.account_group_id &&
+                (sCust === undefined || sVend === undefined || sType === undefined)) {
+                const old = await SELECT.one.from('mdm.portal.AccountGroup')
+                    .columns('customer_account_group', 'vendor_account_group', 'type')
+                    .where({ account_group_id: d.account_group_id });
+                if (sCust === undefined) { sCust = old && old.customer_account_group; }
+                if (sVend === undefined) { sVend = old && old.vendor_account_group; }
+                if (sType === undefined) { sType = old && old.type; }
+            }
+            const bCust = !!String(sCust || '').trim(), bVend = !!String(sVend || '').trim();
+            if (sType === 'CUSTOMER' && !bCust) {
+                req.error(400, 'A Customer grouping needs a Customer Account Group.');
+            } else if (sType === 'VENDOR' && !bVend) {
+                req.error(400, 'A Vendor grouping needs a Vendor Account Group.');
+            } else if (!bCust && !bVend) {
+                req.error(400, 'Fill the Customer Account Group, the Vendor Account Group or both.');
+            }
+        });
+
         // An approver changes the data of the BP roles their release code covers
         // (its BP_ROLE scope; no scope = every role of the request) before deciding.
         // Only the values of those roles are replaced; prerequisite fields and the
@@ -3140,6 +3171,12 @@ class MDMPortalService extends cds.ApplicationService {
         // SAP Level Validation: the check registry is read live from SAP
         this.on('READ', 'SapCheckRegistry', req => this._readCheckRegistry(req));
 
+        // Submit: filled fields without an API mapping (warning only, never blocks)
+        this.on('CheckUnmappedFields', async (req) => {
+            const { bp_category, field_values = [] } = req.data;
+            return integration.findUnmappedFields(field_values, bp_category);
+        });
+
         // SAP Level Validation on Save & Create: one POST with every mapped check
         this.on('RunSapChecks', async (req) => {
             const { cr_id, field_values = [] } = req.data;
@@ -3403,10 +3440,21 @@ class MDMPortalService extends cds.ApplicationService {
             }
         }
 
-        if (await has('table', 'mdm_portal_AccountGroup') &&
-            !(await colsOf('mdm_portal_AccountGroup')).includes('bp_account_group')) {
-            await cds.run('ALTER TABLE mdm_portal_AccountGroup ADD COLUMN bp_account_group NVARCHAR(10)');
-            bChanged = true;
+        if (await has('table', 'mdm_portal_AccountGroup')) {
+            const aAgCols = await colsOf('mdm_portal_AccountGroup');
+            const mAgAdd = {
+                bp_account_group       : 'NVARCHAR(10)',
+                customer_account_group : 'NVARCHAR(10)',
+                customer_ag_description: 'NVARCHAR(120)',
+                vendor_account_group   : 'NVARCHAR(10)',
+                vendor_ag_description  : 'NVARCHAR(120)'
+            };
+            for (const [sCol, sDef] of Object.entries(mAgAdd)) {
+                if (!aAgCols.includes(sCol)) {
+                    await cds.run(`ALTER TABLE mdm_portal_AccountGroup ADD COLUMN ${sCol} ${sDef}`);
+                    bChanged = true;
+                }
+            }
         }
 
         // compiled from the source files: the runtime cds.model is already linked for
@@ -3487,7 +3535,7 @@ class MDMPortalService extends cds.ApplicationService {
             if (bExists) { await cds.run(`DROP VIEW ${sView}`); }
             await cds.run(sDdl);
         }
-        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / long_description / SAP check columns, SapCheck (slots), SapCheckResult, BPRoleSection, BPRoleInactiveSection, AccountGroup bp_account_group'); }
+        if (bChanged) { console.log('[MDM] SQLite migrated: FieldMaster min_length / long_description / SAP check columns, SapCheck (slots), SapCheckResult, BPRoleSection, BPRoleInactiveSection, AccountGroup account group columns'); }
     }
 }
 

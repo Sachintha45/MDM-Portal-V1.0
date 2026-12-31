@@ -739,7 +739,7 @@ html body .sapTntToolPage .sapTntSideNavigation li[title="Material"] * {
 /* the entries hang off a thin guide line, like a tree */
 html body .sapTntToolPage .sapTntSideNavigation li[title="BP Categories"],
 html body .sapTntToolPage .sapTntSideNavigation li[title="BP Roles"],
-html body .sapTntToolPage .sapTntSideNavigation li[title="Account Groups"],
+html body .sapTntToolPage .sapTntSideNavigation li[title="Grouping"],
 html body .sapTntToolPage .sapTntSideNavigation li[title="Material Types"],
 html body .sapTntToolPage .sapTntSideNavigation li[title="Industry Sectors"] {
     margin-left: 22px !important;

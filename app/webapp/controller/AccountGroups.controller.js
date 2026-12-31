@@ -20,6 +20,7 @@ sap.ui.define([
             ListPaging.attach(this, "agTable");
 
             var oUiModel = new JSONModel({
+                bpType       : "CUSTOMER",   // the selected type button: which account group columns show
                 customerCount: 0,
                 vendorCount  : 0,
                 fieldCounts  : {}
@@ -88,7 +89,7 @@ sap.ui.define([
             var oHeaderCtx = oBinding.getHeaderContext && oBinding.getHeaderContext();
             if (oHeaderCtx) {
                 oHeaderCtx.requestProperty("$count").then(function (iTotal) {
-                    this.byId("tableTitle").setText("Account Groups (" + (iTotal || 0) + ")");
+                    this.byId("tableTitle").setText("Grouping (" + (iTotal || 0) + ")");
                 }.bind(this));
             }
             this._loadCounts();
@@ -129,11 +130,13 @@ sap.ui.define([
         onFilterLiveChange: function () { this._applyFilters(); },
         onFilterChange    : function () { this._applyFilters(); },
         onGo              : function () { this._applyFilters(); },
+        // Customer / Vendor / BP: the list shows the groupings of the chosen type
+        onTypeSelect      : function () { this._clearSelection(); this._applyFilters(); },
 
         _applyFilters: function () {
             var sSearch = this.byId("filterSearch").getValue();
-            var sStatus = this.byId("filterStatus").getSelectedKey();
-            var sType   = this.byId("filterType").getSelectedKey();
+            var sType   = this.byId("typeButtons").getSelectedKey() || "CUSTOMER";
+            this.getView().getModel("ui").setProperty("/bpType", sType);
 
             var aFilters = [];
             if (sType) { aFilters.push(new Filter("type", FilterOperator.EQ, sType)); }
@@ -142,16 +145,13 @@ sap.ui.define([
                     filters: [
                         new Filter({ path: "account_group_id", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "technical_name", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
-                        new Filter({ path: "bp_account_group", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "customer_account_group", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
+                        new Filter({ path: "vendor_account_group", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false }),
                         new Filter({ path: "description", operator: FilterOperator.Contains, value1: sSearch, caseSensitive: false })
                     ],
                     and: false
                 }));
             }
-            if (sStatus !== "") {
-                aFilters.push(new Filter("active", FilterOperator.EQ, sStatus === "true"));
-            }
-
             var oBinding = this.byId("agTable").getBinding("items");
             if (!oBinding) { return; }
             oBinding.filter(aFilters.length ? [new Filter({ filters: aFilters, and: true })] : []);
@@ -165,8 +165,7 @@ sap.ui.define([
 
         _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
-            this.byId("filterType").setSelectedKey("");
-            this.byId("filterStatus").setSelectedKey("");
+            this.byId("typeButtons").setSelectedKey("CUSTOMER");
         },
 
         // ── Multi-select ─────────────────────────────────────────────
@@ -207,8 +206,8 @@ sap.ui.define([
             if (!aSelected.length) { return; }
             // leave out rows that are already active
             aSelected = this._getInactive(aSelected);
-            if (!aSelected.length) { MessageToast.show("The selected account group(s) are already active."); return; }
-            MessageBox.confirm("Activate " + aSelected.length + " account group(s)?", {
+            if (!aSelected.length) { MessageToast.show("The selected grouping(s) are already active."); return; }
+            MessageBox.confirm("Activate " + aSelected.length + " grouping(s)?", {
                 title  : "Confirm Activation",
                 onClose: function (sAction) {
                     if (sAction === MessageBox.Action.OK) {
@@ -228,7 +227,7 @@ sap.ui.define([
             var that = this;
             var aSelected = this.byId("agTable").getSelectedItems();
             if (!aSelected.length) { return; }
-            MessageBox.confirm("Delete " + aSelected.length + " account group(s)? This cannot be undone.", {
+            MessageBox.confirm("Delete " + aSelected.length + " grouping(s)? This cannot be undone.", {
                 title  : "Confirm Deletion",
                 onClose: function (sAction) {
                     if (sAction === MessageBox.Action.OK) {
@@ -268,7 +267,7 @@ sap.ui.define([
         _onMenuDeactivate: function () {
             this._oMenuCtx.setProperty("active", false);
             this.getOwnerComponent().getModel().submitBatch("$auto")
-                .then(function () { MessageToast.show("Account group deactivated."); })
+                .then(function () { MessageToast.show("Grouping deactivated."); })
                 .catch(function (e) { MessageBox.error("Failed: " + e.message); });
         },
 
@@ -282,6 +281,8 @@ sap.ui.define([
             this.getOwnerComponent().getRouter().navTo("accountGroupDetail", { accountGroupId: encodeURIComponent(sId.toLowerCase()) });
         },
         onAdd: function () {
+            // a new grouping starts with the BP type chosen on the list
+            this.getOwnerComponent()._sNewBpGroupingType = this.byId("typeButtons").getSelectedKey() || "CUSTOMER";
             this.getOwnerComponent().getRouter().navTo("accountGroupDetail", { accountGroupId: "NEW" });
         },
 
@@ -292,16 +293,19 @@ sap.ui.define([
             oBinding.requestContexts(0, oBinding.getLength()).then(function (aCtx) {
                 var aData = aCtx.map(function (oCtx) {
                     return {
-                        "Account Group ID": oCtx.getProperty("account_group_id"),
+                        "Grouping ID": oCtx.getProperty("account_group_id"),
                         "Technical Name": oCtx.getProperty("technical_name"),
-                        "BP Account Group": oCtx.getProperty("bp_account_group") || "",
+                        "Customer Account Group": oCtx.getProperty("customer_account_group") || "",
+                        "Customer Account Group Description": oCtx.getProperty("customer_ag_description") || "",
+                        "Vendor Account Group": oCtx.getProperty("vendor_account_group") || "",
+                        "Vendor Account Group Description": oCtx.getProperty("vendor_ag_description") || "",
                         "Description"   : oCtx.getProperty("description"),
                         "BP Type"       : oCtx.getProperty("type"),
                         "Internal / External": this.formatNumbering(oCtx.getProperty("assignment_mode")),
                         "Active"        : oCtx.getProperty("active") ? "Yes" : "No"
                     };
                 });
-                this._downloadCSV(aData, "account-groups.csv");
+                this._downloadCSV(aData, "grouping.csv");
             }.bind(this)).catch(function (e) { MessageBox.error("Export failed: " + e.message); });
         },
 

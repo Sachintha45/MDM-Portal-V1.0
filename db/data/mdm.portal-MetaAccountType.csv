@@ -2,3 +2,4 @@ code,description,sequence
 CUSTOMER,Customer,1
 VENDOR,Vendor,2
 BOTH,Customer and Vendor,3
+BP,Business Partner,4

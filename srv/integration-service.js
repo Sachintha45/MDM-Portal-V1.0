@@ -679,7 +679,8 @@ function buildBusinessPartnerPayload(oInput) {
     });
     // The BP number is only sent for externally numbered account groups;
     // for internal ones S/4 draws it from the number range and returns it.
-    if (bUpdate || (oAccountGroup && oAccountGroup.assignment_mode === 'INTERNAL')) {
+    // (a BP grouping: numbering_mode, from the customer / vendor grouping that applies)
+    if (bUpdate || (oAccountGroup && (oAccountGroup.numbering_mode || oAccountGroup.assignment_mode) === 'INTERNAL')) {
         delete oHeader.BusinessPartner;
     }
 
@@ -1008,6 +1009,24 @@ async function loadCrData(cr) {
         ? await SELECT.one.from('mdm.portal.AccountGroup')
             .where({ account_group_id: cr.account_group_account_group_id })
         : null;
+    // Internal / External numbering of a BP grouping (as on the Create BP screen,
+    // CreateBp.controller.js _numberingGroup): picked roles all customer roles -> the
+    // Customer grouping of its Customer Account Group decides, all vendor roles -> the
+    // Vendor grouping of its Vendor Account Group, otherwise the BP grouping itself.
+    if (oAccountGroup && oAccountGroup.type === 'BP') {
+        const aSides = [...new Set(aRoles.filter((r) => !r.auto_pulled).map((r) => {
+            const oMeta = aRoleMeta.find((m) => m.role_id === r.role_role_id);
+            return oMeta && oMeta.account_scope;
+        }).filter((s) => s === 'CUSTOMER' || s === 'VENDOR'))];
+        let sMode = oAccountGroup.assignment_mode;
+        if (aSides.length === 1) {
+            const sCode = aSides[0] === 'CUSTOMER' ? oAccountGroup.customer_account_group : oAccountGroup.vendor_account_group;
+            const oSide = sCode && await SELECT.one.from('mdm.portal.AccountGroup')
+                .columns('assignment_mode').where({ type: aSides[0], technical_name: sCode });
+            if (oSide && oSide.assignment_mode) { sMode = oSide.assignment_mode; }
+        }
+        oAccountGroup.numbering_mode = sMode;
+    }
 
     const mFieldMeta = {};
     aFieldMaster.forEach((f) => { mFieldMeta[f.field_id] = f; });
@@ -1104,6 +1123,49 @@ function logFieldMappings(oData, sWhen, sCategory) {
     } catch (e) {
         console.warn('[api-mapping] The mapping check could not be logged:', e.message);   // never stops a request
     }
+}
+
+// The filled values of a request (shape of SaveBPChangeRequest's field_values) that
+// have no active API mapping, so they would not be sent to S/4HANA. One row per
+// role + field (+ grid column), with the number of values. Used on Submit to warn.
+async function findUnmappedFields(aFieldValues, sCategoryId) {
+    const aFilled = (aFieldValues || []).filter((fv) => {
+        const s = fv.new_value === null || fv.new_value === undefined ? '' : String(fv.new_value).trim();
+        return s && s !== 'false' && fv.field_id;
+    });
+    if (!aFilled.length) { return []; }
+    const aFieldIds = Array.from(new Set(aFilled.map((fv) => fv.field_id)));
+    const [aFieldMaster, aGridColumns, mMappings] = await Promise.all([
+        SELECT.from('mdm.portal.FieldMaster').where({ field_id: { in: aFieldIds } }),
+        SELECT.from('mdm.portal.GridColumn').where({ field_field_id: { in: aFieldIds } }),
+        loadApiMappings()
+    ]);
+    const mFieldMeta = {};
+    aFieldMaster.forEach((f) => { mFieldMeta[f.field_id] = f; });
+    const mGridMeta = {};
+    aGridColumns.forEach((g) => { mGridMeta[`${g.field_field_id}::${g.column_name}`] = g; });
+    const sCategory = BP_CATEGORY[String(sCategoryId || '').toUpperCase()];
+
+    const mOut = new Map();
+    aFilled.forEach((fv) => {
+        const oFv = { field_field_id: fv.field_id, column_name: fv.column_name || '', role_id: fv.role_id };
+        const oMeta = oFv.column_name ? mGridMeta[`${fv.field_id}::${oFv.column_name}`] : mFieldMeta[fv.field_id];
+        if (resolveTarget(oMeta, oFv, sCategory, mMappings, gridName(oFv, mFieldMeta))) { return; }
+        const sKey = `${fv.role_id || ''}|${fv.field_id}|${oFv.column_name}`;
+        const oRow = mOut.get(sKey);
+        if (oRow) { oRow.values += 1; return; }
+        const oField = mFieldMeta[fv.field_id];
+        mOut.set(sKey, {
+            role_id: fv.role_id || '',
+            field_id: fv.field_id,
+            column_name: oFv.column_name,
+            description: (oField && oField.description) || fv.field_id,
+            column_description: oFv.column_name ? ((oMeta && oMeta.description) || oFv.column_name) : '',
+            technical_name: s4FieldName(fv.field_id, mFieldMeta),
+            values: 1
+        });
+    });
+    return Array.from(mOut.values());
 }
 
 // The same log for a request that was just saved (SaveBPChangeRequest).
@@ -2413,6 +2475,7 @@ module.exports = {
     readBPRoleInstances,
     buildBusinessPartnerPayload,
     extractS4Error,
+    findUnmappedFields,
     indexApiMappings,
     logRequestMappings,
     resolveTarget

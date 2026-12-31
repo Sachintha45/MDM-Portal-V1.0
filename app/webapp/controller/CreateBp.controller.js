@@ -355,7 +355,7 @@ sap.ui.define([
                     oRt.setProperty("/bpAgDisp", oAgItem ? oAgItem.text : sAg);
                     var oAg = this._mAccountGroups[sAg];
                     if (oAg) {
-                        var sNr = oAg.number_range_id + " (" + oAg.assignment_mode + ")";
+                        var sNr = oAg.assignment_mode === "EXTERNAL" ? "External" : "Internal";
                         oRt.setProperty("/numberRange", sNr);
                         oRt.setProperty("/nrDisp",      sNr);
                     }
@@ -709,17 +709,25 @@ sap.ui.define([
                     var sNr   = c.getProperty("number_range_id") || "";
                     var sMode = c.getProperty("assignment_mode") || "";
                     var sType = c.getProperty("type") || "";
+                    // the S/4HANA customer (T077D) / vendor (T077K) account group: code and description
+                    var fnAg = function (sCode, sText) { return sCode ? sCode + (sText ? " — " + sText : "") : ""; };
                     this._mAccountGroups[sId] = {
                         number_range_id: sNr,
                         assignment_mode: sMode,
-                        type           : sType
+                        type           : sType,
+                        // field statuses per role scope, see _agStatusFor
+                        technical_name        : c.getProperty("technical_name") || "",
+                        customer_account_group: c.getProperty("customer_account_group") || "",
+                        vendor_account_group  : c.getProperty("vendor_account_group") || ""
                     };
                     aItems.push({
                         key        : sId,
                         text       : sId + " \u2014 " + sDesc,
                         description: sDesc,
                         type       : sType,
-                        numberRange: sNr + (sMode ? " (" + sMode + ")" : "")
+                        numberRange: sMode === "EXTERNAL" ? "External" : sMode ? "Internal" : "",
+                        customerAg : fnAg(c.getProperty("customer_account_group"), c.getProperty("customer_ag_description")),
+                        vendorAg   : fnAg(c.getProperty("vendor_account_group"), c.getProperty("vendor_ag_description"))
                     });
                 }.bind(this));
                 this.getView().getModel("ag").setProperty("/items", aItems);
@@ -893,7 +901,7 @@ sap.ui.define([
             } else {
                 this._oRt.setProperty("/bpAgId", "");
                 oInput.setValueState("Error");
-                oInput.setValueStateText("No account group found for \"" + sTyped + "\". Type its code or name, or pick it from the list.");
+                oInput.setValueStateText("No grouping found for \"" + sTyped + "\". Type its code or name, or pick it from the list.");
                 this._recomputeCanSave();
             }
         },
@@ -1550,6 +1558,7 @@ sap.ui.define([
                 this._aCopyQueue = aKeys.filter(function (k) { return k !== sGeneral && aBefore.indexOf(k) < 0; });
             }
             this._oRt.setProperty("/roleKeys", aKeys);
+            this._applyNumbering();   // the roles decide which grouping's numbering applies
             // Initially show only picked roles as tokens; updated after prereq resolution below
             this._oRt.setProperty("/roleTokens", this._buildRoleTokens(aKeys, []));
 
@@ -1657,40 +1666,14 @@ sap.ui.define([
             }).catch(function () { return []; });
         },
 
-        // ── Account Group Value Help ──────────────────────────────────
-        // Narrows the full account-group list down to the ones relevant to
-        // the currently selected BP role(s), by matching each role's
-        // account_scope (CUSTOMER / VENDOR / BOTH) against each account
-        // group's type (CUSTOMER / VENDOR). Falls back to the full,
-        // unfiltered list whenever the scope can't be pinned down to a
-        // single side — no roles picked yet, a BOTH-scoped role in the mix,
-        // or roles whose scopes disagree — so the user is never hidden an
-        // account group they might actually need.
+        // ── Grouping Value Help ───────────────────────────────────────
+        // Create BP picks from the groupings of type BP (Master Data Settings >
+        // Business Partner > Grouping, BP button): those carry the customer and / or
+        // vendor account group of the business partner. Customer / Vendor groupings
+        // are not offered here.
         _getRelevantAgItems: function () {
             var aAllItems = this.getView().getModel("ag").getProperty("/items") || [];
-            var aRoleKeys = this._oRt.getProperty("/roleKeys") || [];
-            if (!aRoleKeys.length) { return aAllItems; }
-
-            var mAllowedTypes  = {};
-            var bUnrestricted  = false;
-            aRoleKeys.forEach(function (k) {
-                var sScope = (this._mRoleMeta[k] || {}).account_scope || "";
-                if (!sScope || sScope === "BOTH") {
-                    bUnrestricted = true;
-                } else {
-                    mAllowedTypes[sScope] = true;
-                }
-            }.bind(this));
-
-            if (bUnrestricted || Object.keys(mAllowedTypes).length !== 1) {
-                return aAllItems;
-            }
-            var aFiltered = aAllItems.filter(function (o) {
-                return !o.type || mAllowedTypes[o.type];
-            });
-            // Defensive: never present an empty dialog if the data doesn't
-            // actually line up (e.g. account groups with no type set).
-            return aFiltered.length ? aFiltered : aAllItems;
+            return aAllItems.filter(function (o) { return o.type === "BP"; });
         },
 
         onBpAgValueHelp: function () {
@@ -1730,7 +1713,8 @@ sap.ui.define([
                 ? aAllItems.filter(function (o) {
                     return o.key.toLowerCase().includes(sQuery) ||
                            o.description.toLowerCase().includes(sQuery) ||
-                           (o.type || "").toLowerCase().includes(sQuery);
+                           (o.customerAg || "").toLowerCase().includes(sQuery) ||
+                           (o.vendorAg || "").toLowerCase().includes(sQuery);
                   })
                 : aAllItems;
             this._oAgVHModel.setProperty("/items", aFiltered);
@@ -1768,22 +1752,58 @@ sap.ui.define([
             this._oRt.setProperty("/bpAgDisp",  sDisp);
             if (this.byId("selBpAg")) { this.byId("selBpAg").setValueState("None"); }   // a typed value was wrong before
 
-            if (oAg) {
-                var sNr      = oAg.number_range_id + " (" + oAg.assignment_mode + ")";
-                var bExternal = oAg.assignment_mode === "EXTERNAL";
-                this._oRt.setProperty("/numberRange",           sNr);
-                this._oRt.setProperty("/nrDisp",                sNr);
-                this._oRt.setProperty("/bpNumberEditable",      bExternal);
-                this._oRt.setProperty("/bpNumberPlaceholder",   bExternal ? "Enter BP number" : "Generated on save");
-                this._oRt.setProperty("/bpNumberHelp",          bExternal
-                    ? "External numbering — enter the BP number."
-                    : "Internal numbering — generated on save.");
-            } else {
-                this._oRt.setProperty("/numberRange", "\u2014");
-                this._oRt.setProperty("/nrDisp",      "\u2014");
-            }
+            this._applyNumbering();
             this._refreshConfigStatus();
             this._recomputeCanSave();
+        },
+
+        // Internal / External numbering of the request, and with it whether the BP
+        // Number is typed. A BP grouping names a Customer and / or a Vendor Account
+        // Group: when the picked roles are all customer roles the Customer grouping of
+        // that account group decides, all vendor roles the Vendor grouping, otherwise
+        // (common roles, or customer and vendor roles together) the BP grouping itself.
+        // Roles for both sides (e.g. the general role) do not count to a side. The
+        // server applies the same rule when it posts (integration-service.js).
+        _numberingGroup: function () {
+            var sSel = this._oRt.getProperty("/bpAgId");
+            var mGroups = this._mAccountGroups || {};
+            var oSel = sSel && mGroups[sSel];
+            if (!oSel || oSel.type !== "BP") { return oSel || null; }
+            var mSides = {};
+            (this._oRt.getProperty("/roleKeys") || []).forEach(function (k) {
+                var sScope = ((this._mRoleMeta || {})[k] || {}).account_scope || "";
+                if (sScope === "CUSTOMER" || sScope === "VENDOR") { mSides[sScope] = true; }
+            }.bind(this));
+            var aSides = Object.keys(mSides);
+            if (aSides.length !== 1) { return oSel; }
+            var sCode = aSides[0] === "CUSTOMER" ? oSel.customer_account_group : oSel.vendor_account_group;
+            var sSide = sCode && Object.keys(mGroups).filter(function (sId) {
+                return mGroups[sId].type === aSides[0] &&
+                    (mGroups[sId].technical_name || "").toUpperCase() === sCode.toUpperCase();
+            })[0];
+            return sSide ? mGroups[sSide] : oSel;
+        },
+
+        _applyNumbering: function () {
+            var oRt = this._oRt;
+            var oAg = this._numberingGroup();
+            if (!oAg) {
+                oRt.setProperty("/numberRange", "\u2014");
+                oRt.setProperty("/nrDisp",      "\u2014");
+                return;
+            }
+            var bExternal = oAg.assignment_mode === "EXTERNAL";
+            oRt.setProperty("/numberRange", bExternal ? "External" : "Internal");
+            oRt.setProperty("/nrDisp",      bExternal ? "External" : "Internal");
+            // an existing BP (Change / Extend) has its number: never typed
+            if (oRt.getProperty("/mode") === "EXTEND") { return; }
+            oRt.setProperty("/bpNumberEditable",    bExternal);
+            oRt.setProperty("/bpNumberPlaceholder", bExternal ? "Enter BP number" : "Generated on save");
+            oRt.setProperty("/bpNumberHelp",        bExternal
+                ? "External numbering — enter the BP number."
+                : "Internal numbering — generated on save.");
+            // internal numbering: a number typed before is not kept
+            if (!bExternal && !oRt.getProperty("/display") && !oRt.getProperty("/crId")) { oRt.setProperty("/bpNumber", ""); }
         },
 
         // ── Group hierarchy helper ───────────────────────────────────
@@ -2056,14 +2076,48 @@ sap.ui.define([
         // BP Category / Account Group. Returns true when anything changed.
         _applyConfigStatus: function () {
             var mCat = (this._mCatStatus || {})[this._oRt.getProperty("/categoryId")] || {};
-            var mAg  = (this._mAgStatus  || {})[this._oRt.getProperty("/bpAgId")]     || {};
+            var mByRole = {};
             var bChanged = false;
             (this._aAllAssignments || []).forEach(function (a) {
+                var mAg = mByRole[a.role] || (mByRole[a.role] = this._agStatusFor(a.role));
+                // a field listed on the grouping takes the grouping's status instead of
+                // the role's; the BP Category's status still applies on top
+                var sBase = mAg[a.field_id] || a.roleStatus;
                 var sNew = this._isSectionHidden(a) ? "SUPPRESS"
-                    : this._combineStatus([a.roleStatus, mCat[a.field_id], mAg[a.field_id]]);
+                    : this._combineStatus([sBase, mCat[a.field_id]]);
                 if (sNew !== a.status) { a.status = sNew; bChanged = true; }
             }.bind(this));
             return bChanged;
+        },
+
+        // The field statuses of the grouping that apply to one BP role
+        // ({ field_id: status }). The request's grouping is of type BP and names a
+        // Customer Account Group and / or a Vendor Account Group:
+        //   - customer role (scope CUSTOMER): the fields of the Customer grouping of
+        //     that customer account group
+        //   - vendor role (scope VENDOR): the fields of the Vendor grouping of that
+        //     vendor account group
+        //   - a role for both (scope BOTH or none): the BP grouping's own fields
+        // When the account group or its grouping is missing, the BP grouping's own
+        // fields apply. A request on an older Customer / Vendor grouping uses that
+        // grouping's fields for every role, as before.
+        _agStatusFor: function (sRole) {
+            var mAll = this._mAgStatus || {};
+            var sSel = this._oRt.getProperty("/bpAgId");
+            var oSel = sSel && (this._mAccountGroups || {})[sSel];
+            if (!oSel) { return {}; }
+            var mOwn = mAll[sSel] || {};
+            if (oSel.type !== "BP") { return mOwn; }
+            var sScope = ((this._mRoleMeta || {})[sRole] || {}).account_scope || "";
+            if (sScope !== "CUSTOMER" && sScope !== "VENDOR") { return mOwn; }
+            var sCode = sScope === "CUSTOMER" ? oSel.customer_account_group : oSel.vendor_account_group;
+            if (!sCode) { return mOwn; }
+            var mGroups = this._mAccountGroups || {};
+            var sSide = Object.keys(mGroups).filter(function (sId) {
+                var o = mGroups[sId];
+                return o.type === sScope && (o.technical_name || "").toUpperCase() === sCode.toUpperCase();
+            })[0];
+            return sSide ? (mAll[sSide] || {}) : mOwn;
         },
 
         // Field of a section deactivated for the role (BP Roles > Field Assignment). A
@@ -4540,7 +4594,7 @@ sap.ui.define([
             // authoritative check (see SaveBPChangeRequest), this is purely
             // a faster client-side short-circuit for the common case.
             if (!this._oRt.getProperty("/bpAgId")) {
-                MessageBox.warning("Please select a BP Account Group before saving.");
+                MessageBox.warning("Please select a Grouping before saving.");
                 return;
             }
             var sFlowProblem = this._flowProblem(false);
@@ -4577,10 +4631,52 @@ sap.ui.define([
             // E / T block and are shown on the field; W joins the "Please note" list.
             this._oRt.setProperty("/busy", true);
             this._runSapChecks().then(function (aSapNotes) {
-                this._oRt.setProperty("/busy", false);
-                if (aSapNotes === null) { return; }   // blocked: errors already shown
-                this._confirmSaveCreate(aSapNotes);
+                if (aSapNotes === null) { this._oRt.setProperty("/busy", false); return; }   // blocked: errors already shown
+                return this._checkUnmappedFields().then(function (aUnmapped) {
+                    this._oRt.setProperty("/busy", false);
+                    this._confirmSaveCreate(aSapNotes, aUnmapped);
+                }.bind(this));
             }.bind(this));
+        },
+
+        // Calls CheckUnmappedFields with the values on screen. Resolves to one line per
+        // filled field that has no API mapping (it is saved, but not sent to S/4HANA).
+        // A failed check never stops the submit: it resolves to [].
+        _checkUnmappedFields: function () {
+            var aFv = this._collectRequestRows().fieldValues.map(function (fv) {
+                return {
+                    role_id    : fv.role_id,
+                    instance_no: fv.instance_no || 1,
+                    field_id   : fv.field_id,
+                    column_name: fv.column_name || "",
+                    new_value  : fv.new_value === undefined || fv.new_value === null ? "" : String(fv.new_value)
+                };
+            });
+            if (!aFv.length) { return Promise.resolve([]); }
+            var sUrl = this.getOwnerComponent().getModel().getServiceUrl().replace(/\/$/, "") + "/CheckUnmappedFields";
+            var mRoleMeta = this._mRoleMeta || {};
+            return fetch(sUrl, {
+                method : "POST",
+                headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                body   : JSON.stringify({ bp_category: this._oRt.getProperty("/categoryId") || "", field_values: aFv })
+            }).then(function (oResp) {
+                return oResp.json().then(function (o) {
+                    if (!oResp.ok) { throw new Error((o && o.error && o.error.message) || ("HTTP " + oResp.status)); }
+                    return (o && o.value) || [];
+                });
+            }).then(function (aRes) {
+                return aRes.map(function (r) {
+                    var sRole = (mRoleMeta[r.role_id] || {}).description || r.role_id;
+                    return "• " + r.description +
+                        (r.column_name ? " / " + (r.column_description || r.column_name) : "") +
+                        " (" + r.technical_name + (r.column_name ? "-" + r.column_name : "") + ")" +
+                        (sRole ? " — " + sRole : "") +
+                        (r.values > 1 ? " — " + r.values + " values" : "");
+                });
+            }).catch(function (oErr) {
+                console.warn("[CheckUnmappedFields] The check could not be run:", oErr);
+                return [];
+            });
         },
 
         // Calls RunSapChecks with the values on screen (grid cells are not checked).
@@ -4644,13 +4740,19 @@ sap.ui.define([
             oCtl.setValueStateText("SAP: " + (r.message || r.status));
         },
 
-        _confirmSaveCreate: function (aSapNotes) {
+        _confirmSaveCreate: function (aSapNotes, aUnmapped) {
             var bResubmit   = this._oRt.getProperty("/resubmit");
             var bInApproval = this._oRt.getProperty("/inApproval");
             // Warning / Information messages of validation rules and SAP checks do not block — show them here
             var aNotes = (this._aValNotes || []).concat(aSapNotes || []);
             var sNotes = aNotes.length ? "\n\nPlease note:\n" + aNotes.join("\n") : "";
-            MessageBox.confirm(
+            // Filled fields without an API mapping: saved with the request, but not sent to S/4HANA
+            var bUnmapped = !!(aUnmapped && aUnmapped.length);
+            if (bUnmapped) {
+                sNotes += "\n\nWarning: the following field(s) are filled but have no API mapping. " +
+                    "They are saved with the request but are NOT sent to S/4HANA:\n" + aUnmapped.join("\n");
+            }
+            MessageBox[bUnmapped ? "warning" : "confirm"](
                 (bInApproval
                     ? "Save the changes to this request?\n\nIt stays in approval and the approver sees the new data."
                     : bResubmit

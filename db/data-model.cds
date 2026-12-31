@@ -63,7 +63,7 @@ type ActiveStatus           : String(10) @assert.range enum { ACTIVE; INACTIVE; 
 type TriggerOn              : String(10) @assert.range enum { FIELD; SAVE; };
 type ValidationMode         : String(10) @assert.range enum { RULE; SAP; };
 type MessageType            : String(15) @assert.range enum { INFORMATION; WARNING; ERROR; };
-type AccountType            : String(10) @assert.range enum { CUSTOMER; VENDOR; };
+type AccountType            : String(10) @assert.range enum { CUSTOMER; VENDOR; BP; };
 type AccountScope           : String(10) @assert.range enum { CUSTOMER; VENDOR; BOTH; };
 type AssignmentMode         : String(10) @assert.range enum { INTERNAL; EXTERNAL; };
 type AssignmentType         : String(10) @assert.range enum { USER; GROUP; };
@@ -400,7 +400,13 @@ entity BPRoleDependency : managed {
 entity AccountGroup : managed {
     key account_group_id    : String(10);            // e.g. ACG001
         technical_name      : String(10) @mandatory; // S/4HANA BP grouping, e.g. 0001
-        bp_account_group    : String(10);            // BP account group, shown for information (not sent to S/4HANA)
+        bp_account_group    : String(10);            // earlier single BP account group (no longer shown; kept for old records)
+        // the S/4HANA account groups of this grouping, shown for information (not sent to
+        // S/4HANA): at least one of the two is filled; each with its description as picked
+        customer_account_group : String(10);         // T077D-KTOKD
+        customer_ag_description: String(120);
+        vendor_account_group   : String(10);         // T077K-KTOKK
+        vendor_ag_description  : String(120);
         description         : String(100)    not null;
         type                : AccountType    not null;
         number_range_id     : String(10)     not null;

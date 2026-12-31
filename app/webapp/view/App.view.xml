@@ -66,7 +66,7 @@
                             <tnt:NavigationListItem id="navGrpBP" text="&#x25BE;  Business Partner" tooltip="Business Partner" key="grpBP"/>
                             <tnt:NavigationListItem id="navBpCat" text="BP Categories"   icon="sap-icon://customer" key="bpCategories"/>
                             <tnt:NavigationListItem id="navBpRole" text="BP Roles"        icon="sap-icon://role"     key="bpRoles"/>
-                            <tnt:NavigationListItem id="navBpAcc" text="Account Groups"  icon="sap-icon://accounts" key="accountGroups"/>
+                            <tnt:NavigationListItem id="navBpAcc" text="Grouping"  icon="sap-icon://accounts" key="accountGroups"/>
                             <tnt:NavigationListItem id="navGrpMat" text="&#x25BE;  Material" tooltip="Material" key="grpMat"/>
                             <tnt:NavigationListItem id="navMatType" text="Material Types"    icon="sap-icon://product"  key="materialTypes"/>
                             <tnt:NavigationListItem id="navMatInd" text="Industry Sectors"  icon="sap-icon://factory"  key="industrySectors"/>

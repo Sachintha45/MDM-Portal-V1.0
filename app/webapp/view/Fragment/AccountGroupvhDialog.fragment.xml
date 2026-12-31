@@ -4,8 +4,8 @@
     xmlns:l="sap.ui.layout">
 
     <Dialog id="dlgAgVH"
-            title="Select Account Group"
-            contentWidth="44rem"
+            title="Select Grouping"
+            contentWidth="64rem"
             contentHeight="32rem"
             draggable="true"
             resizable="true"
@@ -16,7 +16,7 @@
                 <contentMiddle>
                     <SearchField id="agVHSearch"
                                  width="100%"
-                                 placeholder="Search by ID or description..."
+                                 placeholder="Search by ID, description or account group..."
                                  liveChange=".onAgVHSearch"/>
                 </contentMiddle>
             </Bar>
@@ -28,17 +28,20 @@
                    width="100%"
                    mode="SingleSelectMaster"
                    selectionChange=".onAgVHSelect"
-                   noDataText="No account groups found."
+                   noDataText="No groupings found."
                    items="{agVH>/items}">
                 <columns>
                     <Column width="8rem">
-                        <Label text="Account Group" design="Bold"/>
+                        <Label text="Grouping" design="Bold"/>
                     </Column>
                     <Column>
                         <Label text="Description" design="Bold"/>
                     </Column>
-                    <Column width="8rem">
-                        <Label text="Type" design="Bold"/>
+                    <Column width="12rem">
+                        <Label text="Customer Account Group" design="Bold"/>
+                    </Column>
+                    <Column width="12rem">
+                        <Label text="Vendor Account Group" design="Bold"/>
                     </Column>
                     <Column width="8rem">
                         <Label text="Number Range" design="Bold"/>
@@ -49,7 +52,8 @@
                         <cells>
                             <Text text="{agVH>key}"        wrapping="false"/>
                             <Text text="{agVH>description}" wrapping="false"/>
-                            <Text text="{agVH>type}"       wrapping="false"/>
+                            <Text text="{agVH>customerAg}" wrapping="false"/>
+                            <Text text="{agVH>vendorAg}"   wrapping="false"/>
                             <Text text="{agVH>numberRange}" wrapping="false"/>
                         </cells>
                     </ColumnListItem>
