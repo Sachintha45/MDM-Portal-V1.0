@@ -17,8 +17,8 @@ sap.ui.define([
 ) {
     "use strict";
 
-    // BP type → where its account groups are maintained in the Reference Data Tables: found by the
-    // SAP field name (or the SAP table), not by table ID, because the IDs differ per system.
+    // BP type → its Reference Data Table, found by its table name in the DB (backend_table:
+    // T077D / T077K / TB001), not by table ID, because the IDs differ per system.
     var BP_GROUP_SOURCE = {
         CUSTOMER: { field: "KTOKD", sapTable: "T077D", label: "Customer Account Group" },
         VENDOR  : { field: "KTOKK", sapTable: "T077K", label: "Vendor Account Group" },
@@ -276,19 +276,17 @@ sap.ui.define([
                 $$groupId: "$direct",
                 $select  : "value_table_id,backend_table," + aPos.map(function (i) { return "field" + i + "_tech_name"; }).join(",")
             }).requestContexts(0, Infinity).then(function (aCtx) {
+                // Only the reference table of the S/4 table itself (T077D / T077K / TB001):
+                // another table that merely has a KTOKD / KTOKK / BU_GROUP column is not used.
+                // The code is its KTOKD / KTOKK / BU_GROUP column, else its first field.
                 var oHit = null;
                 aCtx.forEach(function (c) {
+                    if (oHit) { return; }
+                    if (String(c.getProperty("backend_table") || "").trim().toUpperCase() !== oSource.sapTable) { return; }
                     var iPos = aPos.filter(function (i) {
                         return String(c.getProperty("field" + i + "_tech_name") || "").toUpperCase() === oSource.field;
                     })[0];
-                    var bSapTable = String(c.getProperty("backend_table") || "").toUpperCase()
-                        .split(/[^A-Z0-9_\/]+/).indexOf(oSource.sapTable) > -1;
-                    if (!iPos && !bSapTable) { return; }
-                    // best match first: the SAP table itself, then the field as the table's first key
-                    var iRank = (bSapTable ? 4 : 0) + (iPos === 1 ? 2 : iPos ? 1 : 0);
-                    if (!oHit || iRank > oHit.rank) {
-                        oHit = { id: c.getProperty("value_table_id"), pos: iPos || 1, rank: iRank };
-                    }
+                    oHit = { id: c.getProperty("value_table_id"), pos: iPos || 1 };
                 });
                 if (!oHit) { return null; }
                 var sField = "field" + oHit.pos;
@@ -354,8 +352,7 @@ sap.ui.define([
             this._loadBpGroups(sKind).then(function (aItems) {
                 if (!aItems) {
                     MessageBox.information("No reference data table with the " + oSource.label + " values was found.\n\n" +
-                        "Maintain an active Reference Data Table with the SAP table " + oSource.sapTable +
-                        " or the field technical name " + oSource.field + ".");
+                        "Maintain an active Reference Data Table with the table name " + oSource.sapTable + ".");
                     return null;
                 }
                 if (!this._pBpGroupDialog) {
