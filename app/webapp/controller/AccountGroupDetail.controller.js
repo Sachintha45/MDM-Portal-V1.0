@@ -71,6 +71,12 @@ sap.ui.define([
             this._setAgState("GROUPING", "");
 
             if (sId === "NEW") {
+                // the type of a new grouping comes from the list it was created from; after a
+                // browser reload it is not known any more: back to the list to start again
+                if (BP_TYPES.indexOf(this.getOwnerComponent()._sNewBpGroupingType) < 0) {
+                    this.getOwnerComponent().getRouter().navTo("accountGroups", {}, true);
+                    return;
+                }
                 this._createNew();
             } else {
                 this._bindGroup(sId);
@@ -254,8 +260,16 @@ sap.ui.define([
         // (shown in lists and in Create BP): the customer one, else the vendor one.
         _setAgDescription: function (sKind, sText) {
             var oCtx = this.getView().getBindingContext();
-            if (!oCtx || sKind === "GROUPING") { return; }
+            if (!oCtx) { return; }
+            // BP grouping: the BP Group (TB001) description is the grouping's description
+            if (sKind === "GROUPING") {
+                if ((oCtx.getProperty("description") || "") !== (sText || "").slice(0, 100)) {
+                    oCtx.setProperty("description", (sText || "").slice(0, 100));
+                }
+                return;
+            }
             oCtx.setProperty(sKind === "VENDOR" ? "vendor_ag_description" : "customer_ag_description", sText || "");
+            if (this._oViewModel.getProperty("/bpType") === "BP") { return; }   // its own BP Group Description stays
             var sDesc = oCtx.getProperty("customer_ag_description") || oCtx.getProperty("vendor_ag_description") || "";
             if ((oCtx.getProperty("description") || "") !== sDesc.slice(0, 100)) {
                 oCtx.setProperty("description", sDesc.slice(0, 100));
@@ -265,6 +279,7 @@ sap.ui.define([
         // Active account groups of a BP type: Promise<[{code, text}]>, or null when
         // no reference data table holds them.
         _loadBpGroups: function (sType) {
+            if (this._fromGroupings(sType)) { return this._loadGroupingsOfType(sType); }
             if (this._mBpGroups[sType]) { return this._mBpGroups[sType]; }
             var oSource = BP_GROUP_SOURCE[sType];
             if (!oSource) { return Promise.resolve(null); }   // BP: no list, the value is not checked
@@ -308,6 +323,34 @@ sap.ui.define([
             return pList;
         },
 
+        // On a BP grouping the Customer / Vendor Account Group is picked from the groupings
+        // already created under Grouping > Customer / Vendor, not from T077D / T077K.
+        _fromGroupings: function (sType) {
+            return this._oViewModel.getProperty("/bpType") === "BP" && (sType === "CUSTOMER" || sType === "VENDOR");
+        },
+
+        // The Customer (or Vendor) groupings: Promise<[{code, text}]>, code = their account group
+        // (technical_name), text = its description. Read on every use, so a grouping just created is there.
+        _loadGroupingsOfType: function (sType) {
+            var sDescPath = sType === "VENDOR" ? "vendor_ag_description" : "customer_ag_description";
+            return this.getOwnerComponent().getModel().bindList("/AccountGroups", null, [new Sorter("technical_name")],
+                [new Filter("type", FilterOperator.EQ, sType)],
+                { $$groupId: "$direct", $select: "account_group_id,technical_name,description," + sDescPath }
+            ).requestContexts(0, Infinity).then(function (aCtx) {
+                var mSeen = {};
+                return aCtx.map(function (c) {
+                    return {
+                        code: String(c.getProperty("technical_name") || ""),
+                        text: c.getProperty(sDescPath) || c.getProperty("description") || ""
+                    };
+                }).filter(function (o) {
+                    if (!o.code || mSeen[o.code]) { return false; }
+                    mSeen[o.code] = true;
+                    return true;
+                });
+            });
+        },
+
         // Checks a typed value: Promise<{code, text}> of the maintained entry (text null when
         // there is no list to take it from), rejected when it is not in the list.
         // Without a reference data table there is nothing to check against.
@@ -317,9 +360,13 @@ sap.ui.define([
                 if (!aItems) { return { code: sValue.toUpperCase(), text: null }; }
                 var oHit = aItems.filter(function (o) { return o.code.toLowerCase() === sValue.toLowerCase(); })[0];
                 if (oHit) { return oHit; }
+                if (this._fromGroupings(sType)) {
+                    throw new Error("\"" + sValue + "\" is not a " + BP_GROUP_SOURCE[sType].label + " created under Grouping \u203a " +
+                        (sType === "VENDOR" ? "Vendor" : "Customer") + ". Use the search icon to pick one.");
+                }
                 throw new Error("\"" + sValue + "\" is not maintained as a " + BP_GROUP_SOURCE[sType].label +
                     " in the reference data. Use the search icon to pick a valid value.");
-            });
+            }.bind(this));
         },
 
         onAgLiveChange: function (oEvent) {
@@ -350,6 +397,11 @@ sap.ui.define([
             var oSource = BP_GROUP_SOURCE[sKind];
             this._oAgHelpInput = oInput;
             this._loadBpGroups(sKind).then(function (aItems) {
+                if (aItems && !aItems.length && this._fromGroupings(sKind)) {
+                    MessageBox.information("No " + oSource.label + " has been created yet. Create it first under " +
+                        "Master Data Settings \u203a Business Partner \u203a Grouping \u203a " + (sKind === "VENDOR" ? "Vendor" : "Customer") + ".");
+                    return null;
+                }
                 if (!aItems) {
                     MessageBox.information("No reference data table with the " + oSource.label + " values was found.\n\n" +
                         "Maintain an active Reference Data Table with the table name " + oSource.sapTable + ".");
@@ -642,7 +694,7 @@ sap.ui.define([
             var sType = BP_TYPES[this.byId("typeGroup").getSelectedIndex()] || "CUSTOMER";
             var sTechKind = this._techKind();
             var sTechLabel = sType === "CUSTOMER" ? "Customer Account Group"
-                : sType === "VENDOR" ? "Vendor Account Group" : "Technical Name";
+                : sType === "VENDOR" ? "Vendor Account Group" : "BP Group";
             // Customer grouping: its technical name is the customer account group (no vendor
             // one); Vendor grouping: the vendor account group (no customer one); BP: both fields
             var sCustAg = sType === "CUSTOMER" ? sTechName : sType === "VENDOR" ? "" : this.byId("inCustAg").getValue().trim();
@@ -830,12 +882,14 @@ sap.ui.define([
                 this._setNumberAssignmentRadio(oData.assignment_mode);
                 this._refreshHeader({ account_group_id: "", description: oData.description + " (Copy)", type: oData.type, active: false });
                 this.byId("detailTabs").setSelectedKey("general");
-                MessageToast.show("Copied — enter a new Technical Name and press Save.");
+                MessageToast.show("Copied — enter a new " + ({ CUSTOMER: "Customer Account Group", VENDOR: "Vendor Account Group" }[oData.type] || "BP Group") + " and press Save.");
             }.bind(this));
         },
 
         onNavBack: function () {
-            this.getOwnerComponent().getRouter().navTo("accountGroups");
+            // back to the Grouping list of this grouping's type (Customer / Vendor Account Groups, BP Grouping)
+            var sType = this._oViewModel.getProperty("/bpType") || this.getOwnerComponent()._sGroupingListType;
+            this.getOwnerComponent().getRouter().navTo({ CUSTOMER: "customerAccountGroups", VENDOR: "vendorAccountGroups", BP: "bpGroupings" }[sType] || "accountGroups");
         }
     }));
 });

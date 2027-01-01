@@ -15,7 +15,7 @@
                         <Button icon="sap-icon://nav-back" type="Transparent" press=".onNavBack"/>
                         <Breadcrumbs id="pageBreadcrumb" separatorStyle="Slash" class="sapUiTinyMarginBegin">
                             <Link text="Master Data Settings" press=".onNavBack"/>
-                            <Link text="Grouping" press=".onNavBack"/>
+                            <Link text="{= ${view>/bpType} === 'CUSTOMER' ? 'Customer Account Groups' : ${view>/bpType} === 'VENDOR' ? 'Vendor Account Groups' : 'BP Grouping' }" press=".onNavBack"/>
                         </Breadcrumbs>
                     </contentLeft>
                 </Bar>
@@ -44,17 +44,31 @@
 <Panel expandable="true" expanded="true" class="mdmSection"><headerToolbar><Toolbar style="Clear"><Title text="General" level="H4"/></Toolbar></headerToolbar><content>
                             <l:Grid defaultSpan="L6 M6 S12" hSpacing="2">
                                 <l:content>
+                                    <!-- first row: the Grouping ID alone; the other fields from the second row -->
+                                    <VBox>
+                                        <Label text="Grouping ID" labelFor="inId"/>
+                                        <Input id="inId" value="{path: 'account_group_id', mode: 'OneWay'}"
+                                               placeholder="Generated on save" editable="false"/>
+                                    </VBox>
                                     <!-- The technical name: on a Customer grouping it is the Customer Account Group
                                          (search help T077D / KTOKD), on a Vendor grouping the Vendor Account Group
                                          (T077K / KTOKK), each with its description beside it; on a BP grouping the
                                          S/4HANA grouping (TB001 / BU_GROUP) with both account groups below. -->
                                     <VBox>
-                                        <Label text="{= ${view>/bpType} === 'CUSTOMER' ? 'Customer Account Group' : ${view>/bpType} === 'VENDOR' ? 'Vendor Account Group' : 'Technical Name' }"
+                                        <layoutData><l:GridData span="L6 M6 S12" linebreak="true"/></layoutData>
+                                        <Label text="{= ${view>/bpType} === 'CUSTOMER' ? 'Customer Account Group' : ${view>/bpType} === 'VENDOR' ? 'Vendor Account Group' : 'BP Group' }"
                                                required="true" labelFor="inTechnicalName"/>
                                         <Input id="inTechnicalName" value="{technical_name}" placeholder="e.g. 0001"
                                                maxLength="10" liveChange=".onAgLiveChange" change=".onAgChange"
                                                showValueHelp="{view>/editMode}" valueHelpRequest=".onAgHelp"
                                                editable="{view>/editMode}"/>
+                                    </VBox>
+                                    <!-- BP grouping: the BP Group description, filled in from the reference table
+                                         TB001 when the group is picked, not typed (kept in description) -->
+                                    <VBox visible="{= ${view>/bpType} === 'BP' }">
+                                        <Label text="BP Group Description" labelFor="inBpGroupDesc"/>
+                                        <Input id="inBpGroupDesc" value="{description}" editable="false"
+                                               placeholder="Filled from the BP Group"/>
                                     </VBox>
                                     <VBox visible="{= ${view>/bpType} !== 'BP' }">
                                         <Label text="{= ${view>/bpType} === 'VENDOR' ? 'Vendor Account Group Description' : 'Customer Account Group Description' }"
@@ -63,15 +77,11 @@
                                                value="{= ${view>/bpType} === 'VENDOR' ? ${vendor_ag_description} : ${customer_ag_description} }"
                                                placeholder="{= ${view>/bpType} === 'VENDOR' ? 'Filled from the Vendor Account Group' : 'Filled from the Customer Account Group' }"/>
                                     </VBox>
-                                    <VBox>
-                                        <Label text="Grouping ID" labelFor="inId"/>
-                                        <Input id="inId" value="{path: 'account_group_id', mode: 'OneWay'}"
-                                               placeholder="Generated on save" editable="false"/>
-                                    </VBox>
                                     <!-- BP grouping: Customer / Vendor Account Group, search helps on the Reference Data
                                          Tables T077D (KTOKD) / T077K (KTOKK); one of them or both must be filled. Their
                                          descriptions are filled in from the table and cannot be typed. -->
                                     <VBox visible="{= ${view>/bpType} === 'BP' }">
+                                        <layoutData><l:GridData span="L6 M6 S12" linebreak="true"/></layoutData>
                                         <Label text="Customer Account Group" labelFor="inCustAg"/>
                                         <Input id="inCustAg" value="{customer_account_group}"
                                                maxLength="10" liveChange=".onAgLiveChange"
@@ -85,6 +95,7 @@
                                                placeholder="Filled from the Customer Account Group"/>
                                     </VBox>
                                     <VBox visible="{= ${view>/bpType} === 'BP' }">
+                                        <layoutData><l:GridData span="L6 M6 S12" linebreak="true"/></layoutData>
                                         <Label text="Vendor Account Group" labelFor="inVendAg"/>
                                         <Input id="inVendAg" value="{vendor_account_group}"
                                                maxLength="10" liveChange=".onAgLiveChange"

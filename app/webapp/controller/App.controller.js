@@ -32,6 +32,9 @@ sap.ui.define([
         bpRoles: "Master Data Settings \u203a Business Partner \u203a BP Roles",
         bpRoleDetail: "Master Data Settings \u203a Business Partner \u203a BP Roles",
         accountGroups: "Master Data Settings \u203a Business Partner \u203a Grouping",
+        customerAccountGroups: "Master Data Settings \u203a Business Partner \u203a Grouping \u203a Customer",
+        vendorAccountGroups: "Master Data Settings \u203a Business Partner \u203a Grouping \u203a Vendor",
+        bpGroupings: "Master Data Settings \u203a Business Partner \u203a Grouping \u203a BP",
         accountGroupDetail: "Master Data Settings \u203a Business Partner \u203a Grouping",
         materialTypes: "Master Data Settings \u203a Material \u203a Material Types",
         industrySectors: "Master Data Settings \u203a Material \u203a Industry Sectors",
@@ -258,15 +261,23 @@ sap.ui.define([
 
             // Business Partner / Material headings fold their entries in and out.
             // Entries are shown/hidden here; the previous page stays highlighted.
+            // Grouping is a heading inside Business Partner: folding Business Partner hides it with
+            // its entries; unfolding shows its entries again only if Grouping itself is unfolded.
             var mGroups = {
-                grpBP:  { head: "navGrpBP",  label: "Business Partner", items: ["navBpCat", "navBpRole", "navBpAcc"] },
-                grpMat: { head: "navGrpMat", label: "Material",         items: ["navMatType", "navMatInd"] }
+                grpBP:       { head: "navGrpBP",       label: "Business Partner",
+                               items: ["navBpCat", "navBpRole", "navGrpGrouping"], sub: "grpGrouping" },
+                grpGrouping: { head: "navGrpGrouping", label: "Grouping", items: ["navAgCust", "navAgVend", "navAgBp"] },
+                grpMat:      { head: "navGrpMat",      label: "Material", items: ["navMatType", "navMatInd"] }
             };
             if (mGroups[sKey]) {
                 var oGrp = mGroups[sKey];
                 var aKids = oGrp.items.map(function (s) { return this.byId(s); }.bind(this));
                 var bShow = !aKids[0].getVisible();
                 aKids.forEach(function (o) { o.setVisible(bShow); });
+                if (oGrp.sub) {
+                    var bSubOpen = this.byId(mGroups[oGrp.sub].head).getText().indexOf("\u25BE") === 0;
+                    mGroups[oGrp.sub].items.forEach(function (s) { this.byId(s).setVisible(bShow && bSubOpen); }.bind(this));
+                }
                 this.byId(oGrp.head).setText((bShow ? "\u25BE  " : "\u25B8  ") + oGrp.label);
                 // UI5 selects the clicked heading after this handler returns;
                 // put the highlight back on the page that is actually open.

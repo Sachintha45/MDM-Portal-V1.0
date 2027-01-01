@@ -746,8 +746,24 @@ html body .sapTntToolPage .sapTntSideNavigation li[title="Industry Sectors"] {
     border-left: 1px solid rgba(255, 255, 255, 0.16) !important;
     border-radius: 0 8px 8px 0 !important;
 }
+/* Grouping: a heading inside Business Partner, its three entries one step further in */
+html body .sapTntToolPage .sapTntSideNavigation li[title="Grouping"] {
+    cursor: pointer !important;
+}
+html body .sapTntToolPage .sapTntSideNavigation li[title="Grouping"] * {
+    color: #f2f6ff !important;
+    font-weight: 600 !important;
+}
+html body .sapTntToolPage .sapTntSideNavigation li[title="Customer"],
+html body .sapTntToolPage .sapTntSideNavigation li[title="Vendor"],
+html body .sapTntToolPage .sapTntSideNavigation li[title="BP"] {
+    margin-left: 44px !important;
+    border-left: 1px solid rgba(255, 255, 255, 0.16) !important;
+    border-radius: 0 8px 8px 0 !important;
+}
 /* a heading is never shown as the "selected page" */
 html body .sapTntToolPage .sapTntSideNavigation li[title="Business Partner"].sapTntNavLIItemSelected,
+html body .sapTntToolPage .sapTntSideNavigation li[title="Grouping"].sapTntNavLIItemSelected,
 html body .sapTntToolPage .sapTntSideNavigation li[title="Material"].sapTntNavLIItemSelected {
     background: transparent !important;
 }

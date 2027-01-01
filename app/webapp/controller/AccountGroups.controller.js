@@ -14,13 +14,19 @@ sap.ui.define([
     JSONModel, MessageToast, MessageBox, ActionSheet, Button, ListPaging, ListFilterReset) {
     "use strict";
 
+    // Grouping menu entries (App.view.xml, manifest routes) → the type of groupings listed
+    var ROUTE_TYPE = { customerAccountGroups: "CUSTOMER", vendorAccountGroups: "VENDOR", bpGroupings: "BP" };
+    var TYPE_TITLE = { CUSTOMER: "Customer Account Groups", VENDOR: "Vendor Account Groups", BP: "BP Grouping" };
+    var TYPE_FILE  = { CUSTOMER: "customer-account-groups.csv", VENDOR: "vendor-account-groups.csv", BP: "bp-grouping.csv" };
+
     return Controller.extend("mdm.portal.controller.AccountGroups", {
 
         onInit: function () {
             ListPaging.attach(this, "agTable");
 
             var oUiModel = new JSONModel({
-                bpType       : "CUSTOMER",   // the selected type button: which account group columns show
+                bpType       : "CUSTOMER",   // the menu entry opened: which groupings and columns show
+                typeTitle    : "Customer Account Groups",
                 customerCount: 0,
                 vendorCount  : 0,
                 fieldCounts  : {}
@@ -29,8 +35,12 @@ sap.ui.define([
 
             this._loadCounts();
 
+            // one list, opened from three menu entries (Grouping): the route sets the type shown.
+            // "accountGroups" (the old link) opens the type shown last.
             var oRouter = this.getOwnerComponent().getRouter();
-            oRouter.getRoute("accountGroups").attachPatternMatched(this._onRouteMatched, this);
+            ["accountGroups", "customerAccountGroups", "vendorAccountGroups", "bpGroupings"].forEach(function (sRoute) {
+                oRouter.getRoute(sRoute).attachPatternMatched(this._onRouteMatched, this);
+            }.bind(this));
         },
 
         // Field counts per account group, plus customer/vendor totals
@@ -62,9 +72,18 @@ sap.ui.define([
             }).catch(function () {});
         },
 
-        _onRouteMatched: function () {
-            // opened from another menu item: start without the header filters of the last visit
-            if (ListFilterReset.enteredFromElsewhere("accountGroups")) { this._clearFilterControls(); }
+        _onRouteMatched: function (oEvent) {
+            var oUi   = this.getView().getModel("ui");
+            var sType = ROUTE_TYPE[oEvent.getParameter("name")] || oUi.getProperty("/bpType") || "CUSTOMER";
+            var bTypeChanged = sType !== oUi.getProperty("/bpType");
+            oUi.setProperty("/bpType", sType);
+            oUi.setProperty("/typeTitle", TYPE_TITLE[sType]);
+            this.getOwnerComponent()._sGroupingListType = sType;   // the detail page goes back to this list
+            // opened from another menu item or another Grouping entry: start without the last filters
+            if (ListFilterReset.enteredFromElsewhere("accountGroups") || bTypeChanged) {
+                this._clearFilterControls();
+                this.byId("agTable").removeSelections(true);
+            }
             var oTable = this.byId("agTable");
             if (!oTable) { return; }
             var oBinding = oTable.getBinding("items");
@@ -89,7 +108,8 @@ sap.ui.define([
             var oHeaderCtx = oBinding.getHeaderContext && oBinding.getHeaderContext();
             if (oHeaderCtx) {
                 oHeaderCtx.requestProperty("$count").then(function (iTotal) {
-                    this.byId("tableTitle").setText("Grouping (" + (iTotal || 0) + ")");
+                    this.byId("tableTitle").setText(TYPE_TITLE[this.getView().getModel("ui").getProperty("/bpType")] +
+                        " (" + (iTotal || 0) + ")");
                 }.bind(this));
             }
             this._loadCounts();
@@ -130,13 +150,10 @@ sap.ui.define([
         onFilterLiveChange: function () { this._applyFilters(); },
         onFilterChange    : function () { this._applyFilters(); },
         onGo              : function () { this._applyFilters(); },
-        // Customer / Vendor / BP: the list shows the groupings of the chosen type
-        onTypeSelect      : function () { this._clearSelection(); this._applyFilters(); },
 
         _applyFilters: function () {
             var sSearch = this.byId("filterSearch").getValue();
-            var sType   = this.byId("typeButtons").getSelectedKey() || "CUSTOMER";
-            this.getView().getModel("ui").setProperty("/bpType", sType);
+            var sType   = this.getView().getModel("ui").getProperty("/bpType") || "CUSTOMER";
 
             var aFilters = [];
             if (sType) { aFilters.push(new Filter("type", FilterOperator.EQ, sType)); }
@@ -165,7 +182,6 @@ sap.ui.define([
 
         _clearFilterControls: function () {
             this.byId("filterSearch").setValue("");
-            this.byId("typeButtons").setSelectedKey("CUSTOMER");
         },
 
         // ── Multi-select ─────────────────────────────────────────────
@@ -281,8 +297,8 @@ sap.ui.define([
             this.getOwnerComponent().getRouter().navTo("accountGroupDetail", { accountGroupId: encodeURIComponent(sId.toLowerCase()) });
         },
         onAdd: function () {
-            // a new grouping starts with the BP type chosen on the list
-            this.getOwnerComponent()._sNewBpGroupingType = this.byId("typeButtons").getSelectedKey() || "CUSTOMER";
+            // a new grouping is of the type of the list (menu entry) it is created from
+            this.getOwnerComponent()._sNewBpGroupingType = this.getView().getModel("ui").getProperty("/bpType") || "CUSTOMER";
             this.getOwnerComponent().getRouter().navTo("accountGroupDetail", { accountGroupId: "NEW" });
         },
 
@@ -305,7 +321,7 @@ sap.ui.define([
                         "Active"        : oCtx.getProperty("active") ? "Yes" : "No"
                     };
                 });
-                this._downloadCSV(aData, "grouping.csv");
+                this._downloadCSV(aData, TYPE_FILE[this.getView().getModel("ui").getProperty("/bpType")] || "grouping.csv");
             }.bind(this)).catch(function (e) { MessageBox.error("Export failed: " + e.message); });
         },
 

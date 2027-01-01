@@ -180,6 +180,21 @@
                     "target": "accountGroups"
                 },
                 {
+                    "name": "customerAccountGroups",
+                    "pattern": "accountgroups/type/customer",
+                    "target": "accountGroups"
+                },
+                {
+                    "name": "vendorAccountGroups",
+                    "pattern": "accountgroups/type/vendor",
+                    "target": "accountGroups"
+                },
+                {
+                    "name": "bpGroupings",
+                    "pattern": "accountgroups/type/bp",
+                    "target": "accountGroups"
+                },
+                {
                     "name": "accountGroupDetail",
                     "pattern": "accountgroups/{accountGroupId}",
                     "target": "accountGroupDetail"
